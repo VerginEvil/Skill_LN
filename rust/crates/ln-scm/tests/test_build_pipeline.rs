@@ -140,13 +140,13 @@ async fn test_deploy_test_dry_run_and_extension_block() {
     let client = HttpClient::new("http://127.0.0.1:9999", "dummy");
 
     // 1. Extension component block
-    let err = deploy_test(&client, "session", "txesswhwmd4300m000", act_dir, "PROJ_1", "comment", "compile-only", false)
+    let err = deploy_test(&client, "session", "txesswhwmd4300m000", act_dir, "PROJ_1", "comment", "compile-only", false, false)
         .await
         .unwrap_err();
     assert!(err.to_string().contains("[GET_ONLY_EXTENSION]") || err.to_string().contains("Extension Modeler Rule"));
 
     // 2. Dry run compile-only
-    let dry_res = deploy_test(&client, "table", "ttadv999", act_dir, "PROJ_1", "comment", "compile-only", true)
+    let dry_res = deploy_test(&client, "table", "ttadv999", act_dir, "PROJ_1", "comment", "compile-only", true, false)
         .await
         .unwrap();
     assert!(dry_res.dry_run);
@@ -154,8 +154,14 @@ async fn test_deploy_test_dry_run_and_extension_block() {
     assert_eq!(dry_res.planned_steps, vec!["Put", "Compile", "executeVSC", "CheckIn"]);
     assert!(dry_res.lock_warning.is_empty());
 
+    // 2b. Dry run compile-only with no_checkin=true
+    let dry_no_ci = deploy_test(&client, "table", "ttadv999", act_dir, "PROJ_1", "comment", "compile-only", true, true)
+        .await
+        .unwrap();
+    assert_eq!(dry_no_ci.planned_steps, vec!["Put", "Compile", "executeVSC"]);
+
     // 3. Dry run schema-crdd with table lock warning
-    let dry_schema = deploy_test(&client, "table", "ttadv999", act_dir, "PROJ_1", "comment", "schema-crdd", true)
+    let dry_schema = deploy_test(&client, "table", "ttadv999", act_dir, "PROJ_1", "comment", "schema-crdd", true, false)
         .await
         .unwrap();
     assert!(dry_schema.dry_run);

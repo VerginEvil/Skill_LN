@@ -598,6 +598,26 @@ function extern long after.save.object(long mode) {
             "EXT004",
             Severity::Error,
         ),
+        // 29. CAV005 (extern variable passed by reference)
+        (
+            r#"
+declaration:
+    extern domain tctran dlg.ttyp
+functions:
+function void helper(ref domain tctran o.val) {
+}
+function extern void run.me() {
+    helper(dlg.ttyp)
+}
+"#,
+            ".cln",
+            Some("general"),
+            false,
+            None,
+            None,
+            "CAV005",
+            Severity::Warning,
+        ),
     ];
 
     for (script, file_ext, mode, cloud, dd_path, main_table, expected_code, expected_sev) in test_cases {

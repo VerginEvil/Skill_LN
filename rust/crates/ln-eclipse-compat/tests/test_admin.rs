@@ -146,7 +146,9 @@ fn test_java_admin_sync_helper_differential_roundtrip() {
     }
 
     let dir = tempdir().unwrap();
-    let admin_path = dir.path().join(".admin");
+    let act_dir = dir.path().join("dev_user_001 [EXT01]");
+    std::fs::create_dir_all(&act_dir).unwrap();
+    let admin_path = act_dir.join(".admin");
 
     let mut rust_admin = AdminFile::new();
     rust_admin.after_create("tx/table/cmg/txcmg011.tbl");
@@ -154,7 +156,7 @@ fn test_java_admin_sync_helper_differential_roundtrip() {
     rust_admin.after_checkin("tx/session/cmg/txcmg0101m000.ses");
     rust_admin.save_to_path(&admin_path).unwrap();
 
-    // Verify Java AdminSyncHelper can list and see exact fields
+    // Verify Java AdminSyncHelper can list and see exact fields (including <activityFolder>/<relPath> m_path)
     let cp = format!("{};{}", tools_lib.display(), tools_lib.join("lnstudio_commoncore.jar").display());
     let output = Command::new("java")
         .args(["-cp", &cp, "tools.lib.AdminSyncHelper", admin_path.to_str().unwrap(), "list"])
@@ -164,11 +166,11 @@ fn test_java_admin_sync_helper_differential_roundtrip() {
         if res.status.success() {
             let stdout = String::from_utf8_lossy(&res.stdout);
             assert!(stdout.contains("TOTAL:3"));
-            assert!(stdout.contains("tx/table/cmg/txcmg011.tbl\ttrue\ttrue\tfalse\tfalse\ttrue\tfalse\ttx/table/cmg/txcmg011.tbl"));
-            assert!(stdout.contains("tx/domain/txcmg.remk.dmn\tfalse\tfalse\tfalse\tfalse\tfalse\ttrue\ttx/domain/txcmg.remk.dmn"));
-            assert!(stdout.contains("tx/session/cmg/txcmg0101m000.ses\tfalse\tfalse\ttrue\tfalse\tfalse\ttrue\ttx/session/cmg/txcmg0101m000.ses"));
+            assert!(stdout.contains("tx/table/cmg/txcmg011.tbl\ttrue\ttrue\tfalse\tfalse\ttrue\tfalse\tdev_user_001 [EXT01]/tx/table/cmg/txcmg011.tbl"));
+            assert!(stdout.contains("tx/domain/txcmg.remk.dmn\tfalse\tfalse\tfalse\tfalse\tfalse\ttrue\tdev_user_001 [EXT01]/tx/domain/txcmg.remk.dmn"));
+            assert!(stdout.contains("tx/session/cmg/txcmg0101m000.ses\tfalse\tfalse\ttrue\tfalse\tfalse\ttrue\tdev_user_001 [EXT01]/tx/session/cmg/txcmg0101m000.ses"));
 
-            // Now mutate via Java AdminSyncHelper and verify Rust reads it back
+            // Now mutate via Java AdminSyncHelper and verify Rust reads it back preserving activity prefix
             let mut_res = Command::new("java")
                 .args(["-cp", &cp, "tools.lib.AdminSyncHelper", admin_path.to_str().unwrap(), "after_checkout", "tx/session/cmg/txcmg0101m000.ses"])
                 .output()
@@ -181,8 +183,41 @@ fn test_java_admin_sync_helper_differential_roundtrip() {
             assert!(ses.is_checked_out);
             assert!(!ses.is_created);
             assert!(ses.is_vsc_happy);
+            assert_eq!(ses.path, "dev_user_001 [EXT01]/tx/session/cmg/txcmg0101m000.ses");
         }
     }
+}
+
+#[test]
+fn test_admin_preserves_activity_folder_mpath_across_transitions() {
+    let dir = tempdir().unwrap();
+    let act_dir = dir.path().join("dev_natt_v01 [EXT01]");
+    std::fs::create_dir_all(&act_dir).unwrap();
+    let admin_path = act_dir.join(".admin");
+
+    let mut admin = AdminFile::load_from_path(&admin_path).unwrap();
+    admin.after_create("tx/label/tx01.lbl");
+    assert_eq!(
+        admin.get("tx/label/tx01.lbl").unwrap().path,
+        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+    );
+    admin.after_put("tx/label/tx01.lbl");
+    assert_eq!(
+        admin.get("tx/label/tx01.lbl").unwrap().path,
+        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+    );
+    admin.after_checkin("tx/label/tx01.lbl");
+    assert_eq!(
+        admin.get("tx/label/tx01.lbl").unwrap().path,
+        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+    );
+    admin.save_to_path(&admin_path).unwrap();
+
+    let reloaded = AdminFile::load_from_path(&admin_path).unwrap();
+    assert_eq!(
+        reloaded.get("tx/label/tx01.lbl").unwrap().path,
+        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+    );
 }
 
 #[test]

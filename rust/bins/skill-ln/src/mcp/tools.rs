@@ -8,7 +8,7 @@ use ln_scm::activity::{
     create_remote_activity, find_component_file, list_remote_activities,
     move_activity_components, open_remote_activity, ComponentRef, CreateActivityOptions,
 };
-use ln_scm::build::{deploy_test, prepare_end_activity};
+use ln_scm::build::{compile_component, deploy_test, prepare_end_activity};
 use ln_scm::code_intel::{
     compile_source_adhoc, get_call_hierarchy, get_related_script_components, open_declaration,
     search_server_pattern,
@@ -21,7 +21,7 @@ use ln_scm::revision_diff::{
 };
 use ln_scm::scm_engine::{
     checkin_activity, checkin_component, checkout_activity, checkout_component,
-    is_extension_component, uncheckout_component,
+    is_extension_component, put_component, uncheckout_component,
 };
 
 use crate::commands::{
@@ -50,7 +50,12 @@ pub fn list_registered_tools() -> Vec<Value> {
                     "workspace": {"type": "string", "description": "Target customer workspace or CloudEnvironment name (e.g. PRD_ENV)"},
                     "ionapi_file": {"type": "string", "description": "Optional path to .ionapi credential file"},
                     "register_protocol_only": {"type": "boolean", "description": "Only register Windows oob:// protocol handler without logging in"},
-                    "check_only": {"type": "boolean", "description": "Check current token validity and status without initiating browser login"}
+                    "check_only": {"type": "boolean", "description": "Check current token validity and status without initiating browser login"},
+                    "no_browser": {"type": "boolean", "description": "Skip opening default browser; return real auth_url for two-step login"},
+                    "wait_seconds": {"type": "number", "description": "Optional seconds to wait for callback / oob:// capture"},
+                    "code": {"type": "string", "description": "Authorization code to exchange directly"},
+                    "redirect_url": {"type": "string", "description": "Full oob://?code=... callback URI to exchange directly"},
+                    "exchange_pending": {"type": "boolean", "description": "Exchange pending captured oob:// code without reopening browser"}
                 }
             }
         }),
@@ -208,6 +213,39 @@ pub fn list_registered_tools() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "ln_put_component",
+            "description": "Uploads modified component XML to server Activity workarea via DR_*.Put while preserving CheckedOut state.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "type": {"type": "string", "description": "Component type"},
+                    "name": {"type": "string", "description": "Component name"},
+                    "activity": {"type": "string", "description": "Target activity directory"},
+                    "project": {"type": "string", "description": "Software Project name"},
+                    "workspace": {"type": "string", "description": "Workspace name"},
+                    "mock": {"type": "boolean", "description": "Use mock transport for testing"}
+                },
+                "required": ["type", "name", "activity"]
+            }
+        }),
+        json!({
+            "name": "ln_compile_component",
+            "description": "Compiles a single component on the LN server without checking it in.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "type": {"type": "string", "description": "Component type"},
+                    "name": {"type": "string", "description": "Component name"},
+                    "activity": {"type": "string", "description": "Target activity directory"},
+                    "project": {"type": "string", "description": "Software Project name"},
+                    "workspace": {"type": "string", "description": "Workspace name"},
+                    "is_checked_out": {"type": "boolean", "description": "Whether component is CheckedOut in activity (default true)"},
+                    "mock": {"type": "boolean", "description": "Use mock transport for testing"}
+                },
+                "required": ["type", "name", "activity"]
+            }
+        }),
+        json!({
             "name": "ln_checkin_component",
             "description": "Puts component and checks in with comment to update server and enable LN UI Cloud testing.",
             "inputSchema": {
@@ -324,6 +362,7 @@ pub fn list_registered_tools() -> Vec<Value> {
                         "description": "Deployment mode: compile-only (default safe mode) or schema-crdd"
                     },
                     "dry_run": {"type": "boolean", "description": "Pre-check planned steps and table lock risks without executing"},
+                    "no_checkin": {"type": "boolean", "description": "Skip final CheckIn step so component remains CheckedOut after compile/VSC"},
                     "project": {"type": "string", "description": "Software Project name"},
                     "workspace": {"type": "string", "description": "Workspace name"},
                     "comment": {"type": "string", "description": "Check-in comment"},
@@ -630,14 +669,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
 
         "ln_login" => {
             if arguments.get("register_protocol_only").and_then(|v| v.as_bool()).unwrap_or(false) {
-                #[cfg(target_os = "windows")]
-                let ok = std::process::Command::new("reg")
-                    .args(["add", r"HKCU\Software\Classes\oob", "/ve", "/d", "URL:oob Protocol", "/f"])
-                    .status()
-                    .map_or(false, |s| s.success());
-                #[cfg(not(target_os = "windows"))]
-                let ok = true;
-
+                let ok = crate::commands::register_oob_protocol_handler();
                 return if ok {
                     mcp_ok(name, json!({ "protocol_registered": true }), "Protocol registered")
                 } else {
@@ -645,10 +677,9 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 };
             }
 
-            let ws_owned = match crate::commands::resolve_login_token_key(
-                arg_str(arguments, "workspace"),
-                arg_str(arguments, "ionapi_file"),
-            ) {
+            let ws_arg = arg_str(arguments, "workspace");
+            let ionapi_arg = arg_str(arguments, "ionapi_file");
+            let ws_owned = match crate::commands::resolve_login_token_key(ws_arg, ionapi_arg) {
                 Ok(k) => k,
                 Err(e) => return mcp_err(name, &e.to_string()),
             };
@@ -656,23 +687,23 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
             let tok_dir = home.join(".ln_studio").join("tokens");
             let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
+            let ws_override = crate::commands::resolve_ws_override_path(ws_arg);
+            let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
+            let cfg_opt = crate::commands::resolve_ionapi_for_login(ws, ionapi_arg, discovered_ctx.as_ref(), None);
 
             if arguments.get("check_only").and_then(|v| v.as_bool()).unwrap_or(false) {
                 let mut st = tok_mgr.check_token_status(ws);
-                if matches!(st, ln_auth::TokenStatus::NeedsRefresh { .. } | ln_auth::TokenStatus::Expired { .. }) {
-                    if let Some(cached) = tok_mgr.load_token(ws) {
-                        if let Some(rt) = cached.refresh_token {
-                            let cfg = arg_str(arguments, "ionapi_file")
-                                .and_then(|p| ln_auth::IonapiConfig::load_from_path(Path::new(p)).ok())
-                                .or_else(|| WorkspaceContext::discover(Some(Path::new(ws)), None).ok().and_then(|c| c.find_ionapi_config()))
-                                .or_else(|| WorkspaceContext::load_ionapi_from_cloudenv(ws, None));
-                            if let Some(c) = cfg {
-                                if let Ok(new_tok) = tok_mgr.refresh_access_token(&c, &rt).await {
-                                    let _ = tok_mgr.save_token(ws, new_tok);
-                                    st = tok_mgr.check_token_status(ws);
-                                }
-                            }
+                if matches!(
+                    st,
+                    ln_auth::TokenStatus::NeedsRefresh { .. }
+                        | ln_auth::TokenStatus::Expired { .. }
+                        | ln_auth::TokenStatus::Missing
+                ) {
+                    if let Ok(Some(_tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
+                        if let Some(ref c) = cfg_opt {
+                            crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
                         }
+                        st = tok_mgr.check_token_status(ws);
                     }
                 }
                 let is_valid = matches!(st, ln_auth::TokenStatus::Valid { .. });
@@ -690,7 +721,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 };
                 return mcp_ok(
                     name,
-                    json!({ "status": st_name, "valid": is_valid, "expires_in": exp }),
+                    json!({ "workspace": ws, "status": st_name, "valid": is_valid, "expires_in": exp }),
                     "Workspace auth status",
                 );
             }
@@ -703,50 +734,71 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
 
-            if let Some(ionapi) = arg_str(arguments, "ionapi_file") {
-                let cfg = match ln_auth::IonapiConfig::load_from_path(Path::new(ionapi)) {
-                    Ok(c) => c,
-                    Err(e) => return mcp_err(name, &format!("Failed to read .ionapi: {e}")),
+            let code_arg = arg_str(arguments, "code");
+            let redirect_arg = arg_str(arguments, "redirect_url");
+            let exch_pending = arguments.get("exchange_pending").and_then(|v| v.as_bool()).unwrap_or(false);
+            if code_arg.is_some() || redirect_arg.is_some() || exch_pending {
+                let auth_code = if let Some(raw) = redirect_arg.or(code_arg) {
+                    match ln_auth::extract_auth_code_from_input(raw) {
+                        Ok(c) => c,
+                        Err(e) => return mcp_err(name, &e.to_string()),
+                    }
+                } else if let Some(c) = tok_mgr.read_pending_code_for_env(ws, None, 600.0) {
+                    c
+                } else {
+                    return mcp_err(name, &format!("No pending OOB code captured for '{}'", ws));
                 };
-                if let Some(cached) = tok_mgr.load_token(ws) {
-                    if let Some(rt) = cached.refresh_token {
-                        if let Ok(new_tok) = tok_mgr.refresh_access_token(&cfg, &rt).await {
-                            let _ = tok_mgr.save_token(ws, new_tok);
-                            return mcp_ok(
-                                name,
-                                json!({ "workspace": ws, "authenticated": true, "status": "refreshed" }),
-                                "Refreshed OAuth2 token",
-                            );
-                        }
+                let cfg = match cfg_opt {
+                    Some(c) => c,
+                    None => return mcp_err(name, &format!("Could not locate .ionapi for '{}'", ws)),
+                };
+                match tok_mgr.exchange_authorization_code(&cfg, &auth_code, None).await {
+                    Ok(tok) => {
+                        let _ = tok_mgr.save_token(ws, tok.clone());
+                        tok_mgr.clear_pending_auth_files(ws);
+                        crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                        return mcp_ok(
+                            name,
+                            json!({ "workspace": ws, "authenticated": true, "status": "authenticated", "expires_in": tok.expires_in }),
+                            "Exchanged authorization code",
+                        );
                     }
+                    Err(e) => return mcp_err(name, &format!("Authorization code exchange failed: {e}")),
                 }
-                if cfg.saak.is_some() && cfg.sask.is_some() {
-                    match tok_mgr.acquire_service_account_token(&cfg).await {
-                        Ok(tok) => {
-                            let _ = tok_mgr.save_token(ws, tok);
-                            return mcp_ok(
-                                name,
-                                json!({ "workspace": ws, "authenticated": true, "status": "authenticated" }),
-                                "Acquired service account OAuth2 token",
-                            );
-                        }
-                        Err(e) => return mcp_err(name, &format!("Service account token error: {e}")),
-                    }
+            }
+
+            if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
+                if let Some(ref c) = cfg_opt {
+                    crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
                 }
-                let auth_url = tok_mgr.build_authorization_url(&cfg, None, None);
-                return mcp_err(name, &ln_auth::format_auth_alert_banner(ws, Some(&auth_url)));
+                return mcp_ok(
+                    name,
+                    json!({ "workspace": ws, "authenticated": true, "status": "valid", "expires_in": tok.expires_in }),
+                    "Authentication valid",
+                );
+            }
+
+            if let Some(cfg) = cfg_opt {
+                let state = format!(
+                    "ln_{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0)
+                );
+                let auth_url = tok_mgr.build_authorization_url(&cfg, None, Some(&state));
+                let _ = tok_mgr.save_pending_auth_session(ws, &state, ionapi_arg);
+                return mcp_err(
+                    name,
+                    &format!(
+                        "{}\nTwo-step MCP completion: call ln_login with redirect_url/code or exchange_pending=true.",
+                        ln_auth::format_auth_alert_banner(ws, Some(&auth_url))
+                    ),
+                );
             }
 
             let rep = ln_auth::check_auth_status(ws, Some(tok_dir), None);
-            if rep.access_token.is_some() {
-                mcp_ok(
-                    name,
-                    json!({ "workspace": ws, "authenticated": true, "status": rep.status, "expires_in": rep.expires_in }),
-                    "Authentication valid",
-                )
-            } else {
-                mcp_err(name, &rep.alert_banner.unwrap_or_else(|| format!("Authentication required for '{}'", ws)))
-            }
+            mcp_err(name, &rep.alert_banner.unwrap_or_else(|| format!("Authentication required for '{}'", ws)))
         }
 
         "ln_connect" => {
@@ -1105,6 +1157,69 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
         }
 
+        "ln_put_component" => {
+            let ctype = arg_str(arguments, "type").unwrap_or("");
+            let cname = arg_str(arguments, "name").unwrap_or("");
+            if ctype.eq_ignore_ascii_case("extension") || is_extension_component(cname) {
+                return mcp_err(
+                    name,
+                    "ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Put is blocked.",
+                );
+            }
+            if is_mock(arguments) {
+                return mcp_ok(
+                    name,
+                    json!({ "put": true, "type": ctype, "name": cname, "status": "CheckedOut" }),
+                    "Component uploaded (CheckedOut preserved)",
+                );
+            }
+            let act_str = arg_str(arguments, "activity").unwrap_or(".");
+            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &e),
+            };
+            let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), arg_str(arguments, "project"));
+            let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
+            let res = put_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
+            let _ = client.disconnect_all().await;
+            match res {
+                Ok(receipt) => mcp_ok(name, json!({ "put": true, "receipt": receipt }), "Component uploaded (CheckedOut preserved)"),
+                Err(e) => mcp_err(name, &format!("put_component failed: {e}")),
+            }
+        }
+
+        "ln_compile_component" => {
+            let ctype = arg_str(arguments, "type").unwrap_or("");
+            let cname = arg_str(arguments, "name").unwrap_or("");
+            let is_co = arguments.get("is_checked_out").and_then(|v| v.as_bool()).unwrap_or(true);
+            if is_mock(arguments) {
+                return mcp_ok(
+                    name,
+                    json!({ "success": true, "type": ctype, "name": cname, "errors": [], "warnings": [] }),
+                    "Compile completed",
+                );
+            }
+            let act_str = arg_str(arguments, "activity").unwrap_or(".");
+            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &e),
+            };
+            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), arg_str(arguments, "project"));
+            let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
+            let res = compile_component(&client, ctype, cname, &proj_name, Some(&dir), is_co).await;
+            let _ = client.disconnect_all().await;
+            match res {
+                Ok(cr) => {
+                    if cr.success {
+                        mcp_ok(name, json!(cr), "Compile completed")
+                    } else {
+                        mcp_err(name, &serde_json::to_string(&cr).unwrap_or_else(|_| "Compile failed".to_string()))
+                    }
+                }
+                Err(e) => mcp_err(name, &format!("compile_component failed: {e}")),
+            }
+        }
+
         "ln_checkin_component" => {
             let ctype = arg_str(arguments, "type").unwrap_or("");
             let cname = arg_str(arguments, "name").unwrap_or("");
@@ -1297,34 +1412,8 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             if online {
                 if let Ok((_ctx, client)) = mcp_resolve_ctx_and_client(arguments).await {
-                    let (act_ctx, act_cp) = ln_scm::activity::resolve_activity_context(act_path);
-                    let mut probed: std::collections::HashSet<String> = std::collections::HashSet::new();
-                    let mut pkgs: Vec<String> = Vec::new();
-                    if let Ok(entries) = std::fs::read_dir(act_path) {
-                        for e in entries.flatten() {
-                            if e.path().is_dir() {
-                                if let Some(fname) = e.file_name().to_str() {
-                                    if !fname.starts_with('.') {
-                                        pkgs.push(fname.to_ascii_lowercase());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if !pkgs.iter().any(|p| p == "tc") {
-                        pkgs.push("tc".to_string());
-                    }
-                    for pkg in pkgs {
-                        if let Ok(rows) = ln_scm::explorer::browse_components(&client, &pkg, "label", "%", &act_cp, act_ctx.as_deref()).await {
-                            for r in rows {
-                                if !r.name.is_empty() {
-                                    probed.insert(r.name.to_ascii_lowercase());
-                                }
-                            }
-                        }
-                    }
+                    crate::commands::probe_online_catalog(&client, act_path, &mut validator).await;
                     let _ = client.disconnect_all().await;
-                    validator.set_online_labels(probed);
                 }
             }
             validator.run();
@@ -1359,10 +1448,11 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let cname = arg_str(arguments, "name").unwrap_or("");
             let mode = arg_str(arguments, "mode").unwrap_or("compile-only");
             let dry_run = arguments.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+            let no_checkin = arguments.get("no_checkin").and_then(|v| v.as_bool()).unwrap_or(false);
             if is_mock(arguments) {
                 return mcp_ok(
                     name,
-                    json!({ "deployed": true, "type": ctype, "name": cname, "mode": mode, "dry_run": dry_run }),
+                    json!({ "deployed": true, "type": ctype, "name": cname, "mode": mode, "dry_run": dry_run, "no_checkin": no_checkin }),
                     "Deployment pipeline completed",
                 );
             }
@@ -1374,7 +1464,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), arg_str(arguments, "project"));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = deploy_test(&client, ctype, cname, &dir, &proj_name, comment, mode, dry_run).await;
+            let res = deploy_test(&client, ctype, cname, &dir, &proj_name, comment, mode, dry_run, no_checkin).await;
             let _ = client.disconnect_all().await;
             match res {
                 Ok(dep) => mcp_ok(name, json!(dep), "Deployment pipeline completed"),

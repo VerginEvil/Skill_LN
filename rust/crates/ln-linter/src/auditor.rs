@@ -25,6 +25,7 @@ pub const STD_FRAMEWORK_FUNCTIONS: &[&str] = &[
     "get.extension.point.version", "ext.is.cdfs.of.ref.tables.selected",
     "ext.get.form.fields", "ext.get.session.indices",
     "ext.get.command.extensions", "ext.get.report.extensions",
+    "ext.set.custom.field.values",
 ];
 
 fn is_preceded_by_dot_or_word(text: &str, start_idx: usize) -> bool {
@@ -476,17 +477,115 @@ impl Auditor4GL {
             }
         }
 
-        // Pass 1: Extract `table t<tablename>` declarations (TBL001)
+        // Pass 1: Extract `table t<tablename>` declarations (TBL001),
+        // local `domain <dmn> <var>` mappings (DMN002), `extern` vars & `ref` signatures (CAV005)
         let mut declared_tables = HashSet::new();
+        let mut local_var_domains: HashMap<String, String> = HashMap::new();
+        let mut extern_vars: HashSet<String> = HashSet::new();
+        let mut func_ref_params: HashMap<String, HashSet<usize>> = HashMap::new();
+        let mut used_dlls: HashSet<String> = HashSet::new();
+
         let re_tbl_keyword = Regex::new(r"\btable\b").unwrap();
         let re_t_name = Regex::new(r"\bt([a-z]{5}\d{3})\b").unwrap();
+        let re_dom_var = Regex::new(r"(?i)\bdomain\s+([a-zA-Z][a-zA-Z0-9_.]*)\s+([^;\n)]+)").unwrap();
+        let re_ext_var = Regex::new(r"(?i)^\s*extern\s+(?:domain\s+[a-zA-Z0-9_.]+|long|double|string|boolean)\s+(.+)$").unwrap();
+        let re_ident_only = Regex::new(r"^[a-z_][a-z0-9_.]*$").unwrap();
+        let re_pragma_dll = Regex::new(r"(?i)^\s*#pragma\s+used\s+dll\s+o([a-zA-Z0-9_]+)\b").unwrap();
+        let re_fn_sig = Regex::new(r"(?i)^\s*function\s+(?:extern\s+)?(?:[a-zA-Z0-9_.]+\s+)?([a-zA-Z0-9_.]+)\s*\((.*)\)\s*(?:\{)?\s*$").unwrap();
+        let re_ref_kw = Regex::new(r"(?i)\bref\b").unwrap();
+
+        let mut index_func_refs = |src_lines: &[&str], lib_prefix: Option<&str>| {
+            for ln in src_lines {
+                if let Some(m_fn) = re_fn_sig.captures(ln) {
+                    let fn_low = m_fn[1].to_ascii_lowercase();
+                    let params_raw = m_fn[2].trim();
+                    if params_raw.is_empty() {
+                        continue;
+                    }
+                    let ref_idxs: HashSet<usize> = params_raw
+                        .split(',')
+                        .enumerate()
+                        .filter_map(|(idx, p)| if re_ref_kw.is_match(p) { Some(idx) } else { None })
+                        .collect();
+                    if !ref_idxs.is_empty() {
+                        func_ref_params.entry(fn_low.clone()).or_default().extend(ref_idxs.iter().copied());
+                        if let Some(pref) = lib_prefix {
+                            func_ref_params
+                                .entry(format!("{pref}.{fn_low}"))
+                                .or_default()
+                                .extend(ref_idxs);
+                        }
+                    }
+                }
+            }
+        };
+
+        for raw_l in &lines {
+            if let Some(m_dll) = re_pragma_dll.captures(raw_l) {
+                used_dlls.insert(m_dll[1].to_ascii_lowercase());
+            }
+        }
+
         for code_line in &cleaned_lines {
             if re_tbl_keyword.is_match(code_line) {
                 for m_tbl in re_t_name.captures_iter(code_line) {
                     declared_tables.insert(m_tbl.get(1).unwrap().as_str().to_lowercase());
                 }
             }
+            for m_dom in re_dom_var.captures_iter(code_line) {
+                let d_low = m_dom[1].to_ascii_lowercase();
+                if matches!(d_low.as_str(), "error" | "true" | "false") {
+                    continue;
+                }
+                for piece in m_dom[2].split(',') {
+                    let v = piece
+                        .trim()
+                        .split(&['=', '(', '['][..])
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    if re_ident_only.is_match(&v) {
+                        local_var_domains.insert(v, d_low.clone());
+                    }
+                }
+            }
+            if let Some(m_ext) = re_ext_var.captures(code_line) {
+                for piece in m_ext[1].split(',') {
+                    let v = piece
+                        .trim()
+                        .split(&['=', '(', '['][..])
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    if re_ident_only.is_match(&v) {
+                        extern_vars.insert(v);
+                    }
+                }
+            }
         }
+
+        let cleaned_refs: Vec<&str> = cleaned_lines.iter().map(|s| s.as_str()).collect();
+        index_func_refs(&cleaned_refs, None);
+        if !used_dlls.is_empty() && !file_path.is_empty() && file_path != "<stdin>" {
+            if let Ok(abs_fp) = fs::canonicalize(file_path) {
+                if let Some(fp_dir) = abs_fp.parent() {
+                    let search_roots: Vec<PathBuf> = fp_dir.ancestors().take(4).map(Path::to_path_buf).collect();
+                    for dll_name in &used_dlls {
+                        if let Some(dll_file) = find_dll_source_file(&search_roots, dll_name) {
+                            if let Ok(raw_dll) = fs::read_to_string(&dll_file) {
+                                let extracted = extract_script_from_lib_or_4gl(&raw_dll);
+                                let dll_lines: Vec<&str> = extracted.lines().collect();
+                                index_func_refs(&dll_lines, Some(dll_name));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut first_domain_decl: Option<(usize, usize, String, String)> = None;
 
         let mut in_case_block = false;
         let mut brace_depth: usize = 0;
@@ -744,6 +843,14 @@ impl Auditor4GL {
                 let dmn_lower = dmn_name.to_lowercase();
                 if matches!(dmn_lower.as_str(), "error" | "true" | "false") {
                     continue;
+                }
+                if first_domain_decl.is_none() {
+                    first_domain_decl = Some((
+                        line_no,
+                        m_dmn.get(1).unwrap().start() + 1,
+                        dmn_name.to_string(),
+                        (*raw_line).to_string(),
+                    ));
                 }
                 if let Some(cache) = active_dd {
                     if cache.has_data() && !cache.has_domain(&dmn_lower) {
@@ -1450,30 +1557,47 @@ impl Auditor4GL {
 
                     let mut fld_info = None;
                     let mut is_target_date = false;
+                    let mut skip_date_heuristic = false;
 
-                    if let Some(cache) = active_dd {
+                    if let Some(loc_dmn) = local_var_domains.get(&target_var) {
+                        let dd_dmn_dt = active_dd
+                            .and_then(|c| c.domains.get(loc_dmn))
+                            .and_then(|dm| dm.datatype.as_ref())
+                            .map(|dt| {
+                                dt.as_str()
+                                    .map(|s| s.to_string())
+                                    .unwrap_or_else(|| dt.to_string().trim_matches('"').to_string())
+                            })
+                            .unwrap_or_default();
+                        if is_utc_domain(loc_dmn, &dd_dmn_dt) {
+                            skip_date_heuristic = true;
+                        } else if is_julian_date_domain(loc_dmn, &dd_dmn_dt) {
+                            is_target_date = true;
+                        }
+                    } else if let Some(cache) = active_dd {
                         if !tbl_name.is_empty() && !fld_name.is_empty() {
                             if let Some(fi) = cache.get_field(tbl_name, fld_name) {
                                 fld_info = Some(fi);
-                                if let Some(ref d) = fi.domain {
-                                    if d.to_lowercase().contains("date") {
-                                        is_target_date = true;
-                                    }
-                                }
-                                if let Some(ref dt) = fi.datatype {
-                                    let dt_str = dt
-                                        .as_str()
-                                        .map(|s| s.trim().to_lowercase())
-                                        .unwrap_or_else(|| dt.to_string().trim_matches('"').to_lowercase());
-                                    if dt_str.contains("date") || dt_str == "9" {
-                                        is_target_date = true;
-                                    }
+                                let dmn_str = fi.domain.as_deref().unwrap_or("");
+                                let dt_str = fi
+                                    .datatype
+                                    .as_ref()
+                                    .map(|dt| {
+                                        dt.as_str()
+                                            .map(|s| s.trim().to_lowercase())
+                                            .unwrap_or_else(|| dt.to_string().trim_matches('"').to_lowercase())
+                                    })
+                                    .unwrap_or_default();
+                                if is_utc_domain(dmn_str, &dt_str) {
+                                    skip_date_heuristic = true;
+                                } else if is_julian_date_domain(dmn_str, &dt_str) {
+                                    is_target_date = true;
                                 }
                             }
                         }
                     }
 
-                    if !is_target_date {
+                    if !is_target_date && !skip_date_heuristic {
                         let var_leaf = target_parts.last().copied().unwrap_or("");
                         let date_leaves = [
                             "docd", "dued", "date", "datt", "odat", "idat", "pdat", "rdat",
@@ -2008,6 +2132,115 @@ impl Auditor4GL {
             &mut diagnostics,
         );
 
+        // DMN001 Missing DD Cache Notice (INFO)
+        let dd_has_data = active_dd.map_or(false, |c| c.has_data());
+        if !dd_has_data {
+            if let Some((d_line, d_col, d_name, d_raw)) = first_domain_decl {
+                diagnostics.push(Diagnostic::new(
+                    file_path,
+                    d_line,
+                    d_col,
+                    Severity::Info,
+                    "DMN001",
+                    format!(
+                        "No Data Dictionary cache loaded (.ln_dd_cache.json / --dd-dir); domain existence (e.g. '{d_name}') was not verified against server DD. Pass --dd-cache, --dd-dir, or run validate --online."
+                    ),
+                    &d_raw,
+                ));
+            }
+        }
+
+        // CAV005: External variable passed by reference (Compiler Warning Code 9)
+        if !extern_vars.is_empty() {
+            let re_call_head = Regex::new(r"\b([a-zA-Z_][a-zA-Z0-9_.]*)\s*\(").unwrap();
+            let re_fn_line = Regex::new(r"(?i)^\s*function\b").unwrap();
+            let re_explicit_ref = Regex::new(r"(?i)^\s*ref\s+([a-zA-Z_][a-zA-Z0-9_.]*)\s*$").unwrap();
+            let re_plain_ident = Regex::new(r"^\s*([a-zA-Z_][a-zA-Z0-9_.]*)\s*$").unwrap();
+
+            for (idx_l, c_line) in cleaned_lines.iter().enumerate() {
+                if re_fn_line.is_match(c_line) {
+                    continue;
+                }
+                for m_call in re_call_head.captures_iter(c_line) {
+                    let fn_match = m_call.get(1).unwrap();
+                    let fn_name = fn_match.as_str();
+                    let fn_low = fn_name.to_ascii_lowercase();
+                    if matches!(
+                        fn_low.as_str(),
+                        "if" | "elseif" | "while" | "for" | "switch" | "on" | "return" | "select" | "ref" | "sizeof" | "not" | "and" | "or"
+                    ) {
+                        continue;
+                    }
+                    let open_pos = m_call.get(0).unwrap().end() - 1;
+                    let bytes = c_line.as_bytes();
+                    let mut depth = 0isize;
+                    let mut end_pos = None;
+                    for pos in open_pos..bytes.len() {
+                        if bytes[pos] == b'(' {
+                            depth += 1;
+                        } else if bytes[pos] == b')' {
+                            depth -= 1;
+                            if depth == 0 {
+                                end_pos = Some(pos);
+                                break;
+                            }
+                        }
+                    }
+                    let Some(end_idx) = end_pos else { continue };
+                    if end_idx <= open_pos {
+                        continue;
+                    }
+                    let arg_slice = &c_line[open_pos + 1..end_idx];
+                    let mut args_list: Vec<String> = Vec::new();
+                    let mut cur = String::new();
+                    let mut p_depth = 0usize;
+                    for ch in arg_slice.chars() {
+                        if ch == '(' {
+                            p_depth += 1;
+                        } else if ch == ')' {
+                            p_depth = p_depth.saturating_sub(1);
+                        }
+                        if ch == ',' && p_depth == 0 {
+                            args_list.push(std::mem::take(&mut cur));
+                        } else {
+                            cur.push(ch);
+                        }
+                    }
+                    if !cur.is_empty() || !args_list.is_empty() {
+                        args_list.push(cur);
+                    }
+
+                    let ref_idxs = func_ref_params.get(&fn_low);
+                    for (a_idx, raw_arg) in args_list.iter().enumerate() {
+                        let cand_var = if let Some(m_er) = re_explicit_ref.captures(raw_arg) {
+                            Some(m_er[1].to_string())
+                        } else if ref_idxs.map_or(false, |s| s.contains(&a_idx)) {
+                            re_plain_ident.captures(raw_arg).map(|m_pi| m_pi[1].to_string())
+                        } else {
+                            None
+                        };
+                        if let Some(cv) = cand_var {
+                            if extern_vars.contains(&cv.to_ascii_lowercase()) {
+                                let snip = lines.get(idx_l).copied().unwrap_or("");
+                                diagnostics.push(Diagnostic::new(
+                                    file_path,
+                                    idx_l + 1,
+                                    fn_match.start() + 1,
+                                    Severity::Warning,
+                                    "CAV005",
+                                    format!(
+                                        "Compiler Warning Code 9: External variable '{cv}' passed by reference to '{fn_name}()' (param #{}). Copy to/from a local variable before calling to eliminate std_gen Code 9 warnings.",
+                                        a_idx + 1
+                                    ),
+                                    snip,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Filter by min_severity
         diagnostics.into_iter().filter(|d| d.severity >= self.min_severity).collect()
     }
@@ -2429,4 +2662,83 @@ fn levenshtein(s1: &str, s2: &str) -> usize {
     }
 
     dp[m][n]
+}
+
+fn is_utc_domain(domain: &str, dd_datatype: &str) -> bool {
+    let d = domain.trim().to_ascii_lowercase();
+    let dt = dd_datatype.trim().to_ascii_lowercase();
+    d == "tcdate" || d == "tcutc" || d.contains("utc") || dt == "12" || dt == "14" || dt.contains("utc")
+}
+
+fn is_julian_date_domain(domain: &str, dd_datatype: &str) -> bool {
+    if is_utc_domain(domain, dd_datatype) {
+        return false;
+    }
+    let d = domain.trim().to_ascii_lowercase();
+    let dt = dd_datatype.trim().to_ascii_lowercase();
+    d == "tfgld.date"
+        || d == "cisli.date"
+        || d.ends_with(".date")
+        || dt == "9"
+        || (dt.contains("date") && !dt.contains("utc"))
+}
+
+fn find_dll_source_file(search_roots: &[PathBuf], dll_name: &str) -> Option<PathBuf> {
+    let direct_names = [
+        format!("{dll_name}.lib"),
+        format!("{dll_name}.4gl"),
+        format!("{dll_name}.cln"),
+    ];
+    for root in search_roots {
+        for dn in &direct_names {
+            let c = root.join(dn);
+            if c.is_file() {
+                return Some(c);
+            }
+        }
+        for sub in ["Libraries", "Lib", "tx/library"] {
+            let sub_dir = root.join(sub);
+            if sub_dir.is_dir() {
+                if let Ok(entries) = fs::read_dir(&sub_dir) {
+                    for e in entries.flatten() {
+                        let p = e.path();
+                        if p.is_file() {
+                            if let Some(st) = p.file_stem().and_then(|s| s.to_str()) {
+                                if st.eq_ignore_ascii_case(dll_name) {
+                                    return Some(p);
+                                }
+                            }
+                        } else if p.is_dir() {
+                            for dn in &direct_names {
+                                let nested = p.join(dn);
+                                if nested.is_file() {
+                                    return Some(nested);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_script_from_lib_or_4gl(raw: &str) -> String {
+    if let Some(start) = raw.find("<expression>") {
+        let rest = &raw[start + "<expression>".len()..];
+        if let Some(end) = rest.find("</expression>") {
+            let mut inner = rest[..end].to_string();
+            if inner.starts_with("<![CDATA[") && inner.ends_with("]]>") {
+                inner = inner[9..inner.len() - 3].to_string();
+            }
+            return inner
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'");
+        }
+    }
+    raw.to_string()
 }

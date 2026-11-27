@@ -39,8 +39,8 @@ use ln_scm::revision_diff::{
 };
 use ln_scm::scm_engine::{
     checkin_activity, checkin_component, checkout_activity, checkout_component,
-    discover_dirty_components, is_extension_component, segregate_extension_components,
-    uncheckout_component,
+    discover_dirty_components, is_extension_component, put_component,
+    segregate_extension_components, uncheckout_component,
 };
 
 use crate::cli::Commands;
@@ -285,7 +285,7 @@ async fn try_silent_refresh_token(
     Some(new_tok)
 }
 
-/// Shared status & silent-refresh resolution used by `environments` and `login --status`.
+/// Shared status & silent-refresh / pending-OOB-exchange resolution used by `environments` and `login --status`.
 pub async fn check_and_refresh_env_auth(
     workspace: Option<&str>,
     ionapi: Option<&str>,
@@ -297,16 +297,196 @@ pub async fn check_and_refresh_env_auth(
     let tok_dir = token_cache_dir_for_home(home_override);
     let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
     let mut rep = ln_auth::check_auth_status(&ws_owned, Some(tok_dir.clone()), None);
-    if matches!(rep.status.as_str(), "needs_refresh" | "expired") {
+    if matches!(rep.status.as_str(), "needs_refresh" | "expired" | "missing") {
         let ionapi_opt = ionapi.map(ToString::to_string);
-        if try_silent_refresh_token(&ws_owned, &tok_mgr, &ionapi_opt, &discovered_ctx, home_override)
-            .await
-            .is_some()
+        let cfg = resolve_ionapi_for_login(&ws_owned, ionapi_opt.as_deref(), discovered_ctx.as_ref(), home_override);
+        if let Ok(Some(_tok)) = tok_mgr.get_valid_token(&ws_owned, cfg.as_ref()).await {
+            if let (Some(ctx), Some(ref c)) = (discovered_ctx.as_ref(), cfg.as_ref()) {
+                sync_prefs_after_token(Some(ctx), &ws_owned, c);
+            }
+            rep = ln_auth::check_auth_status(&ws_owned, Some(tok_dir), None);
+        } else if matches!(rep.status.as_str(), "needs_refresh" | "expired")
+            && try_silent_refresh_token(&ws_owned, &tok_mgr, &ionapi_opt, &discovered_ctx, home_override)
+                .await
+                .is_some()
         {
             rep = ln_auth::check_auth_status(&ws_owned, Some(tok_dir), None);
         }
     }
     Ok((ws_owned, discovered_ctx, rep))
+}
+
+pub(crate) fn resolve_ionapi_for_login(
+    ws: &str,
+    ionapi_path: Option<&str>,
+    discovered_ctx: Option<&WorkspaceContext>,
+    home_override: Option<&Path>,
+) -> Option<ln_auth::IonapiConfig> {
+    ionapi_path
+        .and_then(|ip| ln_auth::IonapiConfig::load_from_path(Path::new(ip)).ok())
+        .or_else(|| discovered_ctx.and_then(|c| c.find_ionapi_config()))
+        .or_else(|| WorkspaceContext::load_ionapi_from_cloudenv_with_home(ws, None, home_override))
+        .or_else(|| {
+            discovered_ctx
+                .and_then(|c| WorkspaceContext::load_ionapi_from_cloudenv_with_home(&c.env_name, None, home_override))
+        })
+}
+
+pub(crate) fn sync_prefs_after_token(
+    discovered_ctx: Option<&WorkspaceContext>,
+    ws: &str,
+    cfg: &ln_auth::IonapiConfig,
+) {
+    if let Some(ctx) = discovered_ctx {
+        let prefs_path = ctx
+            .workspace_dir
+            .join(".metadata")
+            .join(".plugins")
+            .join("org.eclipse.core.runtime")
+            .join(".settings")
+            .join("com.infor.erpln.jca.connectivity.prefs");
+        if prefs_path.exists() {
+            let _ = ln_auth::sync_connectivity_prefs(&prefs_path, ws, cfg, None);
+        }
+    }
+}
+
+pub(crate) fn register_oob_protocol_handler() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| "skill-ln.exe".to_string());
+        let cmd = format!("\"{}\" login --capture-oob \"%1\"", exe);
+        let icon = format!("\"{}\",0", exe);
+        let run_reg = |args: &[&str]| -> bool {
+            std::process::Command::new("reg")
+                .args(args)
+                .status()
+                .map_or(false, |s| s.success())
+        };
+        run_reg(&["add", r"HKCU\Software\Classes\oob", "/ve", "/d", "URL:oob Protocol", "/f"])
+            && run_reg(&["add", r"HKCU\Software\Classes\oob", "/v", "URL Protocol", "/d", "", "/f"])
+            && run_reg(&["add", r"HKCU\Software\Classes\oob\DefaultIcon", "/ve", "/d", &icon, "/f"])
+            && run_reg(&["add", r"HKCU\Software\Classes\oob\shell\open\command", "/ve", "/d", &cmd, "/f"])
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
+
+fn open_browser_url(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+pub(crate) fn comp_type_and_name_from_path(p: &Path) -> Option<(String, String)> {
+    let ext = p.extension()?.to_str()?.to_ascii_lowercase();
+    let ctype = match ext.as_str() {
+        "tbl" => "table",
+        "ses" => "session",
+        "lib" => "library",
+        "dmn" => "domain",
+        "lbl" => "label",
+        "mnu" => "menu",
+        "rpt" => "report",
+        "msg" => "message",
+        "qst" | "que" => "question",
+        "add" => "additional",
+        "fnc" | "fun" => "function",
+        "bus" => "businessobject",
+        "cha" => "chart",
+        _ => return None,
+    };
+    let stem = p.file_stem()?.to_str()?.to_string();
+    Some((ctype.to_string(), stem))
+}
+
+pub(crate) async fn probe_online_catalog(
+    client: &ln_jca::client::HttpClient,
+    act_p: &Path,
+    validator: &mut ln_model::validator::ActivityValidator,
+) {
+    let (act_ctx, act_cp) = ln_scm::activity::resolve_activity_context(act_p);
+    let mut probed_labels: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut probed_domains: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut probed_components: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut pkgs: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(act_p) {
+        for e in entries.flatten() {
+            if e.path().is_dir() {
+                if let Some(name) = e.file_name().to_str() {
+                    if !name.starts_with('.') {
+                        pkgs.push(name.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+    }
+    if !pkgs.iter().any(|p| p == "tc") {
+        pkgs.push("tc".to_string());
+    }
+    for pkg in &pkgs {
+        if let Ok(rows) = browse_components(client, pkg, "label", "%", &act_cp, act_ctx.as_deref()).await {
+            for r in rows {
+                if !r.name.is_empty() {
+                    probed_labels.insert(r.name.to_ascii_lowercase());
+                }
+            }
+        }
+        if let Ok(rows) = browse_components(client, pkg, "domain", "%", &act_cp, act_ctx.as_deref()).await {
+            for r in rows {
+                if !r.name.is_empty() {
+                    probed_domains.insert(r.name.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+
+    // Probe server presence for any local isCreated components in .admin
+    let admin_path = act_p.join(".admin");
+    if let Ok(admin) = ln_eclipse_compat::admin::AdminFile::load_from_path(&admin_path) {
+        let mut pairs: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+        for (rel, entry) in &admin.entries {
+            if entry.is_created && !entry.is_ever_checked_in {
+                let norm = rel.replace('\\', "/");
+                let pkg = norm.split('/').next().unwrap_or("").to_ascii_lowercase();
+                if let Some((ct, _)) = comp_type_and_name_from_path(Path::new(&norm)) {
+                    if !pkg.is_empty() && !matches!(ct.as_str(), "label" | "domain") {
+                        pairs.insert((pkg, ct));
+                    }
+                }
+            }
+        }
+        for (pkg, ct) in pairs {
+            if let Ok(rows) = browse_components(client, &pkg, &ct, "%", &act_cp, act_ctx.as_deref()).await {
+                for r in rows {
+                    if !r.name.is_empty() {
+                        probed_components.insert((ct.clone(), r.name.to_ascii_lowercase()));
+                    }
+                }
+            }
+        }
+    }
+
+    validator.set_online_labels(probed_labels);
+    validator.set_online_domains(probed_domains);
+    if !probed_components.is_empty() {
+        validator.set_online_components(probed_components);
+    }
 }
 
 pub(crate) async fn resolve_ctx_and_client(
@@ -389,6 +569,15 @@ fn parse_component_refs(raw: &str) -> Vec<ComponentRef> {
 }
 
 pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
+    execute_command_with_workspace(cmd, None).await
+}
+
+pub async fn execute_command_with_workspace(
+    cmd: Commands,
+    global_workspace: Option<String>,
+) -> Result<(), DynErr> {
+    let ws_global_path = resolve_ws_override_path(global_workspace.as_deref());
+    let ws_global_ref = ws_global_path.as_deref();
     match cmd {
         Commands::Workspace { list: _, activities } => {
             println!("=== Infor LN Customer Workspaces ===");
@@ -436,7 +625,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::Environments { workspace_root } => {
-            let ws_override = workspace_root.as_deref().map(Path::new);
+            let ws_override = workspace_root.as_deref().map(Path::new).or(ws_global_ref);
             let ctx = WorkspaceContext::discover(ws_override, None)?;
             let settings_dir = ctx
                 .workspace_dir
@@ -458,43 +647,57 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::Login {
-            workspace,
             ionapi,
+            env_name,
             status,
             check_only,
             json: is_json,
             register_protocol,
+            wait,
+            exchange_pending,
+            code,
+            redirect_url,
+            no_browser,
+            capture_oob,
         } => {
-            if register_protocol {
-                #[cfg(target_os = "windows")]
-                let ok = std::process::Command::new("reg")
-                    .args(["add", r"HKCU\Software\Classes\oob", "/ve", "/d", "URL:oob Protocol", "/f"])
-                    .status()
-                    .map_or(false, |s| s.success());
-                #[cfg(not(target_os = "windows"))]
-                let ok = true;
+            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+            let tok_dir = home.join(".ln_studio").join("tokens");
+            let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
 
+            if let Some(uri) = capture_oob {
+                if let Some((code_val, state_val)) = ln_auth::parse_oob_uri(&uri) {
+                    let saved = tok_mgr.write_captured_oob_code(&code_val, state_val.as_deref())?;
+                    if is_json {
+                        println!("{}", json!({ "status": "captured", "path": saved.to_string_lossy() }));
+                    } else {
+                        println!("[SUCCESS] Captured OOB authorization code -> {:?}", saved);
+                    }
+                    return Ok(());
+                }
+                return Err("Could not extract authorization code from OOB URI.".into());
+            }
+
+            if register_protocol {
+                let ok = register_oob_protocol_handler();
                 if is_json {
                     println!("{}", json!({ "status": if ok { "success" } else { "error" }, "protocol_registered": ok }));
                 } else if ok {
-                    println!("[SUCCESS] Registered oob:// protocol handler in Windows Registry");
+                    println!("[SUCCESS] Registered full oob:// protocol handler in HKCU.");
                 } else {
                     eprintln!("[ERROR] Failed to register oob:// protocol handler");
                 }
                 return Ok(());
             }
 
-            let ws_override = resolve_ws_override_path(workspace.as_deref());
-            let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
-            let ws_owned = resolve_login_token_key(workspace.as_deref(), ionapi.as_deref())?;
+            let target_key_hint = env_name.as_deref().or(global_workspace.as_deref());
+            let ws_owned = resolve_login_token_key(target_key_hint, ionapi.as_deref())?;
             let ws = ws_owned.as_str();
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            let tok_dir = home.join(".ln_studio").join("tokens");
-            let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
+            let discovered_ctx = WorkspaceContext::discover(ws_global_ref, None).ok();
+            let cfg_opt = resolve_ionapi_for_login(ws, ionapi.as_deref(), discovered_ctx.as_ref(), None);
 
             if status || check_only {
                 let (resolved_ws, _ctx, rep) =
-                    check_and_refresh_env_auth(workspace.as_deref(), ionapi.as_deref(), None).await?;
+                    check_and_refresh_env_auth(target_key_hint, ionapi.as_deref(), None).await?;
                 let is_valid = rep.status == "valid";
                 let exp = rep.expires_in.unwrap_or(0.0);
                 let st_name = rep.status.as_str();
@@ -510,55 +713,111 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
                 return Ok(());
             }
 
-            if let Some(ionapi_path) = ionapi {
-                let cfg = ln_auth::IonapiConfig::load_from_path(Path::new(&ionapi_path))?;
-                if let Some(cached) = tok_mgr.load_token(ws) {
-                    if let Some(rt) = cached.refresh_token {
-                        if let Ok(new_tok) = tok_mgr.refresh_access_token(&cfg, &rt).await {
-                            tok_mgr.save_token(ws, new_tok)?;
-                            if is_json {
-                                println!("{}", json!({ "workspace": ws, "status": "refreshed" }));
-                            } else {
-                                println!("[SUCCESS] Refreshed OAuth2 token for '{}'.", ws);
-                            }
-                            return Ok(());
-                        }
-                    }
+            if code.is_some() || redirect_url.is_some() || exchange_pending {
+                let raw_input = redirect_url.as_deref().or(code.as_deref());
+                let auth_code = if let Some(raw) = raw_input {
+                    ln_auth::extract_auth_code_from_input(raw)?
+                } else {
+                    tok_mgr
+                        .read_pending_code_for_env(ws, None, 600.0)
+                        .ok_or_else(|| format!("No pending captured OOB authorization code found for '{ws}'. Run `skill-ln login --workspace {ws}` first."))?
+                };
+                let cfg = cfg_opt.ok_or_else(|| {
+                    format!("Could not resolve .ionapi credentials for '{}'. Pass --ionapi <path>.", ws)
+                })?;
+                let tok = tok_mgr.exchange_authorization_code(&cfg, &auth_code, None).await?;
+                tok_mgr.save_token(ws, tok.clone())?;
+                tok_mgr.clear_pending_auth_files(ws);
+                sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                if is_json {
+                    println!("{}", json!({ "workspace": ws, "status": "authenticated", "expires_in": tok.expires_in }));
+                } else {
+                    println!("[SUCCESS] Exchanged authorization code and saved OAuth2 token for '{}'.", ws);
                 }
-                if cfg.saak.is_some() && cfg.sask.is_some() {
-                    let tok = tok_mgr.acquire_service_account_token(&cfg).await?;
-                    tok_mgr.save_token(ws, tok)?;
-                    if is_json {
-                        println!("{}", json!({ "workspace": ws, "status": "authenticated" }));
-                    } else {
-                        println!("[SUCCESS] Acquired service account OAuth2 token for '{}'.", ws);
-                    }
-                    return Ok(());
-                }
-                let auth_url = tok_mgr.build_authorization_url(&cfg, None, None);
-                let banner = ln_auth::format_auth_alert_banner(ws, Some(&auth_url));
-                return Err(banner.into());
+                return Ok(());
             }
 
-            let mut rep = ln_auth::check_auth_status(ws, Some(tok_dir.clone()), None);
-            if rep.access_token.is_none() && (rep.status == "needs_refresh" || rep.status == "expired") {
-                if try_silent_refresh_token(ws, &tok_mgr, &ionapi, &discovered_ctx, None).await.is_some() {
-                    rep = ln_auth::check_auth_status(ws, Some(tok_dir), None);
+            if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
+                if let Some(ref cfg) = cfg_opt {
+                    sync_prefs_after_token(discovered_ctx.as_ref(), ws, cfg);
                 }
-            }
-            if rep.access_token.is_some() {
                 if is_json {
-                    println!("{}", json!({ "workspace": ws, "status": rep.status, "expires_in": rep.expires_in }));
+                    println!("{}", json!({ "workspace": ws, "status": "valid", "expires_in": tok.expires_in }));
                 } else {
-                    println!("[AUTH] Workspace '{}' token valid ({:?}s remaining).", ws, rep.expires_in);
+                    println!("[AUTH] Workspace '{}' token valid ({:?}s remaining).", ws, tok.expires_in);
                 }
-            } else if let Some(banner) = rep.alert_banner {
-                return Err(banner.into());
+                return Ok(());
             }
+
+            let cfg = match cfg_opt {
+                Some(c) => c,
+                None => {
+                    let rep = ln_auth::check_auth_status(ws, Some(tok_dir), None);
+                    return Err(rep.alert_banner.unwrap_or_else(|| {
+                        format!("Could not locate .ionapi credentials for '{}'. Pass --ionapi <path>.", ws)
+                    }).into());
+                }
+            };
+
+            let state = format!(
+                "ln_{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            );
+            let auth_url = tok_mgr.build_authorization_url(&cfg, None, Some(&state));
+            let _ = tok_mgr.save_pending_auth_session(ws, &state, ionapi.as_deref());
+            if !no_browser {
+                let _ = register_oob_protocol_handler();
+                open_browser_url(&auth_url);
+            }
+
+            if let Some(wait_secs) = wait {
+                let deadline = std::time::Instant::now() + Duration::from_secs_f64(wait_secs.max(1.0));
+                while std::time::Instant::now() < deadline {
+                    if let Some(captured) = tok_mgr.read_pending_code_for_env(ws, Some(&state), 600.0) {
+                        let tok = tok_mgr.exchange_authorization_code(&cfg, &captured, None).await?;
+                        tok_mgr.save_token(ws, tok.clone())?;
+                        tok_mgr.clear_pending_auth_files(ws);
+                        sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                        if is_json {
+                            println!("{}", json!({ "workspace": ws, "status": "authenticated", "expires_in": tok.expires_in }));
+                        } else {
+                            println!("[SUCCESS] Captured OOB code and saved OAuth2 token for '{}'.", ws);
+                        }
+                        return Ok(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+
+            if is_json {
+                println!(
+                    "{}",
+                    json!({
+                        "workspace": ws,
+                        "status": "auth_required",
+                        "auth_url": auth_url,
+                        "state": state,
+                        "next_commands": [
+                            format!("skill-ln login --workspace {} --redirect-url \"<oob_url>\"", ws),
+                            format!("skill-ln login --workspace {} --exchange-pending", ws)
+                        ]
+                    })
+                );
+                return Err(format!("Authentication required for '{}' (see auth_url in JSON output).", ws).into());
+            }
+            let mut banner = ln_auth::format_auth_alert_banner(ws, Some(&auth_url));
+            banner.push_str(&format!(
+                "\nNext step after browser sign-in:\n  skill-ln login --workspace {} --redirect-url \"<oob_url>\"\n  or: skill-ln login --workspace {} --exchange-pending\n",
+                ws, ws
+            ));
+            return Err(banner.into());
         }
 
-        Commands::Connect { ionapi, workspace, manual_auth: _ } => {
-            let ws = if let Some(ref w) = workspace {
+        Commands::Connect { ionapi, manual_auth: _ } => {
+            let ws = if let Some(ref w) = global_workspace {
                 w.clone()
             } else {
                 WorkspaceContext::discover(None, None)?.env_name
@@ -572,7 +831,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             let prefs_path = home.join(".ln_studio").join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
             ln_auth::sync_cloudenv_prefs(&prefs_path, &ws, &cfg)?;
 
-            if let Ok(ctx) = WorkspaceContext::discover(workspace.as_deref().map(Path::new), None) {
+            if let Ok(ctx) = WorkspaceContext::discover(ws_global_ref, None) {
                 let conn_prefs = ctx
                     .workspace_dir
                     .join(".metadata/.plugins/org.eclipse.core.runtime/.settings/com.infor.erpln.jca.connectivity.prefs");
@@ -639,7 +898,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::Project { app, project } => {
-            let (_ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 if let Some(p) = project {
                     let det = get_software_project_details(&client, &p, None).await?;
@@ -670,9 +929,8 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             res?;
         }
 
-        Commands::ProjectInfo { project, workspace } => {
-            let ws_path = resolve_ws_override_path(workspace.as_deref());
-            let (_ctx, client) = resolve_ctx_and_client(ws_path.as_deref(), None).await?;
+        Commands::ProjectInfo { project } => {
+            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 let det = get_software_project_details(&client, &project, None).await?;
                 println!("=== Software Project Details ===");
@@ -692,7 +950,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::Activity { project, activity } => {
-            let (_ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 if let Some(act) = activity {
                     if let Some(t) = get_remote_activity_details(&client, &project, &act).await? {
@@ -717,9 +975,8 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             res?;
         }
 
-        Commands::NewActivity { project, task, desc, user, workspace } => {
-            let ws_override = workspace.as_deref().map(Path::new);
-            if let Ok((ctx, client)) = resolve_ctx_and_client(ws_override, None).await {
+        Commands::NewActivity { project, task, desc, user } => {
+            if let Ok((ctx, client)) = resolve_ctx_and_client(ws_global_ref, None).await {
                 let opts = CreateActivityOptions {
                     description: desc.as_deref().unwrap_or(&task),
                     assigned_to: user.as_deref().unwrap_or(""),
@@ -735,9 +992,11 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
                     created.task_name, created.project_name, created.label_uuid, created.status, created.workspace_path
                 );
             } else {
-                let ws = workspace.unwrap_or_else(|| ".".to_string());
+                let ws_path = ws_global_ref
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."));
                 let act_path = bootstrap_local_activity(
-                    Path::new(&ws),
+                    &ws_path,
                     &task,
                     &project,
                     "",
@@ -747,9 +1006,8 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::OpenActivity { project, task, no_sync_modified, workspace } => {
-            let ws_override = workspace.as_deref().map(Path::new);
-            let (ctx, client) = resolve_ctx_and_client(ws_override, None).await?;
+        Commands::OpenActivity { project, task, no_sync_modified } => {
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let res = open_remote_activity(
                 &client,
                 &project,
@@ -767,7 +1025,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::CleanActivity { project, task } => {
-            let (_ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let res = clean_remote_activity(&client, &project, &task, None, false).await;
             let _ = client.disconnect_all().await;
             let ok = res?;
@@ -776,7 +1034,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
 
         Commands::MoveComponents { source_activity, target_task, components } => {
             let act_dir = PathBuf::from(&source_activity);
-            let (ctx, client) = resolve_ctx_and_client(None, Some(&act_dir)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_dir)).await?;
             let (src_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&source_activity), None);
             let src_dir = src_opt.ok_or("Source activity directory could not be resolved")?;
             let meta = ActivityDotProject::from_activity_dir(&src_dir).ok();
@@ -811,7 +1069,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
 
         Commands::CleanComponents { activity, components } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(None, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, _, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.ok_or("Activity directory could not be resolved")?;
             let refs = parse_component_refs(&components);
@@ -821,9 +1079,8 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             println!("[SUCCESS] Cleaned {} component(s) from '{}' (ok={}).", clean_res.cleaned_components, dir.display(), clean_res.success);
         }
 
-        Commands::Explorer { comp_type, filter, project, workspace } => {
-            let ws_p = resolve_ws_override_path(workspace.as_deref());
-            let (ctx, client) = resolve_ctx_and_client(ws_p.as_deref(), None).await?;
+        Commands::Explorer { comp_type, filter, project } => {
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, None, project.as_deref());
             let ctx_xml = act_opt
                 .as_deref()
@@ -839,10 +1096,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::GetComponent { comp_type, name, inspect, export_script, activity, project, workspace } => {
-            let ws_p = resolve_ws_override_path(workspace.as_deref());
+        Commands::GetComponent { comp_type, name, inspect, export_script, activity, project } => {
             let act_p = activity.as_deref().map(Path::new);
-            let (ctx, client) = resolve_ctx_and_client(ws_p.as_deref(), act_p).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_p).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dd_cache = ctx.workspace_dir.join(".ln_dd_cache.json");
 
@@ -905,7 +1161,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::SyncReference { comp_type, name, workspace_dir, dd_cache } => {
-            let ws_p = workspace_dir.as_deref().map(Path::new);
+            let ws_p = workspace_dir.as_deref().map(Path::new).or(ws_global_ref);
             let (ctx, client) = resolve_ctx_and_client(ws_p, None).await?;
             let (_, _, dev_cp) = resolve_activity_path(&ctx, None, None);
             let dd_p = dd_cache.as_deref().map(Path::new);
@@ -961,12 +1217,12 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::CheckoutComponent { comp_type, name, activity, project, workspace, comment: _ } => {
+        Commands::CheckoutComponent { comp_type, name, activity, project, comment: _ } => {
             if comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name) {
                 return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-Out is blocked.".into());
             }
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(workspace.as_deref().map(Path::new), Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = checkout_component(&client, &comp_type, &name, &dir, &proj_name, None, Some(&dev_cp)).await;
@@ -975,9 +1231,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             println!("[SUCCESS] Checked out {}:{} -> {:?} (status={}).", comp_type, name, co.path, co.receipt.status);
         }
 
-        Commands::UncheckoutComponent { comp_type, name, activity, project, workspace } => {
+        Commands::UncheckoutComponent { comp_type, name, activity, project } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(workspace.as_deref().map(Path::new), Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = uncheckout_component(&client, &comp_type, &name, &dir, &proj_name, None, Some(&dev_cp)).await;
@@ -986,12 +1242,131 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             println!("[SUCCESS] Reverted check-out for {}:{} (status={}).", comp_type, name, receipt.status);
         }
 
-        Commands::CheckinComponent { comp_type, name, activity, project, workspace, comment } => {
+        Commands::PutComponent { comp_type, name, activity, project, comment: _, all_created, all_dirty, json: is_json } => {
+            let act_hint = activity.as_deref().map(PathBuf::from);
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+            let dir = act_opt.or(act_hint).ok_or_else(|| {
+                "Could not infer activity directory; pass --activity <path_or_name>".to_string()
+            })?;
+
+            let mut targets: Vec<(String, String)> = Vec::new();
+            if all_created || all_dirty {
+                if all_created {
+                    let admin_path = dir.join(".admin");
+                    if admin_path.exists() {
+                        let admin = ln_eclipse_compat::admin::AdminFile::load_from_path(&admin_path)?;
+                        for (rel, entry) in &admin.entries {
+                            if entry.is_created {
+                                if let Some((ct, cn)) = comp_type_and_name_from_path(&dir.join(rel)) {
+                                    targets.push((ct, cn));
+                                }
+                            }
+                        }
+                    }
+                }
+                if all_dirty {
+                    for dc in discover_dirty_components(&dir) {
+                        if !targets.iter().any(|(ct, cn)| ct == &dc.comp_type && cn.eq_ignore_ascii_case(&dc.name)) {
+                            targets.push((dc.comp_type, dc.name));
+                        }
+                    }
+                }
+            } else {
+                let ct = comp_type.ok_or("Missing --type (or pass --all-created / --all-dirty)")?;
+                let cn = name.ok_or("Missing --name (or pass --all-created / --all-dirty)")?;
+                targets.push((ct, cn));
+            }
+
+            let mut receipts = Vec::new();
+            let mut skipped_extensions = Vec::new();
+            let mut res_err: Option<DynErr> = None;
+            for (ct, cn) in &targets {
+                if ct.eq_ignore_ascii_case("extension") || is_extension_component(cn) {
+                    skipped_extensions.push(json!({ "type": ct, "name": cn }));
+                    continue;
+                }
+                match put_component(&client, ct, cn, &dir, &proj_name, None, Some(&dev_cp)).await {
+                    Ok(r) => receipts.push(r),
+                    Err(e) => {
+                        res_err = Some(e.into());
+                        break;
+                    }
+                }
+            }
+            let _ = client.disconnect_all().await;
+            if let Some(e) = res_err {
+                return Err(e);
+            }
+            if is_json {
+                println!(
+                    "{}",
+                    json!({
+                        "put_count": receipts.len(),
+                        "receipts": receipts,
+                        "skipped_extensions": skipped_extensions,
+                    })
+                );
+            } else {
+                println!(
+                    "[SUCCESS] Put {} component(s) to '{}' (CheckedOut preserved; skipped_extensions={}).",
+                    receipts.len(),
+                    dir.display(),
+                    skipped_extensions.len()
+                );
+                for r in &receipts {
+                    println!("  - {}:{} (status={})", r.component_type, r.component_name, r.status);
+                }
+            }
+        }
+
+        Commands::CompileComponent { comp_type, name, activity, project, is_checked_out, json: is_json } => {
+            let act_hint = activity.as_deref().map(PathBuf::from);
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+            let dir_opt = act_opt.or(act_hint);
+            let checked_out = is_checked_out.unwrap_or_else(|| {
+                if let Some(ref d) = dir_opt {
+                    discover_dirty_components(d)
+                        .iter()
+                        .any(|c| c.name.eq_ignore_ascii_case(&name))
+                } else {
+                    true
+                }
+            });
+            let res = compile_component(&client, &comp_type, &name, &proj_name, dir_opt.as_deref(), checked_out).await;
+            let _ = client.disconnect_all().await;
+            let cr = res?;
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&cr)?);
+            } else {
+                println!(
+                    "[{}] Compiled {}:{} (errors={}, warnings={}, bic='{}')",
+                    if cr.success { "SUCCESS" } else { "FAILED" },
+                    comp_type,
+                    name,
+                    cr.errors.len(),
+                    cr.warnings.len(),
+                    cr.bic_command
+                );
+                for e in &cr.errors {
+                    println!("  [ERROR] line {}:{}: {} ({})", e.line, e.column, e.message, e.code);
+                }
+                for w in &cr.warnings {
+                    println!("  (WARN)  line {}:{}: {} ({})", w.line, w.column, w.message, w.code);
+                }
+            }
+            if !cr.success {
+                return Err(format!("Compile failed for {}:{} ({} errors)", comp_type, name, cr.errors.len()).into());
+            }
+        }
+
+        Commands::CheckinComponent { comp_type, name, activity, project, comment } => {
             if comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name) {
                 return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-In is blocked.".into());
             }
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(workspace.as_deref().map(Path::new), Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let cmt = comment.as_deref().unwrap_or("Checked in by skill-ln");
@@ -1001,9 +1376,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             println!("[SUCCESS] Checked in {}:{} from '{}' (version={}).", comp_type, name, dir.display(), receipt.version_id);
         }
 
-        Commands::CheckoutActivity { activity, project, workspace } => {
+        Commands::CheckoutActivity { activity, project } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(workspace.as_deref().map(Path::new), Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = checkout_activity(&client, &dir, &proj_name, None, Some(&dev_cp), None).await;
@@ -1015,9 +1390,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::CheckinActivity { activity, project, workspace, comment } => {
+        Commands::CheckinActivity { activity, project, comment } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(workspace.as_deref().map(Path::new), Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let cmt = comment.as_deref().unwrap_or("Batch check-in via skill-ln");
@@ -1037,10 +1412,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             ).into());
         }
 
-        Commands::PrepareEndActivity { activity, project, workspace, skip_vsc, json } => {
+        Commands::PrepareEndActivity { activity, project, skip_vsc, json } => {
             let act_path = PathBuf::from(&activity);
-            let ws_p = resolve_ws_override_path(workspace.as_deref());
-            let (ctx, client) = resolve_ctx_and_client(ws_p.as_deref(), Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = prepare_end_activity(&client, &dir, &proj_name, skip_vsc).await;
@@ -1053,10 +1427,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::SyncActivity { activity, project, workspace, json } => {
+        Commands::SyncActivity { activity, project, json } => {
             let act_hint = activity.as_deref().map(PathBuf::from);
-            let ws_p = resolve_ws_override_path(workspace.as_deref());
-            let (ctx, client) = resolve_ctx_and_client(ws_p.as_deref(), act_hint.as_deref()).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dir = act_opt.or(act_hint).ok_or_else(|| {
                 "Could not infer activity directory; pass --activity <path_or_name>".to_string()
@@ -1089,7 +1462,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             } else {
                 return Err("Either --code or --source-file must be provided".into());
             };
-            let (ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = compile_source_adhoc(&client, &package, &src, flags.as_deref().unwrap_or(""), &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -1102,7 +1475,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::SearchServer { pattern, package } => {
-            let (ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = search_server_pattern(&client, &pattern, package.as_deref().unwrap_or(""), &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -1114,7 +1487,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::CallHierarchy { source_file, function, mode } => {
-            let (ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = get_call_hierarchy(&client, &source_file, &function, &mode, &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -1126,7 +1499,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::OpenDeclaration { comp, comp_type, function } => {
-            let (ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = open_declaration(&client, &comp, &comp_type, &function, "script", &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -1143,7 +1516,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             } else {
                 String::new()
             };
-            let (ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = get_related_script_components(&client, &package, &src, &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -1155,7 +1528,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::Revisions { comp_type, name, version } => {
-            let (ctx, client) = resolve_ctx_and_client(None, None).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let ver = version.as_deref().unwrap_or("B61O_a_ext");
             let res = list_component_revisions(&client, &comp_type, &name, ver, &proj_name, act_opt.as_deref()).await;
@@ -1169,7 +1542,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
 
         Commands::DiffComponent { comp_type, name, activity, revision } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(None, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
             let rev_usize = revision.map(|r| r.max(0) as usize);
@@ -1184,7 +1557,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
 
         Commands::GenerateReportServer { code, table, paper_width, report_type, activity } => {
             let act_opt_p = activity.as_deref().map(Path::new);
-            let (ctx, client) = resolve_ctx_and_client(None, act_opt_p).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_opt_p).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), None);
             let res = generate_report_on_server(
                 &client,
@@ -1397,41 +1770,10 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
                 validator.set_scope(filter, files.into_iter().map(PathBuf::from).collect());
             }
             if online {
-                match resolve_ctx_and_client(None, Some(act_p)).await {
+                match resolve_ctx_and_client(ws_global_ref, Some(act_p)).await {
                     Ok((_ctx, client)) => {
-                        let (act_ctx, act_cp) = ln_scm::activity::resolve_activity_context(act_p);
-                        let mut probed: std::collections::HashSet<String> = std::collections::HashSet::new();
-                        let mut pkgs: Vec<String> = Vec::new();
-                        if let Ok(entries) = std::fs::read_dir(act_p) {
-                            for e in entries.flatten() {
-                                if e.path().is_dir() {
-                                    if let Some(name) = e.file_name().to_str() {
-                                        if !name.starts_with('.') {
-                                            pkgs.push(name.to_ascii_lowercase());
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !pkgs.iter().any(|p| p == "tc") {
-                            pkgs.push("tc".to_string());
-                        }
-                        for pkg in pkgs {
-                            match browse_components(&client, &pkg, "label", "%", &act_cp, act_ctx.as_deref()).await {
-                                Ok(rows) => {
-                                    for r in rows {
-                                        if !r.name.is_empty() {
-                                            probed.insert(r.name.to_ascii_lowercase());
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    eprintln!("[WARNING] --online label probe failed for package '{}': {}", pkg, e);
-                                }
-                            }
-                        }
+                        probe_online_catalog(&client, act_p, &mut validator).await;
                         let _ = client.disconnect_all().await;
-                        validator.set_online_labels(probed);
                     }
                     Err(e) => {
                         eprintln!("[WARNING] --online client initialization failed: {}", e);
@@ -1440,18 +1782,28 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
             validator.run();
             let report = validator.report;
+            let has_errors = report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == ln_model::validator::ValidationSeverity::Error);
+            let has_warnings = report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == ln_model::validator::ValidationSeverity::Warning);
             if is_json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                let has_errors = report
-                    .diagnostics
-                    .iter()
-                    .any(|d| d.severity == ln_model::validator::ValidationSeverity::Error);
                 println!("=== Activity Validation Report: {} ===", act);
-                println!("  Status: {}", if has_errors { "FAIL" } else { "PASS" });
+                println!("  Status: {}", if has_errors || (strict && has_warnings) { "FAIL" } else { "PASS" });
                 println!("  Files Scanned: {}", report.files_scanned);
                 println!("  Diagnostics: {}", report.diagnostics.len());
                 println!("  Repaired Items: {}", report.repaired_items.len());
+                for d in &report.diagnostics {
+                    println!("  [{:?}] {}:{}: {} (L{})", d.severity, d.file_path, d.line, d.message, d.layer);
+                }
+            }
+            if has_errors || (strict && has_warnings) {
+                return Err(format!("Validation failed (errors={}, warnings={}, strict={}).", has_errors, has_warnings, strict).into());
             }
         }
 
@@ -1470,10 +1822,28 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
 
         Commands::Diagnose { activity, errors_only } => {
             let act_path = PathBuf::from(&activity);
-            let markers_path = act_path.join(".markers");
+            let mut markers_path = act_path.join(".markers");
+            if !markers_path.exists() {
+                let ws_dir_opt = WorkspaceContext::discover(ws_global_ref, Some(&act_path))
+                    .ok()
+                    .map(|c| c.workspace_dir)
+                    .or_else(|| act_path.parent().map(PathBuf::from));
+                if let (Some(ws_dir), Some(folder_name)) = (ws_dir_opt, act_path.file_name()) {
+                    let meta_markers = ws_dir
+                        .join(".metadata")
+                        .join(".plugins")
+                        .join("org.eclipse.core.resources")
+                        .join(".projects")
+                        .join(folder_name)
+                        .join(".markers");
+                    if meta_markers.exists() {
+                        markers_path = meta_markers;
+                    }
+                }
+            }
             if markers_path.exists() {
                 let mf = ln_eclipse_compat::markers::MarkersFile::load_from_path(&markers_path)?;
-                println!("=== Problem Markers in '{}' ===", activity);
+                println!("=== Problem Markers in '{}' ({}) ===", activity, markers_path.display());
                 for m in &mf.markers {
                     let is_err = matches!(m.severity, ln_eclipse_compat::markers::MarkerSeverity::Error);
                     if !errors_only || is_err {
@@ -1481,13 +1851,16 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
                     }
                 }
             } else {
-                println!("[DIAGNOSE] No .markers file found in '{}'. Workspace clean.", activity);
+                println!(
+                    "[DIAGNOSE] No .markers file found in '{}' or Eclipse workspace metadata. Eclipse has not built/persisted markers yet — run 'skill-ln build' or 'skill-ln validate', or press F5 + Ctrl+B in LN Studio.",
+                    activity
+                );
             }
         }
 
         Commands::Build { activity, ui_bridge: _ } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(None, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
             let discovered = discover_dirty_components(&dir);
@@ -1536,9 +1909,9 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::DeployTest { comp_type, name, activity, mode, dry_run } => {
+        Commands::DeployTest { comp_type, name, activity, mode, dry_run, no_checkin } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(None, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
             let res = deploy_test(
@@ -1550,11 +1923,12 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
                 "Deploy test via skill-ln CLI",
                 &mode,
                 dry_run,
+                no_checkin,
             )
             .await;
             let _ = client.disconnect_all().await;
             let dt = res?;
-            println!("[SUCCESS] Test deployment pipeline completed for {}:{} (mode={}, dry_run={}).", comp_type, name, mode, dt.dry_run);
+            println!("[SUCCESS] Test deployment pipeline completed for {}:{} (mode={}, dry_run={}, no_checkin={}).", comp_type, name, mode, dt.dry_run, no_checkin);
             println!("  Compile: {}", dt.compiled);
             println!("  VSC:     {}", dt.vsc_passed);
             println!("  CheckIn: {}", dt.checked_in);
@@ -1592,7 +1966,7 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
             crate::mcp::run_stdio_server().await?;
         }
 
-        Commands::Audit4gl { path, mode, cloud, rule, json: is_json, dd_cache, dd_dir } => {
+        Commands::Audit4gl { path, mode, cloud, rule, strict, json: is_json, dd_cache, dd_dir } => {
             let p = PathBuf::from(&path);
             let effective_mode = mode.as_deref().or_else(|| {
                 rule.as_deref().filter(|r| matches!(r.to_ascii_lowercase().as_str(), "auto" | "general" | "dal2" | "uedll"))
@@ -1620,6 +1994,13 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
                 for d in &diags {
                     println!("    [{:?}] {}:{}: {} ({})", d.severity, d.file, d.line, d.message, d.code);
                 }
+            }
+            let blocking = diags.iter().any(|d| {
+                (strict && matches!(d.severity, ln_linter::Severity::Error | ln_linter::Severity::Warning))
+                    || (!is_json && matches!(d.severity, ln_linter::Severity::Error))
+            });
+            if blocking {
+                return Err(format!("4GL audit found blocking violations (strict={strict}).").into());
             }
         }
 

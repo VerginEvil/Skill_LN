@@ -448,14 +448,15 @@ def deploy_test(
     comment: str = "Automated deploy-test for LN UI Cloud testing",
     mode: str = "compile-only",
     dry_run: bool = False,
+    no_checkin: bool = False,
 ) -> Dict[str, Any]:
     """
     Executes the split `deploy-test` pipeline (ADR 0008):
     - `mode="compile-only"` (default safe mode):
-      Executes `Put -> Compile -> executeVSC -> CheckIn` without invoking CRDD or CreateTables.
+      Executes `Put -> Compile -> executeVSC -> [CheckIn]` without invoking CRDD or CreateTables.
     - `mode="schema-crdd"`:
-      Executes `Put -> Compile -> ConvertToRuntime -> CreateTables -> executeVSC -> CheckIn`
-      with a pre-check table lock warning and `--dry-run` support.
+      Executes `Put -> Compile -> ConvertToRuntime -> CreateTables -> executeVSC -> [CheckIn]`
+      with a pre-check table lock warning and `--dry-run` / `--no-checkin` support.
     """
     ctype_lower = comp_type.lower()
     if ctype_lower == "extension" or comp_name.lower().endswith((".eso", ".eto", ".ere")):
@@ -468,10 +469,12 @@ def deploy_test(
         raise ValueError(f"Invalid deploy-test mode '{mode}'. Supported modes: 'compile-only', 'schema-crdd'.")
 
     planned_steps = (
-        ["Put", "Compile", "executeVSC", "CheckIn"]
+        ["Put", "Compile", "executeVSC"]
         if mode == "compile-only"
-        else ["Put", "Compile", "ConvertToRuntime", "CreateTables", "executeVSC", "CheckIn"]
+        else ["Put", "Compile", "ConvertToRuntime", "CreateTables", "executeVSC"]
     )
+    if not no_checkin:
+        planned_steps.append("CheckIn")
     lock_warning = (
         f"[TABLE LOCK WARNING] Mode 'schema-crdd' will execute ConvertToRuntime (CRDD) and CreateTables for "
         f"'{comp_name}'. Active LN UI Cloud sessions or open bshell cursors on '{comp_name}' can cause "
@@ -540,13 +543,19 @@ def deploy_test(
     vsc_res = execute_vsc(client, comp_type, comp_name, project_name, activity_dir=activity_dir)
     result["vsc_passed"] = vsc_res["passed"]
 
-    # 7. CheckIn with comment
-    checkin_component(client, comp_type, comp_name, activity_dir, project_name, comment=comment)
-    result["checked_in"] = True
+    # 7. CheckIn with comment (unless no_checkin preserves CheckedOut)
+    if not no_checkin:
+        checkin_component(client, comp_type, comp_name, activity_dir, project_name, comment=comment)
+        result["checked_in"] = True
+        result["message"] = (
+            f"Successfully deployed {comp_name} ({mode}) to Activity VRC for testing in LN UI Cloud."
+        )
+    else:
+        result["checked_in"] = False
+        result["message"] = (
+            f"Successfully put & compiled {comp_name} ({mode}) on server while preserving CheckedOut status."
+        )
     result["success"] = True
-    result["message"] = (
-        f"Successfully deployed {comp_name} ({mode}) to Activity VRC for testing in LN UI Cloud."
-    )
 
     return result
 

@@ -215,6 +215,7 @@ def read_activity_diagnostics(
         "folder": folder_name,
         "workspace": ws_name,
         "markers_file": str(project_markers_path),
+        "markers_exists": project_markers_path.is_file(),
         "total_problems": len(problem_markers),
         "errors_count": error_count,
         "warnings_count": warning_count,
@@ -255,7 +256,11 @@ def main():
             print(f"Errors: {diag['errors_count']} | Warnings: {diag['warnings_count']}")
             print("-" * 65)
 
-            if not diag["markers"]:
+            if not diag.get("markers_exists", True):
+                print(f"[INFO] No .markers file persisted on disk at: {diag['markers_file']}")
+                print("       Eclipse stores unsaved/in-memory Problems until built or persisted.")
+                print("       Run 'skill-ln compile-component' or 'skill-ln validate --online' for authoritative server diagnostics.")
+            elif not diag["markers"]:
                 print("[CLEAN] No problem markers found.")
             else:
                 for m in diag["markers"]:

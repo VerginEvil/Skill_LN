@@ -1513,6 +1513,9 @@ pub fn sync_admin_with_options(activity_dir: &Path, prune: bool) -> Result<SyncA
     } else {
         AdminFile::new()
     };
+    if let Some(act_folder) = activity_dir.file_name().and_then(|s| s.to_str()) {
+        admin.set_activity_folder(act_folder);
+    }
 
     let act_prefix = admin.entries.iter().find_map(|(k, v)| {
         let norm_k = ln_eclipse_compat::admin::normalize_admin_path(k);

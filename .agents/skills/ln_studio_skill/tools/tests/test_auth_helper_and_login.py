@@ -129,6 +129,57 @@ class TestAuthHelperAndLogin(unittest.TestCase):
                     self.assertIn('"status": "valid"', out)
                     self.assertIn('"expires_in": 1200.0', out)
 
+    def test_pending_code_global_auto_exchange_and_get_valid_token(self):
+        """Asserts capture_oob writes .pending_code_global.txt and get_valid_token exchanges it."""
+        import tempfile
+        import capture_oob
+        from ln_auth_helper import save_pending_auth_session, read_pending_code_for_env
+
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = Path(td)
+            save_pending_auth_session("DEMO_ENV", "state-123", cache_dir=cache_dir)
+            capture_oob.write_captured_code("CODE_XYZ", state="state-123", cache_dir=cache_dir)
+
+            self.assertTrue((cache_dir / ".pending_code_global.txt").is_file())
+            self.assertEqual(
+                read_pending_code_for_env("DEMO_ENV", expected_state="state-123", cache_dir=cache_dir),
+                "CODE_XYZ",
+            )
+            self.assertIsNone(
+                read_pending_code_for_env("DEMO_ENV", expected_state="other-state", cache_dir=cache_dir),
+            )
+
+            mgr = OAuth2TokenManager(cache_dir=cache_dir)
+            with patch.object(
+                mgr,
+                "exchange_authorization_code",
+                return_value={"access_token": "tok_from_oob", "refresh_token": "ref_1", "expires_in": 3600},
+            ):
+                tok = mgr.get_valid_token("DEMO_ENV", config=self.sample_config)
+            self.assertIsNotNone(tok)
+            self.assertEqual(tok["access_token"], "tok_from_oob")
+            self.assertIsNotNone(mgr.load_token("DEMO_ENV"))
+
+    def test_acquire_interactive_token_eof_raises_actionable_permission_error(self):
+        """Asserts non-TTY EOF raises PermissionError with actionable instructions instead of EOFError."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            mgr = OAuth2TokenManager(cache_dir=Path(td))
+
+            def _eof_prompt(_msg):
+                raise EOFError()
+
+            with self.assertRaises(PermissionError) as ctx:
+                mgr.acquire_interactive_token(
+                    env_name="DEMO_ENV",
+                    config=self.sample_config,
+                    manual_auth=True,
+                    input_fn=_eof_prompt,
+                )
+            self.assertIn("Non-interactive shell", str(ctx.exception))
+            self.assertIn("--exchange-pending", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

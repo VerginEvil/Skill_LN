@@ -40,7 +40,7 @@ Locate facts via CLI search before opening large reference trees:
 2. **Error Conventions & Silent Hooks**: Report errors via `dal.set.error.message("@<code>")` and `return(DALHOOKERROR)`; keep DAL and Table Extensions free of UI dialogs (`message()`, `ask.enum()`) ([01_ext](references/best_practices/01_extension_hooks_cookbook.md)).
 3. **Embedded SQL Leading Index & Scalar Staging**: Align `WHERE` predicates with leading index fields, stage array elements into scalar host variables (`SQL008`), and include `selectempty` branches ([03_sql](references/best_practices/03_sql_query_optimization_and_transactions.md)).
 4. **Transaction Bounds**: Wrap mutations in top-level `db.retry.point()` / `commit.transaction()` (Session Extensions coordinating DAL 2 calls may manage transactions); keep DAL hooks, Table Extensions, and helper DLLs commit-free ([03_sql](references/best_practices/03_sql_query_optimization_and_transactions.md)).
-5. **Defensive Declarations & Datatypes**: Use Data Dictionary domains, 2D syntax `string arr(len, count)` (`ARR002`), 1-based indexing, separate Julian days vs UTC epochs (`DMN002`), and non-zero line guards (`TBL003`) ([06_hub](references/best_practices/06_4gl_coding_standards_and_caveats.md)).
+5. **Defensive Declarations & Datatypes**: Use Data Dictionary domains, 2D syntax `string arr(len, count)` (`ARR002`), 1-based indexing, separate `tfgld.date` Julian days (`9`) vs `tcdate`/`tcutc` UTC epochs (`12`/`14`) with `utc.num()` (`DMN002`), copy `extern` vars to locals before `ref` calls (`CAV005`), and guard numeric keys (`TBL003`) ([06_hub](references/best_practices/06_4gl_coding_standards_and_caveats.md)).
 6. **Cloud Governance & Extension Rules**: Stay within `5,000 ms`, use Cloud-Trusted APIs, leave non-context boilerplate untouched (`EXT003`), put custom `#include` inside `#context_on "declarations"` (`EXT001`), and keep command execution hooks `void` with bare `return` ([01_ext](references/best_practices/01_extension_hooks_cookbook.md)).
 7. **Table Extension Save Modes & Old Values**: Handle `-DAL_NEW`/`-DAL_UPDATE` alongside `DAL_NEW`/`DAL_UPDATE`, read `get.long.arg(1)` before `table.super()`, and capture pre-save rows via an isolated alias in `before.save.object()` instead of `with.old.object.values.do()` in `after.save.object()` (`EXT004`/`DAL006`).
 8. **SPS Maintenance Comments**: Wrap modified or inserted blocks with `|#<activity_name>.sn` ... `|#<activity_name>.en`, and wrap commented-out obsolete code with `|#<activity_name>.so` ... `|#<activity_name>.eo`.
@@ -49,6 +49,6 @@ Locate facts via CLI search before opening large reference trees:
 
 Pass `--dd-cache` or `--dd-dir "Table Definitions"` for schema/index checks (or pre-build via `skill-ln import-dd-txt`):
 ```bash
-skill-ln audit-4gl <target_script> [--mode auto|general|dal2|uedll] [--cloud] [--dd-dir <dir>]
+skill-ln audit-4gl <target_script> [--mode auto|general|dal2|uedll] [--cloud] [--strict] [--dd-dir <dir>]
 ```
-Done when `audit-4gl` exits `0` with **0 errors** across `SYN`, `DAL001-DAL007`, `EXT001-EXT004`, `DMN001-DMN004`/`TBL`/`STR001-STR002`, `CAV001-CAV004`, `SQL008-SQL011`, and `CLD` checks.
+Done when `audit-4gl` exits `0` with **0 errors** (and **0 warnings** under `--strict`) across `SYN`, `DAL001-DAL007`, `EXT001-EXT004`, `DMN001-DMN004`/`TBL`/`STR001-STR002`, `CAV001-CAV005`, `SQL008-SQL011`, and `CLD` checks (`DMN001` uncached notice is `INFO` only).

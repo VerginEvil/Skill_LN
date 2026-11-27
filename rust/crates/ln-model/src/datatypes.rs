@@ -11,6 +11,7 @@ pub enum NativeDatatype {
     String = 6,
     Enum = 7,
     Date = 9,
+    UtcDateTime = 12,
     Utc = 14,
 }
 
@@ -28,6 +29,7 @@ impl NativeDatatype {
             6 => Some(NativeDatatype::String),
             7 => Some(NativeDatatype::Enum),
             9 => Some(NativeDatatype::Date),
+            12 => Some(NativeDatatype::UtcDateTime),
             14 => Some(NativeDatatype::Utc),
             _ => None,
         }
@@ -46,10 +48,16 @@ impl NativeDatatype {
             NativeDatatype::Numeric
         } else if lower == "enum" || lower == "boolean" || lower == "bool" || lower == "yesno" || lower == "7" {
             NativeDatatype::Enum
+        } else if lower == "12" || lower == "tcdate" || lower == "utc date/time" || lower.contains("utc") {
+            if lower == "14" || lower == "tcutc" || lower == "utc" {
+                NativeDatatype::Utc
+            } else {
+                NativeDatatype::UtcDateTime
+            }
+        } else if lower == "14" {
+            NativeDatatype::Utc
         } else if lower.contains("date") || lower == "9" {
             NativeDatatype::Date
-        } else if lower.contains("utc") || lower == "14" {
-            NativeDatatype::Utc
         } else {
             NativeDatatype::String
         }

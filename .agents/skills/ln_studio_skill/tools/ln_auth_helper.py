@@ -144,11 +144,146 @@ def unregister_oob_protocol() -> bool:
 # Multi-Channel Authorization Code Listener
 # ==============================================================================
 
-def get_pending_code_file(env_name: str) -> Path:
-    """Returns path to the temporary pending auth code file."""
-    cache_dir = Path.home() / ".ln_studio" / "tokens"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    return cache_dir / f".pending_code_{env_name}.txt"
+def _safe_env_key(env_name: str) -> str:
+    return "".join(c if (c.isalnum() or c in ".-_") else "_" for c in env_name)
+
+
+def get_token_cache_dir(cache_dir: Optional[Path] = None) -> Path:
+    target = cache_dir or (Path.home() / ".ln_studio" / "tokens")
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def get_pending_code_file(env_name: str, cache_dir: Optional[Path] = None) -> Path:
+    """Returns path to the temporary pending auth code file for an environment."""
+    return get_token_cache_dir(cache_dir) / f".pending_code_{_safe_env_key(env_name)}.txt"
+
+
+def get_global_pending_code_file(cache_dir: Optional[Path] = None) -> Path:
+    """Returns path to the global pending auth code file written by oob:// handlers."""
+    return get_token_cache_dir(cache_dir) / ".pending_code_global.txt"
+
+
+def get_pending_auth_session_file(env_name: str, cache_dir: Optional[Path] = None) -> Path:
+    """Returns path to the pending auth session metadata file (.pending_auth_<env>.json)."""
+    return get_token_cache_dir(cache_dir) / f".pending_auth_{_safe_env_key(env_name)}.json"
+
+
+def save_pending_auth_session(
+    env_name: str,
+    state: str,
+    ionapi_path: Optional[str] = None,
+    cache_dir: Optional[Path] = None,
+) -> Path:
+    """Persists pending OAuth2 SSO session state for two-step non-blocking exchange."""
+    sess_file = get_pending_auth_session_file(env_name, cache_dir)
+    payload = {
+        "workspace": env_name,
+        "state": state,
+        "ionapi_path": ionapi_path,
+        "created_at": time.time(),
+    }
+    sess_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return sess_file
+
+
+def _parse_pending_code_payload(path: Path) -> Optional[Tuple[str, Optional[str], float]]:
+    if not path.is_file():
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+        if not raw:
+            return None
+        mtime = path.stat().st_mtime
+        if raw.startswith("{"):
+            data = json.loads(raw)
+            code = str(data.get("code") or "").strip()
+            state = str(data.get("state") or "").strip() or None
+            captured_at = float(data.get("captured_at") or mtime)
+        else:
+            code = extract_auth_code_from_input(raw)
+            state = None
+            captured_at = mtime
+        if code:
+            return code, state, captured_at
+    except Exception:
+        return None
+    return None
+
+
+def read_pending_code_for_env(
+    env_name: str,
+    expected_state: Optional[str] = None,
+    cache_dir: Optional[Path] = None,
+    max_age_seconds: float = 600.0,
+) -> Optional[str]:
+    """
+    Reads a captured authorization code for `env_name` from `.pending_code_<env>.txt`
+    or `.pending_code_global.txt`, validating state or freshness (<= max_age_seconds).
+    """
+    eff_state = expected_state
+    sess_file = get_pending_auth_session_file(env_name, cache_dir)
+    if not eff_state and sess_file.is_file():
+        try:
+            sess_data = json.loads(sess_file.read_text(encoding="utf-8"))
+            eff_state = str(sess_data.get("state") or "").strip() or None
+        except Exception:
+            pass
+
+    now = time.time()
+    candidates = [
+        get_pending_code_file(env_name, cache_dir),
+        get_global_pending_code_file(cache_dir),
+    ]
+    for cand in candidates:
+        parsed = _parse_pending_code_payload(cand)
+        if not parsed:
+            continue
+        code, code_state, captured_at = parsed
+        if eff_state and code_state:
+            if code_state == eff_state:
+                return code
+            continue
+        if (now - captured_at) <= max_age_seconds:
+            return code
+    return None
+
+
+def clear_pending_auth_files(env_name: str, cache_dir: Optional[Path] = None) -> None:
+    """Removes consumed pending OAuth2 code and session metadata files."""
+    for p in (
+        get_pending_code_file(env_name, cache_dir),
+        get_global_pending_code_file(cache_dir),
+        get_pending_auth_session_file(env_name, cache_dir),
+    ):
+        try:
+            p.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
+def exchange_pending_code(
+    env_name: str,
+    config: IonapiConfig,
+    token_manager: Optional[OAuth2TokenManager] = None,
+    expected_state: Optional[str] = None,
+    cache_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Exchanges a captured pending OOB code into `<env>.json` if one matches `env_name`."""
+    mgr = token_manager or OAuth2TokenManager(cache_dir=cache_dir)
+    code = read_pending_code_for_env(env_name, expected_state=expected_state, cache_dir=mgr.cache_dir)
+    if not code:
+        return None
+    token_resp = mgr.exchange_authorization_code(
+        config=config,
+        code=code,
+        redirect_uri=config.redirect_uri or "oob://localhost/lnstudio",
+    )
+    if "expires_at" not in token_resp and "expires_in" in token_resp:
+        token_resp["expires_at"] = time.time() + float(token_resp["expires_in"])
+    mgr.save_token(env_name, token_resp)
+    clear_pending_auth_files(env_name, cache_dir=mgr.cache_dir)
+    return token_resp
 
 
 def build_robust_auth_url(config: IonapiConfig, state: Optional[str] = None) -> Tuple[str, str]:
@@ -177,19 +312,23 @@ def listen_and_capture_auth_code(
     auth_url: str,
     expected_state: str,
     timeout: float = 180.0,
+    no_browser: bool = False,
 ) -> str:
     """
     Captures authorization code using 3 concurrent channels:
-    Channel 1: Windows Protocol Handler ('oob://') file signal
+    Channel 1: Windows Protocol Handler ('oob://') file signal (.pending_code_<env>.txt & .pending_code_global.txt)
     Channel 2: Windows Clipboard Auto-Detection
-    Channel 3: Terminal manual prompt
+    Channel 3: Terminal manual prompt (skipped automatically in non-TTY shells)
     """
+    save_pending_auth_session(env_name=env_name, state=expected_state)
     pending_file = get_pending_code_file(env_name)
-    if pending_file.exists():
-        try:
-            pending_file.unlink()
-        except Exception:
-            pass
+    global_file = get_global_pending_code_file()
+    for stale in (pending_file, global_file):
+        if stale.exists():
+            try:
+                stale.unlink()
+            except Exception:
+                pass
 
     # Ensure Windows oob:// protocol handler is registered
     if sys.platform == "win32":
@@ -198,7 +337,7 @@ def listen_and_capture_auth_code(
     captured_code_box = [None]
     stop_event = threading.Event()
 
-    # Channel 3: Background terminal prompt thread
+    # Channel 3: Background terminal prompt thread (only when interactive TTY)
     def terminal_input_worker():
         try:
             val = input("\n[Option C] Or paste redirected URL / code here: ").strip()
@@ -219,7 +358,6 @@ def listen_and_capture_auth_code(
             clip = get_windows_clipboard_text()
             if clip and clip != initial_clip:
                 initial_clip = clip
-                # Check if clipboard text looks like an authorization code or oob redirect URL
                 if "oob://localhost/lnstudio" in clip or "code=" in clip:
                     code = extract_auth_code_from_input(clip)
                     if code and len(code) >= 10:
@@ -228,57 +366,54 @@ def listen_and_capture_auth_code(
                         stop_event.set()
                         return
 
-    # Start clipboard thread on Windows
-    clip_thread = None
     if sys.platform == "win32":
         clip_thread = threading.Thread(target=clipboard_worker, daemon=True)
         clip_thread.start()
 
-    prompt_thread = threading.Thread(target=terminal_input_worker, daemon=True)
-    prompt_thread.start()
+    if sys.stdin is not None and hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
+        prompt_thread = threading.Thread(target=terminal_input_worker, daemon=True)
+        prompt_thread.start()
 
     # Banner explanation
     print("=" * 80)
     print(f"  Infor CloudSuite SSO Login for '{env_name}'")
     print("=" * 80)
     print(f"Authorization URL:\n  {auth_url}\n")
-    print("How to complete login (choose any of the 3 automatic ways):")
-    print("  1. In the opened browser tab, sign in and click 'Allow'.")
-    print("  2. When prompted 'Open Infor LN Studio Auth Helper', click 'Open'. (Auto-captured!)")
-    print("  3. OR if the browser shows 'This site can't be reached', simply COPY (Ctrl+C)")
-    print("     the URL from the Address Bar! The terminal will auto-detect it immediately.")
+    print("How to complete login:")
+    print("  1. Open the Authorization URL in your browser, sign in, and click 'Allow'.")
+    print("  2. When prompted to open the 'oob://' protocol handler, click 'Open'.")
+    print("  3. Or run 'skill-ln login --exchange-pending --workspace " + env_name + "' after SSO.")
     print("=" * 80)
 
-    # Launch system browser
-    try:
-        import webbrowser
-        webbrowser.open(auth_url)
-    except Exception:
-        pass
+    if not no_browser:
+        try:
+            import webbrowser
+            webbrowser.open(auth_url)
+        except Exception:
+            pass
 
-    # Channel 1: Main thread polls protocol signal file
+    # Channel 1: Main thread polls per-env and global protocol signal files
     start_time = time.time()
     while time.time() - start_time < timeout:
         if stop_event.is_set() and captured_code_box[0]:
             break
 
-        if pending_file.exists():
-            try:
-                content = pending_file.read_text(encoding="utf-8").strip()
-                if content:
-                    print(f"\n[AUTO-DETECT] Captured via Windows 'oob://' Protocol Handler!")
-                    captured_code_box[0] = extract_auth_code_from_input(content)
-                    pending_file.unlink(missing_ok=True)
-                    stop_event.set()
-                    break
-            except Exception:
-                pass
+        code = read_pending_code_for_env(env_name, expected_state=expected_state)
+        if code:
+            print(f"\n[AUTO-DETECT] Captured via Windows 'oob://' Protocol Handler!")
+            captured_code_box[0] = code
+            stop_event.set()
+            break
 
         time.sleep(0.3)
 
     stop_event.set()
     if not captured_code_box[0]:
-        raise TimeoutError(f"OAuth2 login timed out after {timeout} seconds without receiving authorization code.")
+        raise TimeoutError(
+            f"OAuth2 login timed out after {timeout}s without receiving authorization code. "
+            f"After completing browser SSO, run 'skill-ln login --status --workspace {env_name}' "
+            f"or 'skill-ln login --exchange-pending --workspace {env_name}'."
+        )
 
     return captured_code_box[0]
 
@@ -293,35 +428,87 @@ def execute_login(
     workspace_name: Optional[str] = None,
     ping_after: bool = True,
     timeout: float = 180.0,
+    no_browser: bool = False,
+    wait: Optional[bool] = None,
+    code: Optional[str] = None,
+    redirect_url: Optional[str] = None,
+    exchange_pending: bool = False,
 ) -> Dict[str, Any]:
     """
-    Executes a clean, self-contained, end-to-end OAuth2 login flow:
-    1. Generates robust PingFederate-safe SSO URL.
-    2. Runs multi-channel auto-capture (Windows oob protocol + clipboard + prompt).
-    3. Exchanges authorization code for Access Token + Refresh Token.
-    4. Saves token cache to ~/.ln_studio/tokens/<env>.json.
-    5. Synchronizes Eclipse connectivity preferences if workspace specified.
-    6. Verifies live connection via JCA ping.
+    Executes a clean, self-contained OAuth2 login flow supporting:
+    - Direct `--code` / `--redirect-url` exchange
+    - `--exchange-pending` from `oob://` signal files
+    - Two-step non-blocking mode when running in a non-TTY shell without `--wait`
+    - Blocking multi-channel auto-capture when TTY or `--wait` is active
     """
     token_mgr = OAuth2TokenManager()
-    auth_url, state = build_robust_auth_url(config)
+    resolved_code: Optional[str] = None
 
-    code = listen_and_capture_auth_code(
-        env_name=env_name,
-        auth_url=auth_url,
-        expected_state=state,
-        timeout=timeout,
-    )
+    if code:
+        resolved_code = extract_auth_code_from_input(code)
+    elif redirect_url:
+        resolved_code = extract_auth_code_from_input(redirect_url)
+    elif exchange_pending:
+        exchanged = exchange_pending_code(env_name, config, token_manager=token_mgr)
+        if not exchanged:
+            raise ValueError(
+                f"No matching pending OOB authorization code found for '{env_name}'. "
+                f"Start SSO first or pass --code / --redirect-url."
+            )
+        token_resp = exchanged
+        resolved_code = "__EXCHANGED__"
 
-    print(f"\n[OK] Exchanging authorization code for OAuth2 tokens...")
-    token_resp = token_mgr.exchange_authorization_code(
-        config=config,
-        code=code,
-        redirect_uri=config.redirect_uri or "oob://localhost/lnstudio",
-    )
+    if resolved_code is None:
+        # Try any fresh pending code first before starting a new SSO flow
+        exchanged = exchange_pending_code(env_name, config, token_manager=token_mgr)
+        if exchanged:
+            token_resp = exchanged
+            resolved_code = "__EXCHANGED__"
 
-    saved_path = token_mgr.save_token(env_name, token_resp)
-    print(f"[SUCCESS] OAuth2 Access Token & Refresh Token saved to: {saved_path}")
+    if resolved_code is None:
+        auth_url, state = build_robust_auth_url(config)
+        is_tty = bool(sys.stdin is not None and hasattr(sys.stdin, "isatty") and sys.stdin.isatty())
+        should_wait = is_tty if wait is None else bool(wait)
+
+        if not should_wait:
+            save_pending_auth_session(env_name=env_name, state=state)
+            if sys.platform == "win32":
+                register_oob_protocol()
+            if not no_browser:
+                try:
+                    import webbrowser
+                    webbrowser.open(auth_url)
+                except Exception:
+                    pass
+            print("=" * 80)
+            print(f"  Infor CloudSuite SSO Login Initiated for '{env_name}' (Two-Step Mode)")
+            print("=" * 80)
+            print(f"Authorization URL:\n  {auth_url}\n")
+            print("Next step after completing browser SSO:")
+            print(f"  skill-ln login --status --workspace {workspace_name or env_name}")
+            print(f"  # or: skill-ln login --exchange-pending --workspace {workspace_name or env_name}")
+            print("=" * 80)
+            return {"status": "pending_sso", "workspace": env_name, "auth_url": auth_url, "state": state}
+
+        resolved_code = listen_and_capture_auth_code(
+            env_name=env_name,
+            auth_url=auth_url,
+            expected_state=state,
+            timeout=timeout,
+            no_browser=no_browser,
+        )
+
+    if resolved_code != "__EXCHANGED__":
+        print(f"\n[OK] Exchanging authorization code for OAuth2 tokens...")
+        token_resp = token_mgr.exchange_authorization_code(
+            config=config,
+            code=resolved_code,
+            redirect_uri=config.redirect_uri or "oob://localhost/lnstudio",
+        )
+        token_mgr.save_token(env_name, token_resp)
+        clear_pending_auth_files(env_name, cache_dir=token_mgr.cache_dir)
+
+    print(f"[SUCCESS] OAuth2 Access Token & Refresh Token saved for '{env_name}'")
 
     # Synchronize workspace connectivity if provided
     from ln_workspace_manager import get_workspace_root

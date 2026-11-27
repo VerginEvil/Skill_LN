@@ -1521,6 +1521,95 @@ function void export_csv()
         enum_diags = self.auditor.audit_content(enum_script, "enum_test.cln", mode="general", dd_cache=dd)
         self.assertTrue(any(d.code == "DMN003" and d.severity == "ERROR" for d in enum_diags))
 
+    def test_dmn002_tcdate_utc_allowed_vs_tfgld_date_error(self):
+        """Asserts tcdate is treated as UTC (utc.num() allowed) while Julian tfgld.date triggers DMN002 ERROR."""
+        dd = DataDictionaryCache()
+        dd.update_table("cisli305", {
+            "idat": {"name": "idat", "domain": "tcdate", "datatype": "14"},
+        })
+        dd.update_table("txcmg010", {
+            "docd": {"name": "docd", "domain": "tfgld.date", "datatype": "9"},
+        })
+        script = """
+declaration:
+    table tcisli305
+    table ttxcmg010
+    domain tcdate l.idat
+    domain tfgld.date l.docd
+
+function void test_dates()
+{
+    l.idat = utc.num()
+    cisli305.idat = utc.num()
+    l.docd = utc.num()
+    txcmg010.docd = date.to.utc(2026, 11, 27, 0, 0, 0)
+}
+"""
+        diags = self.auditor.audit_content(script, "txsli3240m000.cln", mode="general", dd_cache=dd)
+        dmn002 = [d for d in diags if d.code == "DMN002"]
+        self.assertEqual(len(dmn002), 2, f"Expected 2 DMN002 errors only on tfgld.date targets: {[str(d) for d in dmn002]}")
+        self.assertTrue(any("l.docd" in d.message for d in dmn002))
+        self.assertTrue(any("txcmg010.docd" in d.message for d in dmn002))
+        self.assertFalse(any("idat" in d.message for d in dmn002))
+
+    def test_cav005_extern_passed_as_ref_same_file_and_cross_dll(self):
+        """Asserts CAV005 flags extern variables passed to ref parameters both intra-file and via #pragma used dll."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            lib_dir = root / "tx" / "library" / "sli"
+            ses_dir = root / "tx" / "session" / "sli"
+            lib_dir.mkdir(parents=True)
+            ses_dir.mkdir(parents=True)
+            (lib_dir / "txslidll0001.lib").write_text(
+                '<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Library><name>txslidll0001</name>'
+                '<Source><expression>function extern void txslidll0001.unpack(string i.buf, ref domain tctran o.ttyp)\n{\n}\n</expression></Source></DR_Library>',
+                encoding="utf-8",
+            )
+            ses_script = """
+declaration:
+    #pragma used dll otxslidll0001
+    extern domain tctran dlg.ttyp
+    domain tctran l.ttyp
+
+functions:
+function void local.helper(ref domain tctran o.val)
+{
+}
+
+function extern void run.me()
+{
+    txslidll0001.unpack("A", dlg.ttyp)
+    local.helper(dlg.ttyp)
+    txslidll0001.unpack("A", l.ttyp)
+    local.helper(l.ttyp)
+}
+"""
+            ses_file = ses_dir / "txsli3240m000.cln"
+            ses_file.write_text(ses_script, encoding="utf-8")
+            diags = self.auditor.audit_path(ses_file, mode="general")
+            cav005 = [d for d in diags if d.code == "CAV005"]
+            self.assertEqual(len(cav005), 2, f"Expected 2 CAV005 warnings, got: {[str(d) for d in cav005]}")
+            self.assertTrue(all(d.severity == "WARNING" for d in cav005))
+            self.assertTrue(all("dlg.ttyp" in d.message for d in cav005))
+
+    def test_dmn001_uncached_info_vs_cached_error(self):
+        """Asserts uncached domains emit 1 INFO notice and cached missing domains emit ERROR."""
+        script = """
+declaration:
+    domain tcrean l.bad1
+    domain tcmcs.str10 l.bad2
+"""
+        diags_uncached = self.auditor.audit_content(script, "uncached.cln", mode="general")
+        dmn001_info = [d for d in diags_uncached if d.code == "DMN001"]
+        self.assertEqual(len(dmn001_info), 1)
+        self.assertEqual(dmn001_info[0].severity, "INFO")
+
+        dd = DataDictionaryCache()
+        dd.domains["tctran"] = {"name": "tctran", "datatype": "string"}
+        diags_cached = self.auditor.audit_content(script, "cached.cln", mode="general", dd_cache=dd)
+        dmn001_err = [d for d in diags_cached if d.code == "DMN001" and d.severity == "ERROR"]
+        self.assertEqual(len(dmn001_err), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

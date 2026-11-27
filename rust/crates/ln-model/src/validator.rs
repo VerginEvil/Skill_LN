@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use ln_eclipse_compat::AdminFile;
-use ln_linter::{audit_content, Severity as LinterSeverity};
+use ln_linter::{audit_content, Auditor4GL, DataDictionaryCache, DomainMeta, Severity as LinterSeverity};
 use crate::dom_surgery::extract_script;
 use crate::generators::label::{compact_tde_xml, generate_label_xml_with_context, has_multiline_outside_script};
 
@@ -16,7 +16,7 @@ pub const MANAGED_EXTENSIONS: &[&str] = &[
     ".tbl", ".ses", ".dmn", ".lib", ".mnu", ".lbl", ".rpt", ".msg", ".qst", ".fnc", ".add", ".bus", ".rptdsrc"
 ];
 
-pub const VALID_DATATYPES: &[i64] = &[1, 2, 3, 5, 6, 7, 9, 14];
+pub const VALID_DATATYPES: &[i64] = &[1, 2, 3, 5, 6, 7, 9, 12, 14];
 
 #[derive(Debug, Error)]
 pub enum ValidationError {
@@ -193,6 +193,8 @@ pub struct ActivityValidator {
     labels: HashSet<String>,
     reference_labels: HashSet<String>,
     server_labels: HashSet<String>,
+    server_domains: HashSet<String>,
+    server_components: HashSet<(String, String)>,
     online: bool,
     libraries: HashMap<String, PathBuf>,
     menus: HashMap<String, MenuMeta>,
@@ -223,6 +225,8 @@ impl ActivityValidator {
             labels: HashSet::new(),
             reference_labels: HashSet::new(),
             server_labels: HashSet::new(),
+            server_domains: HashSet::new(),
+            server_components: HashSet::new(),
             online: false,
             libraries: HashMap::new(),
             menus: HashMap::new(),
@@ -241,6 +245,16 @@ impl ActivityValidator {
     pub fn set_online_labels(&mut self, labels: HashSet<String>) {
         self.online = true;
         self.server_labels = labels;
+    }
+
+    pub fn set_online_domains(&mut self, domains: HashSet<String>) {
+        self.online = true;
+        self.server_domains = domains;
+    }
+
+    pub fn set_online_components(&mut self, components: HashSet<(String, String)>) {
+        self.online = true;
+        self.server_components = components;
     }
 
     pub fn set_scope(&mut self, filters: Vec<String>, files: Vec<PathBuf>) {
@@ -739,12 +753,15 @@ impl ActivityValidator {
     // ----------------------------------------------------
     fn validate_layer1_scm(&mut self) {
         let admin_file = self.activity_path.join(".admin");
-        let mut registered_map: HashMap<String, (bool, bool)> = HashMap::new(); // (is_checked_out, is_created)
+        let mut registered_map: HashMap<String, (bool, bool, bool)> = HashMap::new(); // (is_checked_out, is_created, is_ever_checked_in)
         let admin_loaded = if admin_file.is_file() {
             match AdminFile::load_from_path(&admin_file) {
                 Ok(af) => {
                     for (p, comp) in &af.entries {
-                        registered_map.insert(p.replace('\\', "/"), (comp.is_checked_out, comp.is_created));
+                        registered_map.insert(
+                            p.replace('\\', "/"),
+                            (comp.is_checked_out, comp.is_created, comp.is_ever_checked_in),
+                        );
                     }
                     true
                 }
@@ -823,8 +840,55 @@ impl ActivityValidator {
                                 1,
                             );
                         }
-                        Some((_, is_created)) if *is_created => {
+                        Some((_, is_created, is_ever_checked_in)) if *is_created => {
                             self.created_or_untracked.insert(p_str.to_string());
+                            if !*is_ever_checked_in {
+                                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+                                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+                                let ctype = match ext.as_str() {
+                                    "tbl" => "table",
+                                    "ses" => "session",
+                                    "dmn" => "domain",
+                                    "lib" => "library",
+                                    "mnu" => "menu",
+                                    "lbl" => "label",
+                                    "rpt" | "rptdsrc" => "report",
+                                    "msg" => "message",
+                                    "qst" | "que" => "question",
+                                    "fnc" | "fun" => "function",
+                                    "add" => "additional",
+                                    "bus" => "businessobject",
+                                    _ => "",
+                                };
+                                let in_server_catalog = match ctype {
+                                    "label" => self.server_labels.contains(&stem),
+                                    "domain" => self.server_domains.contains(&stem),
+                                    _ => self.server_components.contains(&(ctype.to_string(), stem.clone())),
+                                };
+                                if self.online && (!self.server_labels.is_empty() || !self.server_domains.is_empty() || !self.server_components.is_empty()) {
+                                    if !in_server_catalog {
+                                        self.report.add(
+                                            &p_str, 1, 1,
+                                            ValidationSeverity::Error,
+                                            &format!(
+                                                "[LOCAL-ONLY / NOT ON SERVER] Component '{}' (isCreated=True) was not found on server. Run 'skill-ln put-component' (DR_Create -> CheckOut -> Put).",
+                                                rel_str
+                                            ),
+                                            1,
+                                        );
+                                    }
+                                } else {
+                                    self.report.add(
+                                        &p_str, 1, 1,
+                                        ValidationSeverity::Warning,
+                                        &format!(
+                                            "[LOCAL-ONLY / NOT YET DR_Create ON SERVER] Component '{}' exists only locally (isCreated=True). Run 'skill-ln put-component' before server/Eclipse validation.",
+                                            rel_str
+                                        ),
+                                        1,
+                                    );
+                                }
+                            }
                         }
                         _ => {}
                     }
@@ -1368,15 +1432,44 @@ impl ActivityValidator {
             }
         }
 
+        let online_dd: Option<DataDictionaryCache> = if !self.server_domains.is_empty() {
+            let mut cache = DataDictionaryCache::new();
+            for d in &self.server_domains {
+                cache.domains.insert(
+                    d.clone(),
+                    DomainMeta {
+                        name: d.clone(),
+                        ..Default::default()
+                    },
+                );
+            }
+            for d in self.domains.keys() {
+                cache.domains.entry(d.clone()).or_insert_with(|| DomainMeta {
+                    name: d.clone(),
+                    ..Default::default()
+                });
+            }
+            Some(cache)
+        } else {
+            None
+        };
+
         for (path, xml, mode) in script_targets {
             if let Some(script) = extract_script(&xml) {
                 if !script.trim().is_empty() {
                     let p_str = path.to_string_lossy().to_string();
-                    let diags = audit_content(&script, &p_str, false, Some(&mode));
+                    let diags = if let Some(ref dd) = online_dd {
+                        Auditor4GL::new()
+                            .with_dd_cache(dd.clone())
+                            .audit_content(&script, &p_str, Some(&mode), None)
+                    } else {
+                        audit_content(&script, &p_str, false, Some(&mode))
+                    };
                     for d in diags {
                         let sev = match d.severity {
                             LinterSeverity::Error => ValidationSeverity::Error,
-                            LinterSeverity::Warning | LinterSeverity::Info => ValidationSeverity::Warning,
+                            LinterSeverity::Warning => ValidationSeverity::Warning,
+                            LinterSeverity::Info => continue,
                         };
                         self.report.add(&d.file, d.line, d.column, sev, &d.message, 4);
                     }

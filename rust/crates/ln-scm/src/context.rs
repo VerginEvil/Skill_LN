@@ -553,31 +553,26 @@ impl WorkspaceContext {
             return Ok(client);
         }
 
-        if report.status == "needs_refresh" || report.status == "expired" {
-            let mgr = OAuth2TokenManager::new(None);
-            if let Some(cached) = mgr.load_token(&token_env) {
-                if let Some(refresh_tok) = cached.refresh_token {
-                    if let Some(ionapi) = self.find_ionapi_config() {
-                        if let Ok(new_tok) = mgr.refresh_access_token(&ionapi, &refresh_tok).await {
-                            let access = new_tok.access_token.clone();
-                            let _ = mgr.save_token(&token_env, new_tok);
-                            let prefs_path = self
-                                .workspace_dir
-                                .join(".metadata")
-                                .join(".plugins")
-                                .join("org.eclipse.core.runtime")
-                                .join(".settings")
-                                .join("com.infor.erpln.jca.connectivity.prefs");
-                            if prefs_path.exists() {
-                                let _ = sync_connectivity_prefs(&prefs_path, &token_env, &ionapi, None);
-                            }
-                            let client = HttpClient::new(&self.endpoint_url, &access);
-                            client.set_default_company(&self.company);
-                            return Ok(client);
-                        }
-                    }
+        let mgr = OAuth2TokenManager::new(None);
+        if let Some(ionapi) = self.find_ionapi_config() {
+            if let Ok(Some(new_tok)) = mgr.get_valid_token(&token_env, Some(&ionapi)).await {
+                let prefs_path = self
+                    .workspace_dir
+                    .join(".metadata")
+                    .join(".plugins")
+                    .join("org.eclipse.core.runtime")
+                    .join(".settings")
+                    .join("com.infor.erpln.jca.connectivity.prefs");
+                if prefs_path.exists() {
+                    let _ = sync_connectivity_prefs(&prefs_path, &token_env, &ionapi, None);
                 }
+                let client = HttpClient::new(&self.endpoint_url, &new_tok.access_token);
+                client.set_default_company(&self.company);
+                return Ok(client);
             }
+            let auth_url = mgr.build_authorization_url(&ionapi, None, None);
+            let banner = ln_auth::format_auth_alert_banner(&token_env, Some(&auth_url));
+            return Err(ContextError::Auth(banner));
         }
 
         if let Some(banner) = report.alert_banner {
@@ -620,6 +615,34 @@ impl WorkspaceContext {
         }
         if let Ok(p) = std::env::var("LN_STUDIO_HOME") {
             studio_candidates.push(PathBuf::from(p));
+        }
+        if let Ok(p) = std::env::var("INFOR_LN_STUDIO_HOME") {
+            studio_candidates.push(PathBuf::from(p));
+        }
+        // Check gitignored .agents/rules/repos.local.md if present in workspace/exe ancestors
+        for start in [
+            std::env::current_dir().ok(),
+            std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for anc in start.ancestors() {
+                let overlay = anc.join(".agents").join("rules").join("repos.local.md");
+                if overlay.is_file() {
+                    if let Ok(txt) = std::fs::read_to_string(&overlay) {
+                        for seg in txt.split('`') {
+                            if seg.contains("InforLNStudio") {
+                                let p = PathBuf::from(seg.trim());
+                                if p.exists() && !studio_candidates.contains(&p) {
+                                    studio_candidates.push(p);
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
         }
         for studio_dir in studio_candidates {
             prefs_candidates.push(

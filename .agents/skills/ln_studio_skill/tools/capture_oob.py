@@ -4,16 +4,94 @@ ln_studio_skill/tools/capture_oob.py
 Windows 'oob://' Protocol Handler Callback Dispatcher.
 
 Invoked automatically by Windows when a web browser navigates to 'oob://localhost/lnstudio?code=...'.
-Extracts the authorization code, writes it to pending token signal files, and displays a clean
-success page in the browser.
+Extracts the authorization code and optional state, writes JSON payload to pending token signal files
+(.pending_code_global.txt and matching .pending_code_<env>.txt), and displays a clean success page.
 """
 
-import os
+import json
+import re
 import sys
 import tempfile
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
+from typing import Optional, Tuple
+
+
+def parse_oob_uri(raw_uri: str) -> Tuple[str, Optional[str]]:
+    """Extracts (code, state) from an oob:// or http:// redirect URI."""
+    text = (raw_uri or "").strip()
+    if not text:
+        return "", None
+
+    parsed = urllib.parse.urlparse(text)
+    qs = urllib.parse.parse_qs(parsed.query)
+    code = qs.get("code", [""])[0].strip()
+    state = qs.get("state", [None])[0]
+    if isinstance(state, str):
+        state = state.strip() or None
+
+    if not code and "code=" in text:
+        m = re.search(r"[?&]code=([^&#\s]+)", text)
+        if m:
+            code = urllib.parse.unquote(m.group(1)).strip()
+
+    if not state and "state=" in text:
+        m_st = re.search(r"[?&]state=([^&#\s]+)", text)
+        if m_st:
+            state = urllib.parse.unquote(m_st.group(1)).strip() or None
+
+    return code, state
+
+
+def write_captured_code(
+    code: str,
+    state: Optional[str] = None,
+    cache_dir: Optional[Path] = None,
+) -> Path:
+    """Writes captured OOB authorization code JSON to global and matching per-env pending files."""
+    target_dir = cache_dir or (Path.home() / ".ln_studio" / "tokens")
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    payload = json.dumps(
+        {
+            "code": code,
+            "state": state,
+            "captured_at": time.time(),
+        }
+    )
+
+    # Match any registered .pending_auth_<env>.json session
+    matched_envs = set()
+    for auth_file in target_dir.glob(".pending_auth_*.json"):
+        try:
+            meta = json.loads(auth_file.read_text(encoding="utf-8"))
+            env_name = str(meta.get("workspace") or "").strip()
+            meta_state = str(meta.get("state") or "").strip() or None
+            if env_name and (not state or not meta_state or meta_state == state):
+                matched_envs.add(env_name)
+        except Exception:
+            pass
+
+    for env_name in matched_envs:
+        safe = "".join(c if (c.isalnum() or c in ".-_") else "_" for c in env_name)
+        try:
+            (target_dir / f".pending_code_{safe}.txt").write_text(payload, encoding="utf-8")
+        except Exception:
+            pass
+
+    for p_file in target_dir.glob(".pending_code_*.txt"):
+        if p_file.name == ".pending_code_global.txt":
+            continue
+        try:
+            p_file.write_text(payload, encoding="utf-8")
+        except Exception:
+            pass
+
+    global_file = target_dir / ".pending_code_global.txt"
+    global_file.write_text(payload, encoding="utf-8")
+    return global_file
 
 
 def main():
@@ -24,40 +102,12 @@ def main():
     if not raw_uri:
         sys.exit(0)
 
-    # Parse code parameter
-    parsed = urllib.parse.urlparse(raw_uri)
-    qs = urllib.parse.parse_qs(parsed.query)
-    code = qs.get("code", [""])[0].strip()
-
-    if not code and "code=" in raw_uri:
-        import re
-        m = re.search(r"[?&]code=([^&#\s]+)", raw_uri)
-        if m:
-            code = urllib.parse.unquote(m.group(1)).strip()
-
+    code, state = parse_oob_uri(raw_uri)
     if not code:
         sys.exit(0)
 
-    # Deliver to all pending code listeners in ~/.ln_studio/tokens/
-    cache_dir = Path.home() / ".ln_studio" / "tokens"
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    write_captured_code(code=code, state=state)
 
-    delivered = False
-    for p_file in cache_dir.glob(".pending_code_*.txt"):
-        try:
-            p_file.write_text(code, encoding="utf-8")
-            delivered = True
-        except Exception:
-            pass
-
-    # Also write a global fallback pending code
-    global_file = cache_dir / ".pending_code_global.txt"
-    try:
-        global_file.write_text(code, encoding="utf-8")
-    except Exception:
-        pass
-
-    # Display friendly confirmation page in browser
     html_content = """<!DOCTYPE html>
 <html>
 <head>
@@ -76,7 +126,7 @@ def main():
     <div class="card">
         <div class="check">&#10003;</div>
         <h1>Authentication Successful!</h1>
-        <p>Infor LN Studio authorization code has been captured by the automation assistant.<br><br><b>You can close this tab and return to your terminal.</b></p>
+        <p>Infor LN Studio authorization code has been captured.<br><br><b>You can close this tab and return to your terminal.</b></p>
     </div>
 </body>
 </html>"""

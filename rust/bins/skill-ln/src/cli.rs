@@ -12,6 +12,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub fallback_mode: Option<String>,
 
+    /// Global target Eclipse workspace name or directory path (applies to any subcommand)
+    #[arg(long, global = true)]
+    pub workspace: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -36,9 +40,9 @@ pub enum Commands {
     #[command(about = "Multi-channel OAuth2 SSO login and status check")]
     Login {
         #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
         ionapi: Option<String>,
+        #[arg(long)]
+        env_name: Option<String>,
         #[arg(long)]
         status: bool,
         #[arg(long)]
@@ -47,14 +51,24 @@ pub enum Commands {
         json: bool,
         #[arg(long)]
         register_protocol: bool,
+        #[arg(long, value_name = "SECS", num_args = 0..=1, default_missing_value = "180")]
+        wait: Option<f64>,
+        #[arg(long)]
+        exchange_pending: bool,
+        #[arg(long)]
+        code: Option<String>,
+        #[arg(long)]
+        redirect_url: Option<String>,
+        #[arg(long)]
+        no_browser: bool,
+        #[arg(long, hide = true)]
+        capture_oob: Option<String>,
     },
 
     #[command(about = "Import .ionapi credentials and synchronize Eclipse preferences")]
     Connect {
         #[arg(long)]
         ionapi: String,
-        #[arg(long)]
-        workspace: Option<String>,
         #[arg(long)]
         manual_auth: bool,
     },
@@ -84,8 +98,6 @@ pub enum Commands {
     ProjectInfo {
         #[arg(long)]
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
     },
 
     #[command(about = "Browse activities under a software project")]
@@ -106,8 +118,6 @@ pub enum Commands {
         desc: Option<String>,
         #[arg(long)]
         user: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
     },
 
     #[command(name = "open-activity", about = "Open and bootstrap an existing activity locally")]
@@ -118,8 +128,6 @@ pub enum Commands {
         task: String,
         #[arg(long)]
         no_sync_modified: bool,
-        #[arg(long)]
-        workspace: Option<String>,
     },
 
     #[command(name = "clean-activity", about = "Clean stuck workarea lock on LN server")]
@@ -157,8 +165,6 @@ pub enum Commands {
         filter: Option<String>,
         #[arg(long)]
         project: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
     },
 
     #[command(name = "get-component", about = "Fetch component from server (inspect, read-only download, or script export)")]
@@ -175,8 +181,6 @@ pub enum Commands {
         activity: Option<String>,
         #[arg(long)]
         project: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
     },
 
     #[command(name = "sync-reference", about = "Sync read-only reference components into .reference/ and update DD cache")]
@@ -216,8 +220,6 @@ pub enum Commands {
         #[arg(long)]
         project: Option<String>,
         #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
         comment: Option<String>,
     },
 
@@ -231,8 +233,42 @@ pub enum Commands {
         activity: String,
         #[arg(long)]
         project: Option<String>,
+    },
+
+    #[command(name = "put-component", visible_alias = "put", about = "Put modified component to server Activity workarea preserving CheckedOut state")]
+    PutComponent {
+        #[arg(long = "type")]
+        comp_type: Option<String>,
         #[arg(long)]
-        workspace: Option<String>,
+        name: Option<String>,
+        #[arg(long)]
+        activity: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        comment: Option<String>,
+        #[arg(long)]
+        all_created: bool,
+        #[arg(long)]
+        all_dirty: bool,
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(name = "compile-component", visible_alias = "compile", about = "Compile component on server without checking in")]
+    CompileComponent {
+        #[arg(long = "type")]
+        comp_type: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        activity: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        is_checked_out: Option<bool>,
+        #[arg(long)]
+        json: bool,
     },
 
     #[command(name = "checkin-component", about = "Put component to server and check in for LN UI Cloud testing")]
@@ -246,8 +282,6 @@ pub enum Commands {
         #[arg(long)]
         project: Option<String>,
         #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
         comment: Option<String>,
     },
 
@@ -257,8 +291,6 @@ pub enum Commands {
         activity: String,
         #[arg(long)]
         project: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
     },
 
     #[command(name = "checkin-activity", about = "Batch check-in all modified components in an activity with a single comment")]
@@ -267,8 +299,6 @@ pub enum Commands {
         activity: String,
         #[arg(long)]
         project: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
         #[arg(long)]
         comment: Option<String>,
     },
@@ -288,8 +318,6 @@ pub enum Commands {
         #[arg(long)]
         project: Option<String>,
         #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
         skip_vsc: bool,
         #[arg(long)]
         json: bool,
@@ -301,8 +329,6 @@ pub enum Commands {
         activity: Option<String>,
         #[arg(long)]
         project: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -614,6 +640,8 @@ pub enum Commands {
         mode: String,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        no_checkin: bool,
     },
 
     #[command(about = "Inject 4GL script into Single-XML <expression>")]
@@ -653,6 +681,8 @@ pub enum Commands {
         cloud: bool,
         #[arg(long)]
         rule: Option<String>,
+        #[arg(long)]
+        strict: bool,
         #[arg(long)]
         json: bool,
         #[arg(long)]

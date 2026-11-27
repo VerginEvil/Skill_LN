@@ -300,23 +300,7 @@ impl OAuth2TokenManager {
         env_name: &str,
         config: &IonapiConfig,
     ) -> Result<String, TokenError> {
-        // Tier 1: Check cache
-        match self.check_token_status(env_name) {
-            TokenStatus::Valid { access_token, .. } => return Ok(access_token),
-            TokenStatus::NeedsRefresh { refresh_token, .. } => {
-                // Tier 2a: Silent refresh
-                if let Ok(tok) = self.refresh_access_token(config, &refresh_token).await {
-                    let _ = self.save_token(env_name, tok.clone());
-                    return Ok(tok.access_token);
-                }
-            }
-            _ => {}
-        }
-
-        // Tier 2b: Service Account if present
-        if config.has_service_account() {
-            let tok = self.acquire_service_account_token(config).await?;
-            let _ = self.save_token(env_name, tok.clone());
+        if let Some(tok) = self.get_valid_token(env_name, Some(config)).await? {
             return Ok(tok.access_token);
         }
 
@@ -326,6 +310,237 @@ impl OAuth2TokenManager {
             "No valid token found for '{env_name}'. Please authenticate via browser: {auth_url}"
         )))
     }
+
+    /// Returns a valid `TokenData` from cache, silent refresh, pending OOB code exchange,
+    /// or Service Account grant without launching interactive prompts.
+    pub async fn get_valid_token(
+        &self,
+        env_name: &str,
+        config: Option<&IonapiConfig>,
+    ) -> Result<Option<TokenData>, TokenError> {
+        match self.check_token_status(env_name) {
+            TokenStatus::Valid { .. } => return Ok(self.load_token(env_name)),
+            TokenStatus::NeedsRefresh { refresh_token, .. } => {
+                if let Some(cfg) = config {
+                    if let Ok(tok) = self.refresh_access_token(cfg, &refresh_token).await {
+                        let _ = self.save_token(env_name, tok.clone());
+                        return Ok(Some(tok));
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        if let Some(cfg) = config {
+            if let Some(code) = self.read_pending_code_for_env(env_name, None, 600.0) {
+                if let Ok(tok) = self.exchange_authorization_code(cfg, &code, None).await {
+                    let _ = self.save_token(env_name, tok.clone());
+                    self.clear_pending_auth_files(env_name);
+                    return Ok(Some(tok));
+                }
+            }
+            if cfg.has_service_account() {
+                let tok = self.acquire_service_account_token(cfg).await?;
+                let _ = self.save_token(env_name, tok.clone());
+                return Ok(Some(tok));
+            }
+        }
+
+        Ok(None)
+    }
+
+    pub fn save_pending_auth_session(
+        &self,
+        env_name: &str,
+        state: &str,
+        ionapi_path: Option<&str>,
+    ) -> Result<PathBuf, TokenError> {
+        std::fs::create_dir_all(&self.cache_dir)?;
+        let safe = safe_env_key(env_name);
+        let path = self.cache_dir.join(format!(".pending_auth_{safe}.json"));
+        let sess = PendingAuthSession {
+            workspace: env_name.to_string(),
+            state: state.to_string(),
+            ionapi_path: ionapi_path.map(ToString::to_string),
+            created_at: now_seconds(),
+        };
+        std::fs::write(&path, serde_json::to_string_pretty(&sess)?)?;
+        Ok(path)
+    }
+
+    pub fn load_pending_auth_session(&self, env_name: &str) -> Option<PendingAuthSession> {
+        let safe = safe_env_key(env_name);
+        let path = self.cache_dir.join(format!(".pending_auth_{safe}.json"));
+        let raw = std::fs::read_to_string(path).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+
+    pub fn write_captured_oob_code(&self, code: &str, state: Option<&str>) -> Result<PathBuf, TokenError> {
+        std::fs::create_dir_all(&self.cache_dir)?;
+        let now = now_seconds();
+        let payload = serde_json::to_string(&PendingCodePayload {
+            code: code.to_string(),
+            state: state.map(ToString::to_string),
+            captured_at: Some(now),
+        })?;
+
+        if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if fname.starts_with(".pending_auth_") && fname.ends_with(".json") {
+                    if let Ok(raw) = std::fs::read_to_string(&p) {
+                        if let Ok(sess) = serde_json::from_str::<PendingAuthSession>(&raw) {
+                            let state_ok = match state {
+                                Some(st) if !st.is_empty() && !sess.state.is_empty() => st == sess.state,
+                                _ => true,
+                            };
+                            if state_ok && !sess.workspace.trim().is_empty() {
+                                let safe = safe_env_key(sess.workspace.trim());
+                                let _ = std::fs::write(
+                                    self.cache_dir.join(format!(".pending_code_{safe}.txt")),
+                                    &payload,
+                                );
+                            }
+                        }
+                    }
+                } else if fname.starts_with(".pending_code_")
+                    && fname.ends_with(".txt")
+                    && fname != ".pending_code_global.txt"
+                {
+                    let _ = std::fs::write(&p, &payload);
+                }
+            }
+        }
+
+        let global = self.cache_dir.join(".pending_code_global.txt");
+        std::fs::write(&global, &payload)?;
+        Ok(global)
+    }
+
+    pub fn read_pending_code_for_env(
+        &self,
+        env_name: &str,
+        expected_state: Option<&str>,
+        max_age_seconds: f64,
+    ) -> Option<String> {
+        let eff_state = expected_state
+            .map(ToString::to_string)
+            .or_else(|| self.load_pending_auth_session(env_name).map(|s| s.state))
+            .filter(|s| !s.is_empty());
+
+        let safe = safe_env_key(env_name);
+        let candidates = [
+            self.cache_dir.join(format!(".pending_code_{safe}.txt")),
+            self.cache_dir.join(".pending_code_global.txt"),
+        ];
+        let now = now_seconds();
+
+        for cand in candidates {
+            if !cand.is_file() {
+                continue;
+            }
+            let raw = match std::fs::read_to_string(&cand) {
+                Ok(s) => s.trim().to_string(),
+                Err(_) => continue,
+            };
+            if raw.is_empty() {
+                continue;
+            }
+            let mtime = std::fs::metadata(&cand)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(now);
+
+            let (code, code_state, captured_at) = if raw.starts_with('{') {
+                match serde_json::from_str::<PendingCodePayload>(&raw) {
+                    Ok(p) => (
+                        p.code.trim().to_string(),
+                        p.state.filter(|s| !s.trim().is_empty()),
+                        p.captured_at.unwrap_or(mtime),
+                    ),
+                    Err(_) => continue,
+                }
+            } else {
+                match extract_auth_code_from_input(&raw) {
+                    Ok(c) => (c, None, mtime),
+                    Err(_) => continue,
+                }
+            };
+
+            if code.is_empty() {
+                continue;
+            }
+            if let (Some(exp), Some(got)) = (eff_state.as_deref(), code_state.as_deref()) {
+                if exp == got {
+                    return Some(code);
+                }
+                continue;
+            }
+            if (now - captured_at) <= max_age_seconds {
+                return Some(code);
+            }
+        }
+        None
+    }
+
+    pub fn clear_pending_auth_files(&self, env_name: &str) {
+        let safe = safe_env_key(env_name);
+        for p in [
+            self.cache_dir.join(format!(".pending_code_{safe}.txt")),
+            self.cache_dir.join(".pending_code_global.txt"),
+            self.cache_dir.join(format!(".pending_auth_{safe}.json")),
+        ] {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingAuthSession {
+    pub workspace: String,
+    pub state: String,
+    pub ionapi_path: Option<String>,
+    pub created_at: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PendingCodePayload {
+    code: String,
+    state: Option<String>,
+    captured_at: Option<f64>,
+}
+
+fn safe_env_key(env_name: &str) -> String {
+    env_name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect()
+}
+
+/// Parses `code` and optional `state` from an `oob://` or HTTP redirect URI.
+pub fn parse_oob_uri(uri: &str) -> Option<(String, Option<String>)> {
+    let text = uri.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = Url::parse(text) {
+        let mut code = None;
+        let mut state = None;
+        for (k, v) in parsed.query_pairs() {
+            if k == "code" && !v.trim().is_empty() {
+                code = Some(v.trim().to_string());
+            } else if k == "state" && !v.trim().is_empty() {
+                state = Some(v.trim().to_string());
+            }
+        }
+        if let Some(c) = code {
+            return Some((c, state));
+        }
+    }
+    extract_auth_code_from_input(text).ok().map(|c| (c, None))
 }
 
 #[derive(Deserialize)]

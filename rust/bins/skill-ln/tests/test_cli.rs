@@ -274,3 +274,51 @@ async fn test_environments_and_login_status_parity_with_silent_refresh() {
 
     drop(srv);
 }
+
+#[tokio::test]
+async fn test_global_workspace_and_new_verbs_parse_and_strict_audit() {
+    use clap::Parser;
+    use skill_ln::cli::{Cli, Commands};
+
+    // Global --workspace accepted both before and after subcommand
+    let c1 = Cli::parse_from(["skill-ln", "--workspace", "WS_A", "login", "--status"]);
+    assert_eq!(c1.workspace.as_deref(), Some("WS_A"));
+    let c2 = Cli::parse_from(["skill-ln", "login", "--workspace", "WS_A", "--status"]);
+    assert_eq!(c2.workspace.as_deref(), Some("WS_A"));
+
+    // New put-component (put), compile-component (compile), deploy-test --no-checkin parse cleanly
+    let c_put = Cli::parse_from(["skill-ln", "put", "--type", "library", "--name", "txlib001", "--all-dirty"]);
+    assert!(matches!(c_put.command, Commands::PutComponent { all_dirty: true, .. }));
+
+    let c_comp = Cli::parse_from(["skill-ln", "compile", "--type", "library", "--name", "txlib001"]);
+    assert!(matches!(c_comp.command, Commands::CompileComponent { .. }));
+
+    let c_dt = Cli::parse_from([
+        "skill-ln", "deploy-test", "--type", "library", "--name", "txlib001", "--activity", "act", "--no-checkin",
+    ]);
+    assert!(matches!(c_dt.command, Commands::DeployTest { no_checkin: true, .. }));
+
+    // audit-4gl --strict fails on WARNING (CAV005) while passing when only INFO (DMN001) exists
+    let tmp = tempfile::tempdir().unwrap();
+    let warn_script = tmp.path().join("warn_cav005.cln");
+    std::fs::write(
+        &warn_script,
+        "declaration:\n    extern domain tctran dlg.ttyp\nfunctions:\nfunction void helper(ref domain tctran o.val) {\n}\nfunction extern void run.me() {\n    helper(dlg.ttyp)\n}\n",
+    )
+    .unwrap();
+    let cli_warn = Cli::parse_from([
+        "skill-ln", "audit-4gl", warn_script.to_str().unwrap(), "--mode", "general", "--strict",
+    ]);
+    assert!(execute_command(cli_warn.command).await.is_err());
+
+    let info_only_script = tmp.path().join("info_only.cln");
+    std::fs::write(
+        &info_only_script,
+        "declaration:\n    domain tcdate my.utc\nfunctions:\nfunction extern long test.ok() {\n    my.utc = utc.num()\n    return(0)\n}\n",
+    )
+    .unwrap();
+    let cli_info = Cli::parse_from([
+        "skill-ln", "audit-4gl", info_only_script.to_str().unwrap(), "--mode", "general", "--strict",
+    ]);
+    assert!(execute_command(cli_info.command).await.is_ok());
+}

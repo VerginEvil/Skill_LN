@@ -72,20 +72,54 @@ def save_config(cfg: Dict[str, str]) -> None:
         json.dump(cfg, f, indent=2)
 
 
+def discover_studio_installations() -> List[Path]:
+    """Discovers Infor LN Studio installation folders across drives without hardcoded paths."""
+    found: List[Path] = []
+    if sys.platform == "win32":
+        for drive in ("C", "D", "E", "F"):
+            root = Path(f"{drive}:\\")
+            if not root.exists():
+                continue
+            for parent_rel in ("LN Studio", "Infor/LN Studio", "Infor", "Program Files/Infor/LN Studio"):
+                base = root / parent_rel
+                if not base.is_dir():
+                    continue
+                if (base / "plugins").is_dir():
+                    found.append(base)
+                try:
+                    for child in sorted(base.rglob("InforLNStudio*")):
+                        if child.is_dir() and (child / "plugins").is_dir():
+                            found.append(child)
+                except OSError:
+                    pass
+    return found
+
+
 def get_studio_installation_path(override_path: Optional[str] = None) -> Path:
     """
-    Returns the pinned Infor LN Studio installation path.
-    Honors explicit override or LN_STUDIO_PATH environment variable if set.
+    Returns the Infor LN Studio installation path dynamically.
+    Checks override, LN_STUDIO_HOME / LN_STUDIO_PATH / INFOR_LN_STUDIO_HOME,
+    .ln_studio_config.json, repos.local.md overlay, and multi-drive Studio discovery.
     """
     if override_path:
         return Path(override_path).resolve()
-    env_studio = os.environ.get("LN_STUDIO_PATH")
-    if env_studio:
-        return Path(env_studio).resolve()
+    for env_var in ("LN_STUDIO_HOME", "LN_STUDIO_PATH", "INFOR_LN_STUDIO_HOME"):
+        env_studio = os.environ.get(env_var, "").strip()
+        if env_studio:
+            return Path(env_studio).resolve()
+    cfg = load_config()
+    for key in ("ln_studio_home", "studio_path"):
+        if cfg.get(key):
+            cand = Path(cfg[key])
+            if cand.exists():
+                return cand
     overlay_path = discover_studio_from_repos_overlay()
     if overlay_path:
         return overlay_path
-    return Path(PINNED_STUDIO_PATH) if PINNED_STUDIO_PATH else Path(r"C:\Infor\LN Studio").resolve()
+    discovered = discover_studio_installations()
+    if discovered:
+        return discovered[0]
+    return Path(PINNED_STUDIO_PATH) if PINNED_STUDIO_PATH else Path("C:/Infor/LN Studio")
 
 
 def get_workspace_root(override_root: Optional[str] = None) -> Optional[Path]:

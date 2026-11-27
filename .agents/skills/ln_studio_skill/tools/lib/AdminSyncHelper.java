@@ -84,9 +84,20 @@ public class AdminSyncHelper {
         }
     }
 
-    private static Object createComponent(Class<?> compClass, String normPath) throws Exception {
+    private static String buildMPath(File adminFile, String normPath) {
+        File parent = adminFile.getAbsoluteFile().getParentFile();
+        if (parent != null) {
+            String folder = parent.getName();
+            if (folder != null && !folder.isEmpty() && !".".equals(folder)) {
+                return folder + "/" + normPath;
+            }
+        }
+        return normPath;
+    }
+
+    private static Object createComponent(Class<?> compClass, String normPath, String mPath) throws Exception {
         Object comp = compClass.getDeclaredConstructor(String.class).newInstance(normPath);
-        setField(comp, "m_path", normPath);
+        setField(comp, "m_path", mPath);
         return comp;
     }
 
@@ -123,7 +134,8 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
-                Object comp = createComponent(compClass, normPath);
+                String mPath = buildMPath(adminFile, normPath);
+                Object comp = createComponent(compClass, normPath, mPath);
                 setField(comp, "isCreated", true);
                 setField(comp, "isCheckedout", true);
                 setField(comp, "isEvercheckedIn", false);
@@ -159,12 +171,13 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
-                setField(comp, "m_path", normPath);
+                setField(comp, "m_path", mPath);
                 setField(comp, "isCreated", false);
                 setField(comp, "isCheckedout", false);
                 setField(comp, "isEvercheckedIn", false);
@@ -179,12 +192,13 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
-                setField(comp, "m_path", normPath);
+                setField(comp, "m_path", mPath);
                 setField(comp, "isCreated", true);
                 setField(comp, "isCheckedout", true);
                 setField(comp, "isEvercheckedIn", false);
@@ -199,12 +213,13 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
-                setField(comp, "m_path", normPath);
+                setField(comp, "m_path", mPath);
                 setField(comp, "isCreated", false);
                 setField(comp, "isCheckedout", true);
                 setField(comp, "isEvercheckedIn", false);
@@ -219,12 +234,13 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
-                setField(comp, "m_path", normPath);
+                setField(comp, "m_path", mPath);
                 setField(comp, "isCheckedout", true);
                 setField(comp, "m_isDirty", false);
                 saveAdmin(adminFile, map);
@@ -235,12 +251,13 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
-                setField(comp, "m_path", normPath);
+                setField(comp, "m_path", mPath);
                 setField(comp, "isCreated", false);
                 setField(comp, "isCheckedout", false);
                 setField(comp, "isEvercheckedIn", true);
@@ -255,6 +272,7 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 Object comp = map.get(normPath);
                 if (comp != null) {
                     Boolean isCreated = (Boolean) getField(comp, "isCreated");
@@ -265,7 +283,7 @@ public class AdminSyncHelper {
                         System.out.println("[OK] after_uncheckout (removed uncommitted): " + normPath);
                         System.exit(0);
                     }
-                    setField(comp, "m_path", normPath);
+                    setField(comp, "m_path", mPath);
                     setField(comp, "isCreated", false);
                     setField(comp, "isCheckedout", false);
                     setField(comp, "isEvercheckedIn", false);
@@ -297,8 +315,9 @@ public class AdminSyncHelper {
                     }
                     Object comp = entry.getValue();
                     String existingMPath = (String) getField(comp, "m_path");
-                    if (existingMPath == null || existingMPath.isEmpty() || existingMPath.startsWith(":")) {
-                        setField(comp, "m_path", normPath);
+                    String expectedMPath = buildMPath(adminFile, normPath);
+                    if (existingMPath == null || existingMPath.isEmpty() || existingMPath.startsWith(":") || existingMPath.equals(normPath)) {
+                        setField(comp, "m_path", expectedMPath);
                     }
                     cleanMap.put(normPath, comp);
                 }
@@ -310,6 +329,7 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 boolean isCreated = Boolean.parseBoolean(args[3]);
                 boolean isCheckedOut = Boolean.parseBoolean(args[4]);
                 boolean isDirty = Boolean.parseBoolean(args[5]);
@@ -317,10 +337,10 @@ public class AdminSyncHelper {
 
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
-                setField(comp, "m_path", normPath);
+                setField(comp, "m_path", mPath);
                 setField(comp, "isCreated", isCreated);
                 setField(comp, "isCheckedout", isCheckedOut);
                 setField(comp, "m_isDirty", isDirty);
@@ -334,10 +354,11 @@ public class AdminSyncHelper {
                     System.exit(1);
                 }
                 String normPath = normalizeRelPath(args[2]);
+                String mPath = buildMPath(adminFile, normPath);
                 boolean isVSCHappy = Boolean.parseBoolean(args[3]);
                 Object comp = map.get(normPath);
                 if (comp == null) {
-                    comp = createComponent(compClass, normPath);
+                    comp = createComponent(compClass, normPath, mPath);
                     map.put(normPath, comp);
                 }
                 setField(comp, "m_isVSCHappy", isVSCHappy);

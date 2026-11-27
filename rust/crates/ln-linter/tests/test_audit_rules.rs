@@ -1260,3 +1260,96 @@ function void export_csv()
     }
 }
 
+#[test]
+fn test_dmn002_tcdate_utc_allowed_vs_tfgld_date_error() {
+    let mut dd = DataDictionaryCache::new();
+    dd.ingest_json(&serde_json::json!({
+        "tables": {
+            "cisli305": {
+                "name": "cisli305",
+                "fields": {
+                    "idat": {"name": "idat", "domain": "tcdate", "datatype": "14"}
+                }
+            },
+            "txcmg010": {
+                "name": "txcmg010",
+                "fields": {
+                    "docd": {"name": "docd", "domain": "tfgld.date", "datatype": "9"}
+                }
+            }
+        }
+    }));
+
+    let script = r#"
+declaration:
+    table tcisli305
+    table ttxcmg010
+    domain tcdate l.idat
+    domain tfgld.date l.docd
+
+function void test_dates()
+{
+    l.idat = utc.num()
+    cisli305.idat = utc.num()
+    l.docd = utc.num()
+    txcmg010.docd = date.to.utc(2026, 11, 27, 0, 0, 0)
+}
+"#;
+    let auditor = Auditor4GL::new();
+    let diags = auditor.audit_content(script, "txsli3240m000.cln", Some("general"), Some(&dd));
+    let dmn002: Vec<_> = diags.iter().filter(|d| d.code == "DMN002").collect();
+    assert_eq!(dmn002.len(), 2, "Expected 2 DMN002 errors only on tfgld.date targets: {dmn002:?}");
+    assert!(dmn002.iter().any(|d| d.message.contains("l.docd")));
+    assert!(dmn002.iter().any(|d| d.message.contains("txcmg010.docd")));
+    assert!(!dmn002.iter().any(|d| d.message.contains("idat")));
+}
+
+#[test]
+fn test_cav005_extern_passed_as_ref_and_dmn001_uncached_info() {
+    let tmp = tempfile::tempdir().unwrap();
+    let lib_dir = tmp.path().join("tx").join("library").join("sli");
+    let ses_dir = tmp.path().join("tx").join("session").join("sli");
+    std::fs::create_dir_all(&lib_dir).unwrap();
+    std::fs::create_dir_all(&ses_dir).unwrap();
+    std::fs::write(
+        lib_dir.join("txslidll0001.lib"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Library><name>txslidll0001</name><Source><expression>function extern void txslidll0001.unpack(string i.buf, ref domain tctran o.ttyp)
+{
+}
+</expression></Source></DR_Library>"#,
+    )
+    .unwrap();
+
+    let ses_script = r#"
+declaration:
+    #pragma used dll otxslidll0001
+    extern domain tctran dlg.ttyp
+    domain tctran l.ttyp
+
+functions:
+function void local.helper(ref domain tctran o.val)
+{
+}
+
+function extern void run.me()
+{
+    txslidll0001.unpack("A", dlg.ttyp)
+    local.helper(dlg.ttyp)
+    txslidll0001.unpack("A", l.ttyp)
+    local.helper(l.ttyp)
+}
+"#;
+    let ses_file = ses_dir.join("txsli3240m000.cln");
+    std::fs::write(&ses_file, ses_script).unwrap();
+
+    let auditor = Auditor4GL::new();
+    let diags = auditor.audit_path(&ses_file, Some("general")).unwrap();
+    let cav005: Vec<_> = diags.iter().filter(|d| d.code == "CAV005").collect();
+    assert_eq!(cav005.len(), 2, "Expected 2 CAV005 warnings, got: {cav005:?}");
+    assert!(cav005.iter().all(|d| d.severity == Severity::Warning && d.message.contains("dlg.ttyp")));
+
+    let dmn001_info: Vec<_> = diags.iter().filter(|d| d.code == "DMN001").collect();
+    assert_eq!(dmn001_info.len(), 1, "Expected 1 uncached DMN001 INFO notice: {dmn001_info:?}");
+    assert_eq!(dmn001_info[0].severity, Severity::Info);
+}
+

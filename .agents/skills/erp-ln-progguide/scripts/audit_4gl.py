@@ -69,6 +69,7 @@ STD_FRAMEWORK_FUNCTIONS = {
     "ext.get.session.indices",
     "ext.get.command.extensions",
     "ext.get.report.extensions",
+    "ext.set.custom.field.values",
 }
 
 
@@ -1671,14 +1672,106 @@ class Auditor4GL:
                     inc_name = inc_name[:-2]
                 includes_found.add(inc_name)
 
-        # ----------------------------------------------------
-        # Pass 1: Extract `table t<tablename>` declarations (TBL001)
-        # ----------------------------------------------------
+        # Pass 1: Extract `table t<tablename>` declarations (TBL001),
+        # local `domain <dmn> <var>` mappings (DMN002), `extern` vars & `ref` signatures (CAV005)
         declared_tables: Set[str] = set()
+        local_var_domains: Dict[str, str] = {}
+        extern_vars: Set[str] = set()
+        func_ref_params: Dict[str, Set[int]] = {}
+        used_dlls: Set[str] = set()
+
+        def _extract_dll_script(lib_path: Path) -> str:
+            txt = lib_path.read_text(encoding="utf-8", errors="replace")
+            if "<expression>" in txt:
+                m_ex = re.search(r"<expression>(.*?)</expression>", txt, re.DOTALL)
+                if m_ex:
+                    import html as _html
+                    raw_ex = m_ex.group(1)
+                    if raw_ex.startswith("<![CDATA[") and raw_ex.endswith("]]>"):
+                        raw_ex = raw_ex[9:-3]
+                    return _html.unescape(raw_ex)
+            return txt
+
+        def _index_func_ref_params(src_lines: List[str], lib_prefix: Optional[str] = None) -> None:
+            re_fn_sig = re.compile(
+                r"^\s*function\s+(?:extern\s+)?(?:[a-zA-Z0-9_.]+\s+)?([a-zA-Z0-9_.]+)\s*\((.*)\)\s*(?:\{)?\s*$",
+                re.IGNORECASE,
+            )
+            for ln in src_lines:
+                m_fn = re_fn_sig.match(ln)
+                if not m_fn:
+                    continue
+                fn_l = m_fn.group(1).lower()
+                params_raw = m_fn.group(2).strip()
+                if not params_raw:
+                    continue
+                ref_idxs = {
+                    idx
+                    for idx, p in enumerate(params_raw.split(","))
+                    if re.search(r"\bref\b", p, re.IGNORECASE)
+                }
+                if ref_idxs:
+                    func_ref_params.setdefault(fn_l, set()).update(ref_idxs)
+                    if lib_prefix:
+                        func_ref_params.setdefault(f"{lib_prefix}.{fn_l}", set()).update(ref_idxs)
+
+        for raw_l in lines:
+            m_dll = re.match(r"^\s*#pragma\s+used\s+dll\s+o([a-zA-Z0-9_]+)\b", raw_l, re.IGNORECASE)
+            if m_dll:
+                used_dlls.add(m_dll.group(1).lower())
+
         for code_line in cleaned_lines:
             if re.search(r"\btable\b", code_line, re.IGNORECASE):
                 for m_tbl in re.finditer(r"\bt([a-z]{5}\d{3})\b", code_line, re.IGNORECASE):
                     declared_tables.add(m_tbl.group(1).lower())
+            for m_dom in re.finditer(r"\bdomain\s+([a-zA-Z][a-zA-Z0-9_.]*)\s+([^;\n)]+)", code_line, re.IGNORECASE):
+                d_low = m_dom.group(1).lower()
+                if d_low in ("error", "true", "false"):
+                    continue
+                for piece in m_dom.group(2).split(","):
+                    v = re.split(r"[=(\[]", piece.strip(), maxsplit=1)[0].strip().lower()
+                    if v and re.match(r"^[a-z_][a-z0-9_.]*$", v):
+                        local_var_domains[v] = d_low
+            m_ext = re.match(
+                r"^\s*extern\s+(?:domain\s+[a-zA-Z0-9_.]+|long|double|string|boolean)\s+(.+)$",
+                code_line,
+                re.IGNORECASE,
+            )
+            if m_ext:
+                for piece in m_ext.group(1).split(","):
+                    v = re.split(r"[=(\[]", piece.strip(), maxsplit=1)[0].strip().lower()
+                    if v and re.match(r"^[a-z_][a-z0-9_.]*$", v):
+                        extern_vars.add(v)
+
+        _index_func_ref_params(cleaned_lines)
+        if used_dlls and file_path and file_path != "<stdin>":
+            try:
+                fp_dir = Path(file_path).resolve().parent
+                search_roots = [fp_dir] + list(fp_dir.parents[:3])
+                for dll_name in used_dlls:
+                    found_dll = None
+                    for root_d in search_roots:
+                        for cand_glob in (
+                            f"{dll_name}.lib",
+                            f"{dll_name}.4gl",
+                            f"{dll_name}.cln",
+                            f"*/library/*/{dll_name}.lib",
+                            f"Libraries/{dll_name}.*",
+                            f"Lib/{dll_name}.*",
+                        ):
+                            matches = list(root_d.glob(cand_glob))
+                            if matches:
+                                found_dll = matches[0]
+                                break
+                        if found_dll:
+                            break
+                    if found_dll and found_dll.is_file():
+                        dll_text = _extract_dll_script(found_dll)
+                        _index_func_ref_params(dll_text.splitlines(), lib_prefix=dll_name)
+            except Exception:
+                pass
+
+        first_domain_decl: Optional[Tuple[int, int, str, str]] = None
 
         in_case_block = False
         brace_depth = 0
@@ -1903,6 +1996,8 @@ class Auditor4GL:
                 dmn_lower = dmn_name.lower()
                 if dmn_lower in ("error", "true", "false"):
                     continue
+                if first_domain_decl is None:
+                    first_domain_decl = (line_no, m_dmn.start(1) + 1, dmn_name, raw_line)
                 if not active_dd_cache.has_domain(dmn_lower) and effective_auto_fetch:
                     if ("domain", dmn_lower) not in fetched_attempts:
                         fetched_attempts.add(("domain", dmn_lower))
@@ -2544,6 +2639,7 @@ class Auditor4GL:
                 rhs_expr = m_assign.group(2).strip()
 
                 is_target_date = False
+                skip_date_heuristic = False
                 target_parts = target_var.split(".")
                 tbl_name = ""
                 fld_name = ""
@@ -2555,16 +2651,39 @@ class Auditor4GL:
                     tbl_name = target_parts[0]
                     fld_name = target_parts[1] + "_" + target_parts[2]
 
+                def _is_utc_domain(dmn: str, dt_s: str = "") -> bool:
+                    dl = (dmn or "").strip().lower()
+                    dtl = (dt_s or "").strip().lower()
+                    return dl in ("tcdate", "tcutc") or "utc" in dl or dtl in ("12", "14") or "utc" in dtl
+
+                def _is_julian_domain(dmn: str, dt_s: str = "") -> bool:
+                    if _is_utc_domain(dmn, dt_s):
+                        return False
+                    dl = (dmn or "").strip().lower()
+                    dtl = (dt_s or "").strip().lower()
+                    return dl in ("tfgld.date", "cisli.date") or dl.endswith(".date") or dtl == "9" or ("date" in dtl and "utc" not in dtl)
+
                 fld_info = None
-                if tbl_name and fld_name and active_dd_cache and active_dd_cache.has_table(tbl_name):
+                if target_var in local_var_domains:
+                    loc_dmn = local_var_domains[target_var]
+                    dd_dmn_dt = ""
+                    if active_dd_cache and loc_dmn in active_dd_cache.domains:
+                        dd_dmn_dt = str(active_dd_cache.domains[loc_dmn].get("datatype") or "")
+                    if _is_utc_domain(loc_dmn, dd_dmn_dt):
+                        skip_date_heuristic = True
+                    elif _is_julian_domain(loc_dmn, dd_dmn_dt):
+                        is_target_date = True
+                elif tbl_name and fld_name and active_dd_cache and active_dd_cache.has_table(tbl_name):
                     fld_info = active_dd_cache.get_field(tbl_name, fld_name)
                     if fld_info:
                         domain_name = (fld_info.get("domain") or "").lower()
                         dt_str = str(fld_info.get("datatype") or "").lower()
-                        if "date" in domain_name or dt_str in ("date", "9"):
+                        if _is_utc_domain(domain_name, dt_str):
+                            skip_date_heuristic = True
+                        elif _is_julian_domain(domain_name, dt_str):
                             is_target_date = True
 
-                if not is_target_date:
+                if not is_target_date and not skip_date_heuristic:
                     var_leaf = target_parts[-1]
                     if var_leaf in ("docd", "dued", "date", "datt", "odat", "idat", "pdat", "rdat", "fdat", "tdat", "sdat", "edat", "bdat", "ldat", "vdat") or var_leaf.endswith(("_docd", "_dued", "_date")):
                         if not any(token in target_var for token in ("utc", "clld", "time")):
@@ -3025,6 +3144,90 @@ class Auditor4GL:
         self._audit_runtime_traps_and_sql(
             file_path, lines, cleaned_lines, active_dd_cache, diagnostics
         )
+
+        # DMN001 Missing DD Cache Notice (INFO)
+        if first_domain_decl is not None and not (active_dd_cache.domains or effective_auto_fetch):
+            d_line, d_col, d_name, d_raw = first_domain_decl
+            diagnostics.append(
+                Diagnostic(
+                    file_path,
+                    d_line,
+                    d_col,
+                    "INFO",
+                    "DMN001",
+                    f"No Data Dictionary cache loaded (.ln_dd_cache.json / --dd-dir); domain existence (e.g. '{d_name}') was not verified against server DD. Pass --dd-cache, --dd-dir, or run validate --online.",
+                    d_raw,
+                )
+            )
+
+        # CAV005: External variable passed by reference (Compiler Warning Code 9)
+        if extern_vars:
+            skip_kw = {"if", "elseif", "while", "for", "switch", "on", "return", "select", "ref", "sizeof", "not", "and", "or"}
+            re_call_head = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_.]*)\s*\(")
+            re_explicit_ref = re.compile(r"^\s*ref\s+([a-zA-Z_][a-zA-Z0-9_.]*)\s*$", re.IGNORECASE)
+            re_plain_ident = re.compile(r"^\s*([a-zA-Z_][a-zA-Z0-9_.]*)\s*$")
+            for idx_l, c_line in enumerate(cleaned_lines):
+                if re.match(r"^\s*function\b", c_line, re.IGNORECASE):
+                    continue
+                for m_call in re_call_head.finditer(c_line):
+                    fn_name = m_call.group(1)
+                    fn_low = fn_name.lower()
+                    if fn_low in skip_kw:
+                        continue
+                    open_pos = m_call.end() - 1
+                    depth = 0
+                    end_pos = -1
+                    for pos in range(open_pos, len(c_line)):
+                        ch = c_line[pos]
+                        if ch == "(":
+                            depth += 1
+                        elif ch == ")":
+                            depth -= 1
+                            if depth == 0:
+                                end_pos = pos
+                                break
+                    if end_pos <= open_pos:
+                        continue
+                    arg_slice = c_line[open_pos + 1 : end_pos]
+                    args_list: List[str] = []
+                    cur_chars: List[str] = []
+                    p_depth = 0
+                    for ch in arg_slice:
+                        if ch == "(":
+                            p_depth += 1
+                        elif ch == ")":
+                            p_depth = max(0, p_depth - 1)
+                        if ch == "," and p_depth == 0:
+                            args_list.append("".join(cur_chars))
+                            cur_chars = []
+                        else:
+                            cur_chars.append(ch)
+                    if cur_chars or args_list:
+                        args_list.append("".join(cur_chars))
+
+                    ref_idxs = func_ref_params.get(fn_low, set())
+                    for a_idx, raw_arg in enumerate(args_list):
+                        m_er = re_explicit_ref.match(raw_arg)
+                        cand_var = None
+                        if m_er:
+                            cand_var = m_er.group(1)
+                        elif a_idx in ref_idxs:
+                            m_pi = re_plain_ident.match(raw_arg)
+                            if m_pi:
+                                cand_var = m_pi.group(1)
+                        if cand_var and cand_var.lower() in extern_vars:
+                            l_no = idx_l + 1
+                            diagnostics.append(
+                                Diagnostic(
+                                    file_path,
+                                    l_no,
+                                    m_call.start(1) + 1,
+                                    "WARNING",
+                                    "CAV005",
+                                    f"Compiler Warning Code 9: External variable '{cand_var}' passed by reference to '{fn_name}()' (param #{a_idx + 1}). Copy to/from a local variable before calling to eliminate std_gen Code 9 warnings.",
+                                    lines[idx_l] if idx_l < len(lines) else "",
+                                )
+                            )
 
         # Filter by severity
         filtered: List[Diagnostic] = []

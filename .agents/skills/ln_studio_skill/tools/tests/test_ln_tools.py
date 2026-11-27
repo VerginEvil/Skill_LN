@@ -273,7 +273,7 @@ class TestLNAdminSync(unittest.TestCase):
             self.assertTrue(c["isCheckedOut"])
             self.assertTrue(c["isDirty"])
             self.assertFalse(c["isVSCHappy"])
-            self.assertEqual(c["m_path"], comp_rel)
+            self.assertEqual(c["m_path"], f"{tpath.name}/{comp_rel}")
 
             # 2. after_put: m_isDirty=false, isCheckedout=true
             self.assertTrue(admin_after_put(tpath, comp_rel))
@@ -330,7 +330,7 @@ class TestLNAdminSync(unittest.TestCase):
             self.assertIn("tx/table/cmg/txcmg011.tbl", comps)
             self.assertIn("tx/domain/txcmg.remk.dmn", comps)
             self.assertNotIn("tx/table/cmg/txcmg011.4gl", comps)
-            self.assertEqual(comps["tx/table/cmg/txcmg011.tbl"]["m_path"], "tx/table/cmg/txcmg011.tbl")
+            self.assertEqual(comps["tx/table/cmg/txcmg011.tbl"]["m_path"], f"{tpath.name}/tx/table/cmg/txcmg011.tbl")
 
     def test_scan_and_sync_activity_safe_merge_backup_and_fail_fast(self):
         """Asserts scan_and_sync_activity creates .admin.bak, fails fast on corrupt .admin, and gates deletion behind prune=True."""

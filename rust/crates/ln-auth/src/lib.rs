@@ -9,7 +9,7 @@ pub use prefs::{
     read_connectivity_prefs, sync_connectivity_prefs,
 };
 pub use token_manager::{
-    OAuth2TokenManager, TokenData, TokenStatus, TokenError,
-    extract_auth_code_from_input, TOKEN_EXPIRY_BUFFER_SECONDS,
+    OAuth2TokenManager, TokenData, TokenStatus, TokenError, PendingAuthSession,
+    extract_auth_code_from_input, parse_oob_uri, TOKEN_EXPIRY_BUFFER_SECONDS,
 };
 pub use prefetch_gate::{check_auth_status, format_auth_alert_banner, AuthStatusReport};

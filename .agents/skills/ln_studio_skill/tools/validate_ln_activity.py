@@ -22,7 +22,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from admin_sync import list_admin_components, scan_and_sync_activity, MANAGED_EXTENSIONS
 from check_4gl_script import ScriptChecker, Diagnostic
@@ -31,7 +31,7 @@ from ln_workspace_manager import detect_current_activity
 from scm_guardrails import is_file_readonly, is_extension_component
 
 
-VALID_DATATYPES = {1, 2, 3, 5, 6, 7, 9, 14}
+VALID_DATATYPES = {1, 2, 3, 5, 6, 7, 9, 12, 14}
 
 
 class ValidationReport:
@@ -82,9 +82,12 @@ class ActivityValidator:
         self.labels: Set[str] = set()
         self.reference_labels: Set[str] = set()
         self.server_labels: Set[str] = set()
+        self.server_domains: Set[str] = set()
+        self.server_components: Set[Tuple[str, str]] = set()
         self.libraries: Dict[str, Dict[str, Any]] = {}
         self.menus: Dict[str, Dict[str, Any]] = {}
         self.reports: Dict[str, Dict[str, Any]] = {}
+        self.functions: Dict[str, Dict[str, Any]] = {}
 
         # Activity package detection
         self.packages: Set[str] = set()
@@ -201,6 +204,8 @@ class ActivityValidator:
                     self.menus[code] = self._parse_menu_metadata(p)
                 elif ext in (".rpt", ".rptdsrc"):
                     self.reports[code] = self._parse_report_metadata(p)
+                elif ext in (".fnc", ".fun"):
+                    self.functions[code] = {"path": p}
 
         # Also load workspace .reference/label/*.lbl for offline cross-package label validation
         ref_lbl_dir = self.activity_path.parent / ".reference" / "label"
@@ -219,6 +224,7 @@ class ActivityValidator:
                     n = (row.get("name") if isinstance(row, dict) else str(row)).lower()
                     if n:
                         self.server_labels.add(n)
+                        self.server_components.add(("label", n))
             return
         try:
             from ln_component_builder import get_server_client
@@ -249,6 +255,12 @@ class ActivityValidator:
                     n = (row.get("name") or "").lower()
                     if n:
                         self.server_labels.add(n)
+                        self.server_components.add(("label", n))
+                for row in browse_components(client, package=p, comp_type="domain", name_filter="%", connection_point=dev_cp, context_xml=context_xml):
+                    n = (row.get("name") or "").lower()
+                    if n:
+                        self.server_domains.add(n)
+                        self.server_components.add(("domain", n))
         except Exception as e:
             self.report.add(
                 str(self.activity_path),
@@ -438,6 +450,35 @@ class ActivityValidator:
                 else:
                     entry = registered_map[rel]
                     is_ro = is_file_readonly(p)
+                    if entry.get("isCreated") and not entry.get("isEverCheckedIn"):
+                        ext = p.suffix.lower()
+                        ctype = {
+                            ".tbl": "table", ".ses": "session", ".dmn": "domain",
+                            ".lib": "library", ".mnu": "menu", ".lbl": "label",
+                            ".rpt": "report", ".rptdsrc": "report", ".msg": "message",
+                            ".qst": "question", ".que": "question", ".fnc": "function",
+                            ".fun": "function", ".add": "additional", ".bus": "businessobject",
+                        }.get(ext, "")
+                        stem = p.stem.lower()
+                        has_online_probe = bool(self.server_labels or self.server_domains or self.server_components)
+                        in_server = (ctype, stem) in self.server_components or (
+                            ctype == "label" and stem in self.server_labels
+                        ) or (
+                            ctype == "domain" and stem in self.server_domains
+                        )
+                        if self.online and has_online_probe:
+                            if not in_server:
+                                self.report.add(
+                                    str(p), 1, 1, "ERROR",
+                                    f"[LOCAL-ONLY / NOT ON SERVER] Component '{rel}' (isCreated=True) was not found on server. Run 'skill-ln put-component' (DR_Create -> CheckOut -> Put).",
+                                    layer=1,
+                                )
+                        else:
+                            self.report.add(
+                                str(p), 1, 1, "WARNING",
+                                f"[LOCAL-ONLY / NOT YET DR_Create ON SERVER] Component '{rel}' exists only locally (isCreated=True). Run 'skill-ln put-component' before server/Eclipse validation.",
+                                layer=1,
+                            )
                     # If checked in, should normally be read-only
                     if not entry.get("isCheckedOut") and not is_ro:
                         pass  # Allow local modifications in working copy
@@ -749,12 +790,28 @@ class ActivityValidator:
     # Layer 4: Static 4GL Script Validation
     # ----------------------------------------------------
     def _validate_layer4_scripts(self) -> None:
-        """Run static 4GL inspector on embedded <expression> scripts in .tbl, .ses, .lib, .rpt."""
+        """Run static 4GL inspector (and Auditor4GL if available) on embedded <expression> scripts in .tbl, .ses, .lib, .rpt, .fnc."""
+        auditor_inst = None
+        online_dd_cache = None
+        try:
+            progguide_scripts = Path(__file__).resolve().parent.parent.parent / "erp-ln-progguide" / "scripts"
+            if progguide_scripts.is_dir() and str(progguide_scripts) not in sys.path:
+                sys.path.insert(0, str(progguide_scripts))
+            from audit_4gl import Auditor4GL, DataDictionaryCache
+            auditor_inst = Auditor4GL(skill_dir=progguide_scripts.parent, cloud_mode=False)
+            if self.server_domains:
+                online_dd_cache = DataDictionaryCache()
+                for d in self.server_domains | set(self.domains.keys()):
+                    online_dd_cache.domains[d] = {"name": d}
+        except Exception:
+            auditor_inst = None
+
         for comp_map, comp_type in [
             (self.tables, "table"),
             (self.sessions, "session"),
             (self.libraries, "library"),
-            (self.reports, "report")
+            (self.reports, "report"),
+            (self.functions, "function"),
         ]:
             for code, cdata in comp_map.items():
                 path = cdata["path"]
@@ -781,8 +838,26 @@ class ActivityValidator:
                         file_path=str(path),
                         owning_component=meta
                     )
+                    seen_keys = set()
                     for d in diags:
+                        seen_keys.add((d.line, d.severity, d.message))
                         self.report.add(d.file_path, d.line, d.col, d.severity, d.message, layer=4)
+
+                    if auditor_inst is not None:
+                        audit_mode = "dal2" if comp_type == "table" else "general"
+                        a_diags = auditor_inst.audit_content(
+                            expr.text,
+                            file_path=str(path),
+                            mode=audit_mode,
+                            dd_cache=online_dd_cache,
+                        )
+                        for ad in a_diags:
+                            if ad.severity == "INFO":
+                                continue
+                            k = (ad.line, ad.severity, ad.message)
+                            if k not in seen_keys:
+                                seen_keys.add(k)
+                                self.report.add(ad.file_path, ad.line, ad.column, ad.severity, ad.message, layer=4)
 
     # ----------------------------------------------------
     # Safe Fixes Execution

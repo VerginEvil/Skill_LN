@@ -214,7 +214,7 @@ def list_admin_components(activity_path: Path) -> List[Dict[str, Any]]:
                     "isExpired": parts[5].lower() == "true",
                     "isDirty": parts[6].lower() == "true",
                     "isVSCHappy": parts[7].lower() == "true",
-                    "m_path": normalize_admin_path(parts[8]) if len(parts) > 8 else norm_p,
+                    "m_path": parts[8].replace("\\", "/").lstrip("/") if len(parts) > 8 else norm_p,
                 })
             elif len(parts) >= 6:
                 norm_p = normalize_admin_path(parts[1])

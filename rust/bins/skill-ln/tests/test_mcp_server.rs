@@ -46,7 +46,7 @@ async fn test_mcp_initialize_and_ping() {
 #[test]
 fn test_mcp_tools_list_schema_and_count() {
     let tools = list_registered_tools();
-    assert_eq!(tools.len(), 26, "Must expose exactly 26 MCP tools");
+    assert_eq!(tools.len(), 28, "Must expose exactly 28 MCP tools");
 
     let expected_tools = [
         "ln_list_environments",
@@ -61,6 +61,8 @@ fn test_mcp_tools_list_schema_and_count() {
         "ln_sync_reference",
         "ln_checkout_component",
         "ln_uncheckout_component",
+        "ln_put_component",
+        "ln_compile_component",
         "ln_checkin_component",
         "ln_checkout_activity",
         "ln_checkin_activity",
@@ -94,6 +96,12 @@ async fn test_mcp_execute_tools_parity_and_envelope() {
     assert_eq!(res["isError"], false);
     let text = res["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("workspaces"));
+
+    // 1b. ln_put_component & ln_compile_component (mock)
+    let res_put = execute_tool("ln_put_component", &json!({"type": "library", "name": "txlib001", "activity": ".", "mock": true})).await;
+    assert_eq!(res_put["isError"], false);
+    let res_comp = execute_tool("ln_compile_component", &json!({"type": "library", "name": "txlib001", "activity": ".", "mock": true})).await;
+    assert_eq!(res_comp["isError"], false);
 
     // 2. ln_explore_projects
     let res = execute_tool("ln_explore_projects", &json!({"mock": true})).await;
@@ -496,6 +504,6 @@ fn test_mcp_stdio_child_process_roundtrip() {
         .collect();
     assert_eq!(lines.len(), 3, "Expected 3 responses, got: {}", stdout_str);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "infor-ln-studio-mcp");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 26);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 28);
     assert_eq!(lines[2]["result"]["isError"], false);
 }

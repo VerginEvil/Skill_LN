@@ -278,7 +278,7 @@ def cmd_login(args):
         from ln_workspace_manager import get_workspace_root
         token_mgr = OAuth2TokenManager()
         st = token_mgr.check_token_status(env_name)
-        if st["status"] == "needs_refresh":
+        if st["status"] in ("needs_refresh", "expired", "missing") and config:
             try:
                 token_mgr.ensure_authenticated_token(env_name, config, auto_login=False)
                 st = token_mgr.check_token_status(env_name)
@@ -296,12 +296,20 @@ def cmd_login(args):
             print(f"[AUTH STATUS] Environment: '{env_name}' | Status: {st['status'].upper()} | Expires In: {exp_sec} | Refresh Token: {'Yes' if st.get('has_refresh_token') else 'No'}")
         return
 
+    wait_val = getattr(args, "wait", None)
+    eff_timeout = wait_val if wait_val is not None else getattr(args, "timeout", 180.0)
+    wait_flag = True if wait_val is not None else None
     execute_login(
         env_name=env_name,
         config=config,
         workspace_name=ws,
         ping_after=not getattr(args, "no_ping", False),
-        timeout=getattr(args, "timeout", 180.0),
+        timeout=eff_timeout,
+        no_browser=getattr(args, "no_browser", False),
+        wait=wait_flag,
+        code=getattr(args, "code", None),
+        redirect_url=getattr(args, "redirect_url", None),
+        exchange_pending=getattr(args, "exchange_pending", False),
     )
 
 
@@ -793,6 +801,104 @@ def cmd_uncheckout_component(args):
     print(f"[SUCCESS] Reverted check-out for {args.type} '{args.name}'")
 
 
+def _resolve_activity_dir_and_project(args, env_info: Dict[str, Any]):
+    if getattr(args, "activity", None) and (Path(args.activity).is_dir() or "/" in args.activity or "\\" in args.activity):
+        act_dir = Path(args.activity).resolve()
+    else:
+        act_info = resolve_activity(activity_name=getattr(args, "activity", None), workspace_name=args.workspace)
+        act_dir = Path(act_info["path"])
+
+    project_name = getattr(args, "project", None) or env_info.get("dev_point", "").replace("_dev", "")
+    if not project_name:
+        m = re.search(r"\[([A-Za-z0-9_]+)\]$", act_dir.name)
+        if m:
+            project_name = m.group(1)
+    return act_dir, (project_name or "EXTce01107")
+
+
+def cmd_put_component(args):
+    """Handles 'put-component' subcommand (uploads via DR_*.Put while preserving CheckedOut state)."""
+    from ln_scm_engine import discover_dirty_components, get_component_type_from_extension, is_extension_component
+
+    client, env_info = get_server_client(workspace_name=args.workspace, mock=getattr(args, "mock", False))
+    act_dir, project_name = _resolve_activity_dir_and_project(args, env_info)
+
+    targets: List[tuple] = []
+    if getattr(args, "all_created", False) or getattr(args, "all_dirty", False):
+        if getattr(args, "all_created", False):
+            for c in list_admin_components(act_dir):
+                if c.get("isCreated"):
+                    p = act_dir / c["path"]
+                    ct = get_component_type_from_extension(p.suffix.lower())
+                    if ct:
+                        targets.append((ct, p.stem))
+        if getattr(args, "all_dirty", False):
+            for dc in discover_dirty_components(act_dir):
+                pair = (dc["type"], dc["name"])
+                if pair not in targets:
+                    targets.append(pair)
+    else:
+        if not getattr(args, "type", None) or not getattr(args, "name", None):
+            print("[ERROR] Pass --type and --name, or --all-created / --all-dirty.", file=sys.stderr)
+            sys.exit(1)
+        targets.append((args.type, args.name))
+
+    receipts = []
+    skipped_extensions = []
+    for ct, cn in targets:
+        if ct.lower() == "extension" or is_extension_component(cn):
+            skipped_extensions.append({"type": ct, "name": cn})
+            continue
+        receipt = put_component(
+            client=client,
+            comp_type=ct,
+            comp_name=cn,
+            activity_dir=act_dir,
+            project_name=project_name,
+        )
+        receipts.append(receipt.to_dict() if hasattr(receipt, "to_dict") else receipt)
+
+    if getattr(args, "json", False):
+        print(json.dumps({"put": True, "count": len(receipts), "receipts": receipts, "skipped_extensions": skipped_extensions}, indent=2))
+    else:
+        print(f"[SUCCESS] Put {len(receipts)} component(s) to '{act_dir.name}' (CheckedOut preserved; skipped_extensions={len(skipped_extensions)})")
+        for r in receipts:
+            print(f"  - ({r.get('component_type')}) {r.get('component_name')}: {r.get('status')}")
+
+
+def cmd_compile_component(args):
+    """Handles 'compile-component' subcommand without checking in."""
+    from ln_scm_engine import discover_dirty_components
+
+    client, env_info = get_server_client(workspace_name=args.workspace, mock=getattr(args, "mock", False))
+    act_dir, project_name = _resolve_activity_dir_and_project(args, env_info)
+    checked_out_opt = getattr(args, "is_checked_out", None)
+    if checked_out_opt is None:
+        is_co = any(dc["name"].lower() == args.name.lower() for dc in discover_dirty_components(act_dir))
+    else:
+        is_co = bool(checked_out_opt)
+
+    res = compile_component(
+        client=client,
+        comp_type=args.type,
+        comp_name=args.name,
+        project_name=project_name,
+        activity_dir=act_dir,
+        is_checked_out=is_co,
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        st = "[SUCCESS]" if res.get("success") else "[FAILED]"
+        print(f"{st} Compiled {args.type} '{args.name}' (errors={len(res.get('errors', []))}, warnings={len(res.get('warnings', []))})")
+        for e in res.get("errors", []):
+            print(f"  [ERROR] line {e['line']}, col {e['column']}: {e['message']} ({e['code']})")
+        for w in res.get("warnings", []):
+            print(f"  (WARN)  line {w['line']}, col {w['column']}: {w['message']} ({w['code']})")
+    if not res.get("success", False):
+        sys.exit(1)
+
+
 def cmd_checkin_component(args):
     """Handles 'checkin-component' subcommand."""
     client, env_info = get_server_client(workspace_name=args.workspace, mock=getattr(args, "mock", False))
@@ -1259,7 +1365,9 @@ def cmd_diagnose(args):
     print(f"Errors: {diag['errors_count']} | Warnings: {diag['warnings_count']}")
     print("-" * 65)
 
-    if not diag["markers"]:
+    if not diag.get("markers_exists", True):
+        print(f"[INFO] {diag.get('hint', 'No .markers file found in activity or Eclipse workspace metadata.')}")
+    elif not diag["markers"]:
         print("[CLEAN] 0 problems recorded in .markers.")
     else:
         for m in diag["markers"]:
@@ -1353,6 +1461,7 @@ def cmd_deploy_test(args):
     comment = getattr(args, "comment", None) or "Automated deploy-test for LN UI Cloud testing"
     mode = getattr(args, "mode", None) or "compile-only"
     dry_run = getattr(args, "dry_run", False)
+    no_checkin = getattr(args, "no_checkin", False)
     res = deploy_test(
         client=client,
         comp_type=args.type,
@@ -1362,6 +1471,7 @@ def cmd_deploy_test(args):
         comment=comment,
         mode=mode,
         dry_run=dry_run,
+        no_checkin=no_checkin,
     )
     if getattr(args, "json", False):
         print(json.dumps(res, indent=2))
@@ -2222,12 +2332,17 @@ def main():
     sp_login.add_argument("--workspace", help="Target customer workspace or CloudEnvironment name (e.g. PRD_ENV)")
     sp_login.add_argument("--ionapi", help="Path to .ionapi credentials file (auto-discovered from workspace if omitted)")
     sp_login.add_argument("--env-name", help="Custom CloudEnvironment name")
-    sp_login.add_argument("--status", action="store_true", help="Check OAuth2 token status and perform silent refresh if needed without launching browser")
+    sp_login.add_argument("--status", action="store_true", help="Check OAuth2 token status and perform silent refresh / pending code exchange without launching browser")
     sp_login.add_argument("--check-only", action="store_true", dest="status", help="Alias for --status")
     sp_login.add_argument("--json", action="store_true", help="Output token status in JSON format")
     sp_login.add_argument("--register-protocol", action="store_true", help="Register Windows 'oob://' custom URI scheme handler in HKCU")
     sp_login.add_argument("--unregister-protocol", action="store_true", help="Unregister Windows 'oob://' custom URI scheme handler")
     sp_login.add_argument("--no-ping", action="store_true", help="Skip live JCA ping verification after acquiring token")
+    sp_login.add_argument("--no-browser", action="store_true", help="Do not launch default web browser; output auth URL for headless/remote login")
+    sp_login.add_argument("--wait", nargs="?", const=180.0, type=float, default=None, help="Block and wait up to SECS (default 180) for local callback / oob:// signal")
+    sp_login.add_argument("--exchange-pending", action="store_true", help="Exchange captured .pending_code_*.txt file without reopening browser")
+    sp_login.add_argument("--code", help="Directly exchange OAuth2 authorization code")
+    sp_login.add_argument("--redirect-url", help="Directly exchange full oob://?code=... callback URI")
     sp_login.add_argument("--timeout", type=float, default=180.0, help="Timeout in seconds to wait for login (default: 180s)")
 
     # connect
@@ -2324,6 +2439,30 @@ def main():
     sp_unchk.add_argument("--workspace", help="Target workspace folder name")
     sp_unchk.add_argument("--mock", action="store_true", help="Run with mock transport for testing")
 
+    # put-component (alias: put)
+    sp_put = subparsers.add_parser("put-component", aliases=["put"], help="Upload modified component XML via DR_*.Put while preserving CheckedOut state")
+    sp_put.add_argument("--type", help="Component type (table, session, library, report, etc.)")
+    sp_put.add_argument("--name", help="Component name (e.g. tdsls400)")
+    sp_put.add_argument("--all-created", action="store_true", help="Put all isCreated components recorded in .admin")
+    sp_put.add_argument("--all-dirty", action="store_true", help="Put all CheckedOut/Dirty components in activity")
+    sp_put.add_argument("--activity", help="Target activity name or directory path")
+    sp_put.add_argument("--project", help="Software Project name")
+    sp_put.add_argument("--workspace", help="Target workspace folder name")
+    sp_put.add_argument("--comment", help="Optional comment")
+    sp_put.add_argument("--json", action="store_true", help="Output results in JSON format")
+    sp_put.add_argument("--mock", action="store_true", help="Run with mock transport for testing")
+
+    # compile-component (alias: compile)
+    sp_compile = subparsers.add_parser("compile-component", aliases=["compile"], help="Compile single component on server without checking in")
+    sp_compile.add_argument("--type", required=True, help="Component type (table, session, library, report, etc.)")
+    sp_compile.add_argument("--name", required=True, help="Component name")
+    sp_compile.add_argument("--activity", help="Target activity name or directory path")
+    sp_compile.add_argument("--project", help="Software Project name")
+    sp_compile.add_argument("--workspace", help="Target workspace folder name")
+    sp_compile.add_argument("--is-checked-out", dest="is_checked_out", action="store_true", default=None, help="Force <isCheckedOut>yes</isCheckedOut> (auto-detected if omitted)")
+    sp_compile.add_argument("--json", action="store_true", help="Output results in JSON format")
+    sp_compile.add_argument("--mock", action="store_true", help="Run with mock transport for testing")
+
     # checkin-component
     sp_chkin = subparsers.add_parser("checkin-component", help="Upload and check in component with comment for LN UI testing")
     sp_chkin.add_argument("--type", required=True, help="Component type (table, session, library, report, etc.)")
@@ -2363,6 +2502,7 @@ def main():
     sp_deptest.add_argument("--name", required=True, help="Component name (e.g. txibd001)")
     sp_deptest.add_argument("--mode", choices=["compile-only", "schema-crdd"], default="compile-only", help="Deployment mode: compile-only (default safe) or schema-crdd (includes CRDD & CreateTables)")
     sp_deptest.add_argument("--dry-run", action="store_true", help="Run pre-check and display planned steps / lock warnings without executing")
+    sp_deptest.add_argument("--no-checkin", action="store_true", help="Skip final CheckIn step so component remains CheckedOut after compile/VSC")
     sp_deptest.add_argument("--activity", help="Target activity name or directory path")
     sp_deptest.add_argument("--project", help="Software Project name")
     sp_deptest.add_argument("--workspace", help="Target workspace folder name")
@@ -2629,6 +2769,10 @@ def main():
         "clone-component": cmd_clone_component,
         "checkout-component": cmd_checkout_component,
         "uncheckout-component": cmd_uncheckout_component,
+        "put-component": cmd_put_component,
+        "put": cmd_put_component,
+        "compile-component": cmd_compile_component,
+        "compile": cmd_compile_component,
         "checkin-component": cmd_checkin_component,
         "checkout-activity": cmd_checkout_activity,
         "checkin-activity": cmd_checkin_activity,

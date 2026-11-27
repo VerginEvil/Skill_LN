@@ -284,14 +284,42 @@ class TestMcpToolExecution(unittest.TestCase):
     # 18. ln_deploy_test
     @patch("ln_studio_mcp.deploy_test", autospec=True)
     def test_ln_deploy_test(self, mock_dt):
-        mock_dt.return_value = {"success": True, "compile": "OK"}
+        mock_dt.return_value = {"success": True, "compile": "OK", "checked_in": False}
         res = execute_tool("ln_deploy_test", {
             "type": "table",
             "name": "ttadv300",
             "activity": str(self.act_dir),
+            "no_checkin": True,
             "mock": True
         })
         data = self._assert_envelope(res, "ln_deploy_test")
+        self.assertTrue(data["result"]["success"])
+        self.assertEqual(mock_dt.call_args.kwargs.get("no_checkin"), True)
+
+    # 18b. ln_put_component
+    @patch("ln_studio_mcp.put_component")
+    def test_ln_put_component(self, mock_put):
+        mock_put.return_value = {"component_name": "txcmg001", "status": "CheckedOut"}
+        res = execute_tool("ln_put_component", {
+            "type": "table",
+            "name": "txcmg001",
+            "activity": str(self.act_dir),
+            "mock": True
+        })
+        data = self._assert_envelope(res, "ln_put_component")
+        self.assertTrue(data["result"]["put"])
+
+    # 18c. ln_compile_component
+    @patch("ln_studio_mcp.compile_component")
+    def test_ln_compile_component(self, mock_compile):
+        mock_compile.return_value = {"success": True, "errors": [], "warnings": []}
+        res = execute_tool("ln_compile_component", {
+            "type": "library",
+            "name": "txcmgdll001",
+            "activity": str(self.act_dir),
+            "mock": True
+        })
+        data = self._assert_envelope(res, "ln_compile_component")
         self.assertTrue(data["result"]["success"])
 
     # 19. ln_prepare_end_activity

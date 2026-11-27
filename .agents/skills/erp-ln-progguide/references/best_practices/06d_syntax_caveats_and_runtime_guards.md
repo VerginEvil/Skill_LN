@@ -245,8 +245,8 @@ function long execute_order_approval_orchestrator(const domain tcorno i.orno)
 Following production retrospectives on Infor LN Cloud Multi-Tenant, developers and agents must adhere to strict datatype boundaries to prevent fatal bshell crashes and silent data corruption:
 
 ### 8.1 Julian Day (`Date 4`) vs. Unix Epoch UTC Timestamps (`DMN002`)
-In Infor LN, table columns and domains of type Date (e.g. `tfgld.date`, `tcdate`, Ecore native datatype `9`) store a **Julian Day Number** (the count of days elapsed since 01/01/0001, e.g. ~739,925 for Nov 2026).
-- **The Fatal Crash (Error 205)**: Built-in `date.to.utc()` and `utc.num()` produce a Unix Epoch timestamp in **seconds** (~1,793,800,000+). Attempting to insert 1.79 billion into a 4-byte Julian Date column causes the database driver to throw `Fatal Error 205: Value is out of range` (`ENOTINRANGE` / SQL `22008`).
+In Infor LN, date-only table columns and domains (e.g. `tfgld.date`, `cisli.date`, Ecore native datatype `9`) store a **Julian Day Number** (the count of days elapsed since 01/01/0001, e.g. ~739,925 for Nov 2026). By contrast, **`tcdate`** and `tcutc` (Ecore native datatypes `12` and `14`) are **UTC Date/Time** domains storing seconds since 1970-01-01.
+- **The Fatal Crash (Error 205)**: Built-in `date.to.utc()` and `utc.num()` produce a Unix Epoch timestamp in **seconds** (~1,793,800,000+). Attempting to insert 1.79 billion into a Julian `Date 4` column causes the database driver to throw `Fatal Error 205: Value is out of range` (`ENOTINRANGE` / SQL `22008`).
 - **Defensive Standard**:
   - Always assign Julian Dates directly from source table date fields or using `date.num()`:
     ```baan
@@ -261,7 +261,7 @@ In Infor LN, table columns and domains of type Date (e.g. `tfgld.date`, `tcdate`
         txcmg010.docd = tfacr500.docd
     endif
     ```
-  - Reserve `utc.num()` and `date.to.utc()` strictly for UTC timestamp domains (such as `tcmcs.long` or fields named `*clld`, `*time`, `*utc`).
+  - Reserve `utc.num()` and `date.to.utc()` strictly for UTC timestamp domains (`tcdate`, `tcutc`, `tcmcs.long`, or fields named `*clld`, `*time`, `*utc`).
 
 ### 8.2 Mandatory Numeric Fields and the Zero Constraint (`TBL003`)
 In Infor LN Data Dictionary / bshell runtime semantics, **any numeric field marked Mandatory: Yes strictly rejects value 0** (treating `0` as an empty, unentered state).

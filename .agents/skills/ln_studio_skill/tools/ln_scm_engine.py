@@ -1227,6 +1227,12 @@ def get_component_type_from_extension(ext: str) -> Optional[str]:
     return None
 
 
+def get_component(*args, **kwargs):
+    """Delegates to ln_component_explorer.get_component for unified SCM engine access."""
+    from ln_component_explorer import get_component as _explorer_get_component
+    return _explorer_get_component(*args, **kwargs)
+
+
 def discover_dirty_components(activity_dir: Path) -> List[Dict[str, Any]]:
     """
     Scans the activity workspace directory and returns a sorted list of dirty / modified components

@@ -582,6 +582,7 @@ pub async fn deploy_test(
     comment: &str,
     mode: &str,
     dry_run: bool,
+    no_checkin: bool,
 ) -> Result<DeployTestResult, ScmError> {
     let ctype_lower = comp_type.to_lowercase();
     if ctype_lower == "extension" || is_extension_component(comp_name) {
@@ -598,8 +599,8 @@ pub async fn deploy_test(
         )));
     }
 
-    let planned_steps = if mode == "compile-only" {
-        vec!["Put".to_string(), "Compile".to_string(), "executeVSC".to_string(), "CheckIn".to_string()]
+    let mut planned_steps = if mode == "compile-only" {
+        vec!["Put".to_string(), "Compile".to_string(), "executeVSC".to_string()]
     } else {
         vec![
             "Put".to_string(),
@@ -607,9 +608,11 @@ pub async fn deploy_test(
             "ConvertToRuntime".to_string(),
             "CreateTables".to_string(),
             "executeVSC".to_string(),
-            "CheckIn".to_string(),
         ]
     };
+    if !no_checkin {
+        planned_steps.push("CheckIn".to_string());
+    }
 
     let lock_warning = if mode == "schema-crdd" {
         format!(
@@ -686,8 +689,12 @@ pub async fn deploy_test(
     // 5. executeVSC
     let vsc_res = execute_vsc(client, comp_type, comp_name, project_name, Some(activity_dir)).await?;
 
-    // 6. CheckIn with documentation comment
-    checkin_component(client, comp_type, comp_name, activity_dir, project_name, comment, None, None).await?;
+    // 6. CheckIn with documentation comment (unless --no-checkin keeps item CheckedOut)
+    let mut checked_in = false;
+    if !no_checkin {
+        checkin_component(client, comp_type, comp_name, activity_dir, project_name, comment, None, None).await?;
+        checked_in = true;
+    }
 
     Ok(DeployTestResult {
         component: comp_name.to_string(),
@@ -701,10 +708,14 @@ pub async fn deploy_test(
         crdd: crdd_ok,
         create_tables: ct_ok,
         vsc_passed: vsc_res.passed,
-        checked_in: true,
+        checked_in,
         errors: compile_res.errors,
         warnings: compile_res.warnings,
-        message: format!("Successfully deployed {comp_name} ({mode}) to Activity VRC for testing in LN UI Cloud."),
+        message: if checked_in {
+            format!("Successfully deployed {comp_name} ({mode}) to Activity VRC for testing in LN UI Cloud.")
+        } else {
+            format!("Successfully put & compiled {comp_name} ({mode}) on server while preserving CheckedOut status.")
+        },
     })
 }
 

@@ -181,3 +181,61 @@ async fn test_mock_oauth2_refresh_and_sa_flow() {
     assert_eq!(code_tok.access_token, "exchanged_access_token");
     assert_eq!(code_tok.refresh_token.as_deref(), Some("exchanged_refresh_token"));
 }
+
+#[tokio::test]
+async fn test_oob_pending_code_capture_and_get_valid_token() {
+    use ln_auth::token_manager::parse_oob_uri;
+
+    let (code, state) = parse_oob_uri("oob://localhost/lnstudio?code=OOB_CODE_99&state=st-uuid-1").unwrap();
+    assert_eq!(code, "OOB_CODE_99");
+    assert_eq!(state.as_deref(), Some("st-uuid-1"));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}", addr.port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let _ = socket.read(&mut buf).await;
+            let resp_body = r#"{"access_token":"oob_access_tok","token_type":"Bearer","expires_in":3600,"refresh_token":"oob_ref_tok"}"#;
+            let http_response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                resp_body.len(),
+                resp_body
+            );
+            let _ = socket.write_all(http_response.as_bytes()).await;
+        }
+    });
+
+    let ionapi_json = format!(r#"{{
+        "ti": "TEST_TENANT",
+        "cn": "LNStudio",
+        "dt": "11",
+        "ci": "client_id_test",
+        "cs": "client_secret_test",
+        "iu": "{base_url}",
+        "pu": "{base_url}",
+        "oa": "/auth",
+        "ot": "/token"
+    }}"#);
+    let config = IonapiConfig::from_str(&ionapi_json).unwrap();
+    let dir = tempdir().unwrap();
+    let mgr = OAuth2TokenManager::new(Some(dir.path().to_path_buf()));
+
+    mgr.save_pending_auth_session("DEMO_ENV", "st-uuid-1", None).unwrap();
+    mgr.write_captured_oob_code("OOB_CODE_99", Some("st-uuid-1")).unwrap();
+
+    // State mismatch is rejected, state match is accepted
+    assert!(mgr.read_pending_code_for_env("DEMO_ENV", Some("wrong-state"), 600.0).is_none());
+    assert_eq!(
+        mgr.read_pending_code_for_env("DEMO_ENV", Some("st-uuid-1"), 600.0).as_deref(),
+        Some("OOB_CODE_99")
+    );
+
+    // get_valid_token automatically exchanges pending OOB code and cleans pending files
+    let tok = mgr.get_valid_token("DEMO_ENV", Some(&config)).await.unwrap().unwrap();
+    assert_eq!(tok.access_token, "oob_access_tok");
+    assert!(mgr.load_token("DEMO_ENV").is_some());
+    assert!(!dir.path().join(".pending_code_global.txt").exists());
+}

@@ -7,11 +7,13 @@ Comprehensive catalog of subcommands provided by the native Rust `skill-ln` bina
 ## 1. Subcommands by Lifecycle Stage
 
 ### 1.1 Environment & Authentication
+Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted before or after subcommand) and `--fallback-mode <auto|strict|off>`.
+
 | Command | Options / Arguments | Description |
 |---|---|---|
 | `environments` | `[--workspace-root <path>]` | List configured cloud environments and connection endpoints |
-| `login` | `[--workspace <ws>] [--ionapi <path>] [--status\|--check-only] [--json] [--register-protocol]` | Multi-channel OAuth2 SSO login, status check, and protocol registration |
-| `connect` | `--ionapi <path> [--workspace <ws>] [--manual-auth]` | Import `.ionapi` credentials and synchronize Eclipse preferences |
+| `login` | `[--ionapi <path>] [--status\|--check-only] [--no-browser] [--wait [secs]] [--exchange-pending] [--code <c>\|--redirect-url <uri>] [--json] [--register-protocol]` | Multi-channel OAuth2 SSO login, pending OOB auto-exchange, and HKCU `oob://` registration |
+| `connect` | `--ionapi <path> [--manual-auth]` | Import `.ionapi` credentials and synchronize Eclipse preferences |
 | `daemon` | `[--status\|--stop\|--restart\|--token <t>]` | Manage persistent background JCA JVM daemon |
 
 ### 1.2 Project & Activity Management
@@ -35,6 +37,8 @@ Comprehensive catalog of subcommands provided by the native Rust `skill-ln` bina
 | `clone-component`| `--source-type <t> --source-name <sn> --target-name <tn> --activity <a>` | Clone standard or custom component into renamed custom activity component |
 | `checkout-component`| `--type <t> --name <n> --activity <a>` | Check out component on server and download editable Single-XML (rejects `tx*`) |
 | `uncheckout-component`| `--type <t> --name <n> --activity <a>` | Revert component check-out on server and restore read-only copy |
+| `put-component` (`put`)| `[--type <t> --name <n>] [--all-created] [--all-dirty] [--activity <a>] [--json]` | Upload modified component(s) to server Activity workarea preserving `CheckedOut` state |
+| `compile-component` (`compile`)| `--type <t> --name <n> [--activity <a>] [--is-checked-out] [--json]` | Trigger server compile for a single component without checking in |
 | `checkin-component`| `--type <t> --name <n> --activity <a> [--comment <c>]` | Put component to server and check in for LN UI Cloud testing |
 
 ### 1.4 Code Intelligence, Revision History & Diff
@@ -78,18 +82,18 @@ Comprehensive catalog of subcommands provided by the native Rust `skill-ln` bina
 | `check-script` | `<script_or_xml_file> [--strict] [--json]` | Offline static 4GL syntax, block balance, and hook check |
 | `validate` | `[<activity_path>] [--filter <glob>] [--files <p>] [--strict] [--fix] [--online] [--json]` | 4-layer activity validation (`.admin`, XML single-line, cross-ref, `.ses` UI/parity, 4GL; scoped when `--filter`/`--files` given) |
 | `sync-admin` | `--activity "<act>" [--prune]` | Non-destructive `.admin` merge + `.admin.bak` backup (deletes missing entries only with `--prune`) |
-| `diagnose` | `--activity "<act>" [--errors-only]` | Decode Eclipse binary problem markers (`.markers`) |
+| `diagnose` | `--activity "<act>" [--errors-only]` | Decode Eclipse `.markers` (activity folder or workspace `.metadata/.projects/`), or guide if unbuilt |
 | `build` | `--activity "<act>" [--ui-bridge]` | Trigger JCA remote compile or workbench UI build |
-| `deploy-test` | `--type <t> --name <n> --activity <a> [--mode compile-only\|schema-crdd]` | Push local component changes to server Activity VRC for testing |
+| `deploy-test` | `--type <t> --name <n> --activity <a> [--mode compile-only\|schema-crdd] [--no-checkin] [--dry-run]` | Push local component changes to server Activity VRC (`--no-checkin` preserves `CheckedOut`) |
 | `prepare-end-activity`| `--activity <a> [--project <p>] [--skip-vsc] [--json]` | Pre-commit verification gate (`ValidateDevelopmentActivity` + `VSC.executeVSC`) before human handoff |
 | `sync-activity` | `[--activity <a>] [--project <p>] [--workspace <w>] [--json]` | Post-End-Activity VRC sync: refreshes server-committed components (Read-Only + compact XML + `admin_after_get`) preserving local Dirty/CheckedOut files |
 | `end-activity` | `--task <act> --project <p>` | Hard-blocked pre-commit delivery gate (raises error) |
 | `inject` | `--source <f.dal> --target <f.tbl>` | Inject 4GL script into Single-XML `<expression>` |
 | `extract` | `--source <f.tbl> --output <f.dal>` | Extract 4GL script from Single-XML `<expression>` |
-| `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (26 tools) |
+| `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (28 tools) |
 | `mcp-setup` | `[--client claude\|cursor\|antigravity\|generic] [--apply]` | Register Stdio MCP Server (`skill-ln mcp-stdio`) in client configuration |
 | `verify-studio-build` | `--studio-home <path>` | Verify Studio Build 0640 plugin JARs vs pure-Rust crate coverage |
-| `audit-4gl` | `<file> [--mode auto\|general\|dal2\|uedll] [--cloud] [--dd-cache <p>] [--dd-dir <dir>] [--json]` | Run offline 4GL/DAL/Extension static code audit |
+| `audit-4gl` | `<file> [--mode auto\|general\|dal2\|uedll] [--cloud] [--strict] [--dd-cache <p>] [--dd-dir <dir>] [--json]` | Run offline 4GL/DAL/Extension static code audit (`--strict` also blocks warnings) |
 | `import-dd-txt` | `<dir> [--out .ln_dd_cache.json] [--json]` | Parse `ttadv4420m000` `*.txt` & `*-cdf.txt` reports into `.ln_dd_cache.json` |
 | `fn-search` | `<term> [--cloud-only]` | Search bshell API function index |
 | `doc-search` | `<query> [--limit N]` | Full-text search across ERP LN documentation |

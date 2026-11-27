@@ -477,26 +477,27 @@ class OAuth2TokenManager:
                 "has_refresh_token": False,
             }
 
-    def ensure_authenticated_token(
+    def get_valid_token(
         self,
         env_name: str,
-        config: IonapiConfig,
-        auto_login: bool = True,
+        config: Optional[IonapiConfig] = None,
         notify_fn: Optional[Callable[[str], None]] = None,
-    ) -> str:
+    ) -> Optional[Dict[str, Any]]:
         """
-        Ensures a valid OAuth2 token exists, attempting silent refresh or interactive login if needed,
-        emitting user-facing notifications via notify_fn.
+        Returns a valid token dict from cache, silent refresh, pending OOB code exchange,
+        or service account grant without launching an interactive browser prompt.
         """
         st = self.check_token_status(env_name)
         if st["status"] == "valid":
             if notify_fn:
-                notify_fn(f"[AUTH STATUS] Active token verified for '{env_name}' (valid for {int(st['expires_in'])}s).")
-            return st["access_token"]
+                exp_sec = int(st.get("expires_in") or 0)
+                notify_fn(f"[AUTH STATUS] Active token verified for '{env_name}' (expires in {exp_sec}s).")
+            return self.load_token(env_name)
+
+        if config is None:
+            return None
 
         if st["status"] == "needs_refresh":
-            if notify_fn:
-                notify_fn(f"[AUTH ALERT] Token for '{env_name}' is near expiry or expired. Refreshing silently...")
             try:
                 refreshed = self.refresh_access_token(config, st["refresh_token"])
                 if refreshed and "access_token" in refreshed:
@@ -507,17 +508,44 @@ class OAuth2TokenManager:
                     self.save_token(env_name, refreshed)
                     if notify_fn:
                         notify_fn(f"[AUTH STATUS] Token successfully refreshed for '{env_name}'.")
-                    return refreshed["access_token"]
+                    return refreshed
             except Exception as e:
                 if notify_fn:
                     notify_fn(f"[AUTH WARN] Silent token refresh failed: {e}")
 
-        # If Service Account is available:
+        # Auto-exchange any captured pending OOB authorization code
+        try:
+            from ln_auth_helper import exchange_pending_code
+            exchanged = exchange_pending_code(env_name, config, token_manager=self)
+            if exchanged and "access_token" in exchanged:
+                if notify_fn:
+                    notify_fn(f"[AUTH STATUS] Exchanged pending OOB code for '{env_name}'.")
+                return exchanged
+        except Exception:
+            pass
+
         if config.has_service_account():
             if notify_fn:
                 notify_fn(f"[AUTH STATUS] Acquiring token using Service Account credentials for '{env_name}'...")
             tok = self.acquire_service_account_token(config)
             self.save_token(env_name, tok)
+            return tok
+
+        return None
+
+    def ensure_authenticated_token(
+        self,
+        env_name: str,
+        config: IonapiConfig,
+        auto_login: bool = True,
+        notify_fn: Optional[Callable[[str], None]] = None,
+    ) -> str:
+        """
+        Ensures a valid OAuth2 token exists, attempting silent refresh, pending OOB code exchange,
+        or interactive login if needed, emitting user-facing notifications via notify_fn.
+        """
+        tok = self.get_valid_token(env_name, config=config, notify_fn=notify_fn)
+        if tok and "access_token" in tok:
             return tok["access_token"]
 
         # Missing or un-refreshable:
@@ -526,14 +554,19 @@ class OAuth2TokenManager:
                 notify_fn(f"[AUTH ALERT] Authentication required for '{env_name}'. Initiating SSO login flow...")
             from ln_auth_helper import execute_login
             tok = execute_login(env_name=env_name, config=config, ping_after=False)
-            if notify_fn:
-                notify_fn(f"[AUTH SUCCESS] Authentication complete. Token acquired for '{env_name}'.")
-            return tok["access_token"]
+            if "access_token" in tok:
+                if notify_fn:
+                    notify_fn(f"[AUTH SUCCESS] Authentication complete. Token acquired for '{env_name}'.")
+                return tok["access_token"]
+            raise PermissionError(
+                f"Browser SSO initiated for '{env_name}'. Complete login at: {tok.get('auth_url', '')} "
+                f"and then run 'skill-ln login --status --workspace {env_name}'."
+            )
         else:
             auth_url = self.build_authorization_url(config)
             raise PermissionError(
                 f"No valid token or refresh token for environment '{env_name}'. "
-                f"Please login via 'python ln_studio_skill/tools/ln_component_builder.py login --workspace {env_name}' "
+                f"Please login via 'skill-ln login --workspace {env_name}' "
                 f"or authenticate via browser: {auth_url}"
             )
 
@@ -663,7 +696,14 @@ class OAuth2TokenManager:
                 f"After signing in, copy the redirected URL (e.g. oob://localhost/lnstudio?code=...) or authorization code.",
                 file=sys.stderr,
             )
-            raw_pasted = prompt_fn("Paste redirected URL or authorization code: ")
+            try:
+                raw_pasted = prompt_fn("Paste redirected URL or authorization code: ")
+            except EOFError as exc:
+                raise PermissionError(
+                    f"Non-interactive shell cannot prompt for authorization code for '{env_name}'. "
+                    f"Open the Authorization URL in your browser:\n  {auth_url}\n"
+                    f"Then run 'skill-ln login --exchange-pending --workspace {env_name}' or pass --code <CODE>."
+                ) from exc
             captured_code = extract_auth_code_from_input(raw_pasted)
 
         token_resp = self.exchange_authorization_code(

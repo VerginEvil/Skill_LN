@@ -93,30 +93,83 @@ pub fn is_excluded_extension(ext_or_path: &str) -> bool {
 pub struct AdminFile {
     /// Normalized project-relative path -> AdministrationComponent
     pub entries: BTreeMap<String, AdministrationComponent>,
+    /// Optional activity folder name used to prefix `AdministrationComponent.m_path`
+    #[serde(skip)]
+    pub activity_folder: Option<String>,
 }
 
 impl AdminFile {
     pub fn new() -> Self {
         Self {
             entries: BTreeMap::new(),
+            activity_folder: None,
         }
     }
 
+    pub fn set_activity_folder(&mut self, folder: impl Into<String>) {
+        let trimmed = folder.into().trim().to_string();
+        if !trimmed.is_empty() && trimmed != "." {
+            self.activity_folder = Some(trimmed);
+        }
+    }
+
+    fn resolve_m_path(&self, norm: &str, existing_path: Option<&str>) -> String {
+        if let Some(ref folder) = self.activity_folder {
+            return format!("{folder}/{norm}");
+        }
+        if let Some(existing) = existing_path {
+            let cleaned = existing.replace('\\', "/");
+            let trimmed = cleaned.trim().trim_start_matches('/');
+            if !trimmed.starts_with(':') && trimmed.ends_with(&format!("/{norm}")) {
+                return trimmed.to_string();
+            }
+        }
+        norm.to_string()
+    }
+
     pub fn load_from_path(path: &Path) -> Result<Self, AdminError> {
+        let folder = path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty() && *s != ".")
+            .map(ToString::to_string);
         if !path.exists() {
-            return Ok(Self::new());
+            let mut admin = Self::new();
+            admin.activity_folder = folder;
+            return Ok(admin);
         }
         let mut file = File::open(path)?;
         let mut buf = Vec::new();
         file.read_to_end(&mut buf)?;
-        Self::deserialize(&buf)
+        let mut admin = Self::deserialize(&buf)?;
+        admin.activity_folder = folder;
+        Ok(admin)
     }
 
     pub fn save_to_path(&self, path: &Path) -> Result<(), AdminError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let bytes = self.serialize()?;
+        let folder = self.activity_folder.clone().or_else(|| {
+            path.parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty() && *s != ".")
+                .map(ToString::to_string)
+        });
+        let bytes = if let Some(ref folder_name) = folder {
+            let mut copy = self.clone();
+            copy.activity_folder = Some(folder_name.clone());
+            for (k, v) in copy.entries.iter_mut() {
+                if v.path == *k || v.path.is_empty() || v.path.starts_with(':') {
+                    v.path = format!("{folder_name}/{k}");
+                }
+            }
+            copy.serialize()?
+        } else {
+            self.serialize()?
+        };
         std::fs::write(path, bytes)?;
         Ok(())
     }
@@ -155,8 +208,10 @@ impl AdminFile {
         if is_excluded_extension(&norm) {
             return;
         }
+        let existing_mpath = self.entries.get(&norm).map(|c| c.path.clone());
+        let resolved_mpath = self.resolve_m_path(&norm, existing_mpath.as_deref());
         let comp = self.entries.entry(norm.clone()).or_insert_with(|| AdministrationComponent::new(&norm));
-        comp.path = norm;
+        comp.path = resolved_mpath;
         comp.is_created = false;
         comp.is_checked_out = false;
         comp.is_ever_checked_in = false;
@@ -172,8 +227,10 @@ impl AdminFile {
         if is_excluded_extension(&norm) {
             return;
         }
+        let existing_mpath = self.entries.get(&norm).map(|c| c.path.clone());
+        let resolved_mpath = self.resolve_m_path(&norm, existing_mpath.as_deref());
         let comp = self.entries.entry(norm.clone()).or_insert_with(|| AdministrationComponent::new(&norm));
-        comp.path = norm;
+        comp.path = resolved_mpath;
         comp.is_created = true;
         comp.is_checked_out = true;
         comp.is_ever_checked_in = false;
@@ -189,8 +246,10 @@ impl AdminFile {
         if is_excluded_extension(&norm) {
             return;
         }
+        let existing_mpath = self.entries.get(&norm).map(|c| c.path.clone());
+        let resolved_mpath = self.resolve_m_path(&norm, existing_mpath.as_deref());
         let comp = self.entries.entry(norm.clone()).or_insert_with(|| AdministrationComponent::new(&norm));
-        comp.path = norm;
+        comp.path = resolved_mpath;
         comp.is_created = false;
         comp.is_checked_out = true;
         comp.is_ever_checked_in = false;
@@ -206,8 +265,10 @@ impl AdminFile {
         if is_excluded_extension(&norm) {
             return;
         }
+        let existing_mpath = self.entries.get(&norm).map(|c| c.path.clone());
+        let resolved_mpath = self.resolve_m_path(&norm, existing_mpath.as_deref());
         let comp = self.entries.entry(norm.clone()).or_insert_with(|| AdministrationComponent::new(&norm));
-        comp.path = norm;
+        comp.path = resolved_mpath;
         comp.is_checked_out = true;
         comp.is_dirty = false;
     }
@@ -219,8 +280,10 @@ impl AdminFile {
         if is_excluded_extension(&norm) {
             return;
         }
+        let existing_mpath = self.entries.get(&norm).map(|c| c.path.clone());
+        let resolved_mpath = self.resolve_m_path(&norm, existing_mpath.as_deref());
         let comp = self.entries.entry(norm.clone()).or_insert_with(|| AdministrationComponent::new(&norm));
-        comp.path = norm;
+        comp.path = resolved_mpath;
         comp.is_created = false;
         comp.is_checked_out = false;
         comp.is_ever_checked_in = true;
@@ -240,7 +303,10 @@ impl AdminFile {
                 return;
             }
         }
+        let existing_mpath = self.entries.get(&norm).map(|c| c.path.clone());
+        let resolved_mpath = self.resolve_m_path(&norm, existing_mpath.as_deref());
         if let Some(comp) = self.entries.get_mut(&norm) {
+            comp.path = resolved_mpath;
             comp.is_created = false;
             comp.is_checked_out = false;
             comp.is_dirty = false;
@@ -267,7 +333,7 @@ impl AdminFile {
                 pruned += 1;
                 continue;
             }
-            v.path = normalize_admin_path(&v.path);
+            v.path = self.resolve_m_path(&norm_k, Some(&v.path));
             new_entries.insert(norm_k, v);
         }
         self.entries = new_entries;

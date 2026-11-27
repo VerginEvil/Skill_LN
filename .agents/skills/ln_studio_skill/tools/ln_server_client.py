@@ -94,7 +94,8 @@ def assert_not_prohibited_activity_closure(bde_name: str, method_name: str, requ
 def resolve_ln_studio_home(explicit_path: Optional[Union[str, Path]] = None) -> Optional[Path]:
     """
     Locates the local Eclipse Infor LN Studio installation directory (`LN_STUDIO_HOME`)
-    using explicit parameter, environment variables, `.ln_studio_config.json`, or standard paths.
+    using explicit parameter, environment variables, `.ln_studio_config.json`,
+    `.agents/rules/repos.local.md`, or multi-drive Studio discovery.
     """
     candidates: List[Path] = []
     if explicit_path:
@@ -105,10 +106,11 @@ def resolve_ln_studio_home(explicit_path: Optional[Union[str, Path]] = None) -> 
         if val:
             candidates.append(Path(val))
 
-    # Check .ln_studio_config.json if present
-    skill_root = Path(__file__).resolve().parent.parent
-    for cfg_cand in (Path.cwd() / ".ln_studio_config.json", skill_root.parent / ".ln_studio_config.json"):
-        if cfg_cand.exists():
+    # Check .ln_studio_config.json in CWD, repo ancestors, and ~/.ln_studio
+    cfg_dirs = [Path.cwd(), Path.home() / ".ln_studio"] + list(Path(__file__).resolve().parents)
+    for base_dir in cfg_dirs:
+        cfg_cand = base_dir / ".ln_studio_config.json"
+        if cfg_cand.is_file():
             try:
                 cfg_data = json.loads(cfg_cand.read_text(encoding="utf-8"))
                 for key in ("ln_studio_home", "studio_path"):
@@ -117,30 +119,22 @@ def resolve_ln_studio_home(explicit_path: Optional[Union[str, Path]] = None) -> 
             except Exception:
                 pass
 
-    # Check optional gitignored local overlay via ln_workspace_manager
+    # Check optional gitignored local overlay and multi-drive installations via ln_workspace_manager
     try:
-        from ln_workspace_manager import discover_studio_from_repos_overlay
+        from ln_workspace_manager import discover_studio_from_repos_overlay, discover_studio_installations
         ov = discover_studio_from_repos_overlay()
         if ov:
             candidates.append(ov)
+        candidates.extend(discover_studio_installations())
     except Exception:
         pass
 
     for std_p in STANDARD_STUDIO_SEARCH_PATHS:
         candidates.append(Path(std_p))
 
-    # Glob search under standard local drive installation folders
-    for base_glob in (r"C:\Infor\**\InforLNStudio*", r"C:\LN Studio\**\InforLNStudio*"):
-        try:
-            for g in glob.glob(base_glob, recursive=True):
-                candidates.append(Path(g))
-        except Exception:
-            pass
-
     for cand in candidates:
         if not cand.exists():
             continue
-        # If user pointed directly to plugins/ or a JCA jar directory, normalize or accept
         if (cand / "plugins").is_dir() or cand.name == "plugins" or list(cand.glob("JCAAdapter4ERPln*.jar")):
             return cand.parent if cand.name == "plugins" else cand
 

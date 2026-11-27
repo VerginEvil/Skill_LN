@@ -98,7 +98,12 @@ TOOLS_REGISTRY: List[Dict[str, Any]] = [
                 "workspace": {"type": "string", "description": "Target customer workspace or CloudEnvironment name (e.g. PRD_ENV)"},
                 "ionapi_file": {"type": "string", "description": "Optional path to .ionapi credential file"},
                 "register_protocol_only": {"type": "boolean", "description": "Only register Windows oob:// protocol handler without logging in"},
-                "check_only": {"type": "boolean", "description": "Check current token validity and status without initiating browser login"}
+                "check_only": {"type": "boolean", "description": "Check current token validity and status without initiating browser login"},
+                "no_browser": {"type": "boolean", "description": "Skip opening default browser; return real auth_url for two-step login"},
+                "wait_seconds": {"type": "number", "description": "Optional seconds to wait for callback / oob:// capture"},
+                "code": {"type": "string", "description": "Authorization code to exchange directly"},
+                "redirect_url": {"type": "string", "description": "Full oob://?code=... callback URI to exchange directly"},
+                "exchange_pending": {"type": "boolean", "description": "Exchange pending captured oob:// code without reopening browser"}
             }
         }
     },
@@ -256,6 +261,39 @@ TOOLS_REGISTRY: List[Dict[str, Any]] = [
         }
     },
     {
+        "name": "ln_put_component",
+        "description": "Uploads modified component XML to server Activity workarea via DR_*.Put while preserving CheckedOut state.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "description": "Component type"},
+                "name": {"type": "string", "description": "Component name"},
+                "activity": {"type": "string", "description": "Target activity directory"},
+                "project": {"type": "string", "description": "Software Project name"},
+                "workspace": {"type": "string", "description": "Workspace name"},
+                "mock": {"type": "boolean", "description": "Use mock transport for testing"}
+            },
+            "required": ["type", "name", "activity"]
+        }
+    },
+    {
+        "name": "ln_compile_component",
+        "description": "Compiles a single component on the LN server without checking it in.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "description": "Component type"},
+                "name": {"type": "string", "description": "Component name"},
+                "activity": {"type": "string", "description": "Target activity directory"},
+                "project": {"type": "string", "description": "Software Project name"},
+                "workspace": {"type": "string", "description": "Workspace name"},
+                "is_checked_out": {"type": "boolean", "description": "Whether component is CheckedOut in activity (default true)"},
+                "mock": {"type": "boolean", "description": "Use mock transport for testing"}
+            },
+            "required": ["type", "name", "activity"]
+        }
+    },
+    {
         "name": "ln_checkin_component",
         "description": "Puts component and checks in with comment to update server and enable LN UI Cloud testing.",
         "inputSchema": {
@@ -372,6 +410,7 @@ TOOLS_REGISTRY: List[Dict[str, Any]] = [
                     "description": "Deployment mode: compile-only (default safe mode) or schema-crdd"
                 },
                 "dry_run": {"type": "boolean", "description": "Pre-check planned steps and table lock risks without executing"},
+                "no_checkin": {"type": "boolean", "description": "Skip final CheckIn step so component remains CheckedOut after compile/VSC"},
                 "project": {"type": "string", "description": "Software Project name"},
                 "workspace": {"type": "string", "description": "Workspace name"},
                 "comment": {"type": "string", "description": "Check-in comment"},
@@ -604,19 +643,34 @@ def execute_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
 
         elif name == "ln_login":
             from ln_auth_helper import register_oob_protocol, execute_login
-            from ln_env_manager import check_workspace_auth
+            from ln_env_manager import check_workspace_auth, OAuth2TokenManager
+            from ln_component_builder import resolve_ionapi_config
             if arguments.get("register_protocol_only"):
                 ok = register_oob_protocol()
                 env = _make_envelope(name, {"protocol_registered": ok}, "Protocol registered" if ok else "Registration failed", status="success" if ok else "error")
                 return {"content": [{"type": "text", "text": json.dumps(env, indent=2)}], "isError": not ok}
             ws = arguments.get("workspace")
+            env_name, cfg = resolve_ionapi_config(workspace_name=ws, ionapi_file=arguments.get("ionapi_file"))
             if arguments.get("check_only"):
-                st = check_workspace_auth(workspace_name=ws)
+                try:
+                    OAuth2TokenManager().ensure_authenticated_token(env_name, cfg, auto_login=False)
+                except Exception:
+                    pass
+                st = check_workspace_auth(workspace_name=ws or env_name)
                 env = _make_envelope(name, st, "Workspace auth status")
                 return {"content": [{"type": "text", "text": json.dumps(env, indent=2)}], "isError": False}
-            from ln_component_builder import resolve_ionapi_config
-            env_name, cfg = resolve_ionapi_config(workspace_name=ws, ionapi_file=arguments.get("ionapi_file"))
-            tok = execute_login(env_name=env_name, config=cfg, workspace_name=ws)
+            wait_sec = arguments.get("wait_seconds")
+            tok = execute_login(
+                env_name=env_name,
+                config=cfg,
+                workspace_name=ws,
+                no_browser=bool(arguments.get("no_browser", False)),
+                wait=True if wait_sec else None,
+                timeout=float(wait_sec or 180.0),
+                code=arguments.get("code"),
+                redirect_url=arguments.get("redirect_url"),
+                exchange_pending=bool(arguments.get("exchange_pending", False)),
+            )
             env = _make_envelope(name, {
                 "workspace": env_name,
                 "token_type": tok.get("token_type"),
@@ -816,6 +870,47 @@ def execute_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                 "isError": False
             }
 
+        elif name == "ln_put_component":
+            comp_type = arguments["type"]
+            name_val = arguments["name"]
+            act_arg = arguments["activity"]
+            proj = arguments.get("project", "EXTce01107")
+            mock = arguments.get("mock", False)
+            if Path(act_arg).is_dir() or "/" in str(act_arg) or "\\" in str(act_arg):
+                act_dir = Path(act_arg).resolve()
+            else:
+                act_info = resolve_activity(activity_name=act_arg, workspace_name=arguments.get("workspace"))
+                act_dir = Path(act_info["path"])
+            client = _resolve_client(workspace_name=arguments.get("workspace"), mock=mock)
+            receipt = put_component(client, comp_type, name_val, act_dir, proj)
+            receipt_data = receipt.to_dict() if hasattr(receipt, "to_dict") else receipt
+            env = _make_envelope(name, {"put": True, "receipt": receipt_data}, f"Put {name_val} (CheckedOut preserved)")
+            return {
+                "content": [{"type": "text", "text": json.dumps(env, indent=2)}],
+                "isError": False
+            }
+
+        elif name == "ln_compile_component":
+            comp_type = arguments["type"]
+            name_val = arguments["name"]
+            act_arg = arguments["activity"]
+            proj = arguments.get("project", "EXTce01107")
+            is_co = bool(arguments.get("is_checked_out", True))
+            mock = arguments.get("mock", False)
+            if Path(act_arg).is_dir() or "/" in str(act_arg) or "\\" in str(act_arg):
+                act_dir = Path(act_arg).resolve()
+            else:
+                act_info = resolve_activity(activity_name=act_arg, workspace_name=arguments.get("workspace"))
+                act_dir = Path(act_info["path"])
+            client = _resolve_client(workspace_name=arguments.get("workspace"), mock=mock)
+            res = compile_component(client, comp_type, name_val, proj, activity_dir=act_dir, is_checked_out=is_co)
+            ok = bool(res.get("success", False))
+            env = _make_envelope(name, res, "Compile completed" if ok else "Compile failed", status="success" if ok else "error")
+            return {
+                "content": [{"type": "text", "text": json.dumps(env, indent=2)}],
+                "isError": not ok
+            }
+
         elif name == "ln_checkin_component":
             comp_type = arguments["type"]
             name_val = arguments["name"]
@@ -984,6 +1079,7 @@ def execute_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             comment = arguments.get("comment", f"deploy-test for {name_val}")
             mode = arguments.get("mode", "compile-only")
             dry_run = arguments.get("dry_run", False)
+            no_checkin = bool(arguments.get("no_checkin", False))
             mock = arguments.get("mock", False)
             client = _resolve_client(workspace_name=arguments.get("workspace"), mock=mock)
             res = deploy_test(
@@ -995,6 +1091,7 @@ def execute_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                 comment=comment,
                 mode=mode,
                 dry_run=dry_run,
+                no_checkin=no_checkin,
             )
             ok = bool(res.get("success", False))
             env = _make_envelope(name, res, "Deploy test completed" if ok else "Deploy test failed", status="success" if ok else "error")
