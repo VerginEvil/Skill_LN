@@ -1,6 +1,6 @@
 ---
 name: ln_studio_skill
-description: Infor LN Studio automation (`skill-ln` CLI/MCP). Use for Eclipse workspaces/activities, JCA SCM checkout/put/compile/checkin, Single-Line TDE XML generation, validation, deploy-test, VRC sync, revision diff, or `tx*` Extension CLI packaging. Route 4GL/DAL coding rules and bshell APIs to `erp-ln-progguide`.
+description: Infor LN Studio automation (`skill-ln` CLI/MCP) and LNUI Report Designer personalization (`.zip`/XML inspect, validate, pack). Use for workspaces, activities, JCA SCM, Single-Line TDE XML, validate, deploy-test, VRC sync, or `tx*` Extension packaging. Route 4GL/DAL rules and bshell APIs to `erp-ln-progguide`.
 ---
 
 # Infor LN Studio Assistant Skill
@@ -14,6 +14,7 @@ Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Act
 - **Final check-in before handoff**: `checkin-component` or `deploy-test`.
 - **New component(s)**: define `schema.yaml` -> `component --spec schema.yaml` -> `sync-admin` -> `validate --online` -> `put-component --all-created`.
 - **Extension `tx*` (`ess`/`est`/`esb`/`esm`/`esr`)**: `Guide-and-Paste` (author locally + `audit-4gl` + `extension-hooks`; keep Studio SCM files Read-Only).
+- **LNUI Report Designer (`.zip`/XML personalization)**: `report-pers inspect` -> edit active `pers="yes"`/`"new"` XML (UTF-8 LF, no BOM) -> `report-pers validate [--rpt <file.rpt>]` -> `report-pers pack` (put/compile `.rpt` before LNUI Overwrite import).
 - **Post-`End Activity` refresh**: run `sync-activity` to pull committed server VRCs without overwriting local `CheckedOut`/`Dirty` edits.
 
 ## Tiered Safety Gate
@@ -41,5 +42,6 @@ Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Act
 | **Stdio MCP Tools** | [MCP Tools Reference](references/MCP_TOOLS_REFERENCE.md) |
 | **Multi-Component `schema.yaml` Spec** | [Authoring Schema Guide](references/AUTHORING_SCHEMA_GUIDE.md) |
 | **Single-XML TDE Facets (12 types)** | [Component XML Schema](references/COMPONENT_XML_SCHEMA.md) |
+| **LNUI Report Designer (`.zip`/XML)** | [Report Designer Guide](references/REPORT_DESIGNER_GUIDE.md) |
 | **LN Studio Workbench UI & Views** | [Official Studio Guide Index](references/STUDIO_INDEX.md) |
 | **4GL, DAL 2, UI & Bshell APIs** | [Programmer's Guide Skill](../erp-ln-progguide/SKILL.md) |

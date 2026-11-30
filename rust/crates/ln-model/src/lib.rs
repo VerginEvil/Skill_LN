@@ -3,6 +3,7 @@ pub mod dom_surgery;
 pub mod generators;
 pub mod inspector;
 pub mod path_resolver;
+pub mod report_pers;
 pub mod schema;
 pub mod validator;
 pub mod yaml_compiler;

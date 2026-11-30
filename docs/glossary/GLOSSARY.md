@@ -179,6 +179,14 @@ Consistent vocabulary for developing, extending, and structuring Infor ERP LN de
 - **Extern-By-Ref Guardrail (`CAV005`)**: Static 4GL audit rule (`WARNING`, blocking under `--strict`) catching Compiler Warning Code 9 where an `extern` variable is passed to a `ref` function parameter (same-file or `#pragma used dll` cross-file), requiring local-variable staging.
 - **Activity-Prefixed `.admin` `m_path`**: Native Eclipse `.admin` convention storing `<relPath>` as the `HashMap` key and `<activityFolder>/<relPath>` in `AdministrationComponent.m_path`.
 
+### LNUI Report Designer Personalization & Dual-Layer Report Parity (ADR 0027)
+- **LNUI Report Personalization (`reportPersonalizations`)**: Visual layout and property customization layer exported from Infor LNUI Report Designer (`report_personalization_<level>_<nn>`) and compiled at runtime into a personalization DLL (`g.pers.obj.id`) loaded by `ottstprepdll`.
+- **Active Layout Layer (`pers` / `exprPers`)**: Classification of `<layout>` nodes inside `reportPersonalizations`: `pers="yes"` (active override of a standard layout) and `pers="new"` without a falsy `exprPers` (`"0"` or `"0 and ..."`) are active at runtime, whereas `pers="no"` and `exprPers="0"` variants are inactive/suppressed.
+- **Root-Level Export ZIP Contract**: Mandatory `.zip` packaging rule for LNUI Report Designer imports requiring `ExportConfiguration_h`, `report_personalization_*`, `report_images.xml`, and `report_images/` at the archive root with POSIX `/` separators (wrapping inside an outer folder triggers `No data within selection`).
+- **Image GUID Filename Normalization (`/` -> `_`)**: Mapping between `<image guid="...">` attributes in `report_images.xml` and extensionless binary files under `report_images/` where `/` characters in the Base64-like GUID become `_` on disk.
+- **Dual-Layer Sort Parity (`DR_Report` vs `reportPersonalizations`)**: Consistency requirement aligning base `DR_Report` (`.rpt`) `<InputField>` sorting (0-based `sortSequence`, numeric `sortMode` `1`/`2`, controlling `repgen` `r.sort()`) with `reportPersonalizations` `<inputfield>` sorting (1-based `sortSequence`, string `sortMode` `none`/`ascending`/`sorted`).
+- **Zero-Row Base Layout Trap**: Failure mode where base `.rpt` `<Layout>` definitions have `<rows>0</rows>`, delegating 100% of rendering to `g.pers.obj.id`; compiling `.rpt` after importing the `.zip` or diverging on sort order renders detail/footer layouts blank, requiring the strict **Close Studio Tab -> Put & Compile `.rpt` -> Import `.zip` (Overwrite)** sequence.
+
 
 
 

@@ -43,7 +43,7 @@ use ln_scm::scm_engine::{
     segregate_extension_components, uncheckout_component,
 };
 
-use crate::cli::Commands;
+use crate::cli::{Commands, ReportPersAction};
 
 pub(crate) type DynErr = Box<dyn std::error::Error + Send + Sync>;
 
@@ -539,6 +539,67 @@ pub(crate) fn resolve_activity_path(
     (act_path, project_name, dev_cp)
 }
 
+pub(crate) fn resolve_validate_activity_path(
+    ws_global_ref: Option<&Path>,
+    activity_path: Option<&str>,
+) -> PathBuf {
+    let act_trimmed = activity_path.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(a) = act_trimmed {
+        let direct = PathBuf::from(a);
+        if direct.is_dir() {
+            return direct;
+        }
+    }
+
+    if let Some(ws_ref) = ws_global_ref {
+        let ws_dir = if ws_ref.is_dir() {
+            Some(ws_ref.to_path_buf())
+        } else {
+            ws_ref.to_str().and_then(WorkspaceContext::resolve_workspace_arg)
+        };
+        if let Some(ws_d) = ws_dir {
+            if let Some(spec) = act_trimmed {
+                let in_ws = ws_d.join(spec);
+                if in_ws.is_dir() {
+                    return in_ws;
+                }
+                if let Ok(entries) = std::fs::read_dir(&ws_d) {
+                    for entry in entries.filter_map(|e| e.ok()) {
+                        let p = entry.path();
+                        if !p.is_dir() {
+                            continue;
+                        }
+                        if let Ok(meta) = ActivityDotProject::from_activity_dir(&p) {
+                            if meta.task_name.eq_ignore_ascii_case(spec)
+                                || p.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(spec))
+                            {
+                                return p;
+                            }
+                        }
+                    }
+                }
+            } else if let Ok(entries) = std::fs::read_dir(&ws_d) {
+                let mut candidates: Vec<PathBuf> = entries
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir() && p.join(".project").exists())
+                    .collect();
+                candidates.sort();
+                if let Some(first) = candidates.into_iter().next() {
+                    return first;
+                }
+            }
+        }
+    }
+
+    if let Ok(ctx) = WorkspaceContext::discover(ws_global_ref, None) {
+        if let (Some(resolved), _, _) = resolve_activity_path(&ctx, activity_path, None) {
+            return resolved;
+        }
+    }
+    PathBuf::from(activity_path.unwrap_or("."))
+}
+
 fn parse_component_refs(raw: &str) -> Vec<ComponentRef> {
     raw.split(',')
         .map(|s| s.trim())
@@ -569,7 +630,7 @@ fn parse_component_refs(raw: &str) -> Vec<ComponentRef> {
 }
 
 pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
-    execute_command_with_workspace(cmd, None).await
+    Box::pin(execute_command_with_workspace(cmd, None)).await
 }
 
 pub async fn execute_command_with_workspace(
@@ -1763,16 +1824,16 @@ pub async fn execute_command_with_workspace(
         }
 
         Commands::Validate { activity_path, strict, fix, online, filter, files, json: is_json } => {
-            let act = activity_path.unwrap_or_else(|| ".".to_string());
-            let act_p = Path::new(&act);
-            let mut validator = ln_model::validator::ActivityValidator::new(act_p.to_path_buf(), strict, fix);
+            let act_p = resolve_validate_activity_path(ws_global_ref, activity_path.as_deref());
+            let act_display = act_p.to_string_lossy().to_string();
+            let mut validator = ln_model::validator::ActivityValidator::new(act_p.clone(), strict, fix);
             if !filter.is_empty() || !files.is_empty() {
                 validator.set_scope(filter, files.into_iter().map(PathBuf::from).collect());
             }
             if online {
-                match resolve_ctx_and_client(ws_global_ref, Some(act_p)).await {
+                match resolve_ctx_and_client(ws_global_ref, Some(&act_p)).await {
                     Ok((_ctx, client)) => {
-                        probe_online_catalog(&client, act_p, &mut validator).await;
+                        probe_online_catalog(&client, &act_p, &mut validator).await;
                         let _ = client.disconnect_all().await;
                     }
                     Err(e) => {
@@ -1793,7 +1854,7 @@ pub async fn execute_command_with_workspace(
             if is_json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                println!("=== Activity Validation Report: {} ===", act);
+                println!("=== Activity Validation Report: {} ===", act_display);
                 println!("  Status: {}", if has_errors || (strict && has_warnings) { "FAIL" } else { "PASS" });
                 println!("  Files Scanned: {}", report.files_scanned);
                 println!("  Diagnostics: {}", report.diagnostics.len());
@@ -2070,7 +2131,143 @@ pub async fn execute_command_with_workspace(
                 println!("{}", report.summary_markdown);
             }
         }
+
+        Commands::ReportPers { action } => handle_report_pers(action)?,
     }
 
     Ok(())
+}
+
+#[inline(never)]
+fn handle_report_pers(action: ReportPersAction) -> Result<(), DynErr> {
+    match action {
+        ReportPersAction::Inspect { target, layout, active_only, json: is_json } => {
+            let res = ln_model::report_pers::inspect_report_pers(
+                Path::new(&target),
+                layout.as_deref(),
+                active_only,
+            )?;
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("=== Report Personalization: {} ({}) ===", res.report_code, res.source_kind);
+                println!(
+                    "  File: {} (version={}, level={}, pageWidth={})",
+                    res.personalization_file, res.version, res.level, res.page_width
+                );
+                println!(
+                    "  Images: {}, Inputfields: {} (sorted={})",
+                    res.images.len(),
+                    res.inputfield_count,
+                    res.sorted_inputfields.len()
+                );
+                for sf in &res.sorted_inputfields {
+                    println!("    sort[{}]: {} ({})", sf.sort_sequence, sf.field, sf.sort_mode);
+                }
+                println!("  Layouts ({}):", res.layouts.len());
+                for lay in &res.layouts {
+                    let state = if lay.active { "ACTIVE" } else { "INACTIVE" };
+                    println!(
+                        "    - {} [pers={}, exprPers={:?}, {}, rows={}]",
+                        lay.id, lay.pers, lay.expr_pers, state, lay.row_count
+                    );
+                    for row in &lay.rows {
+                        let cols: Vec<String> = row
+                            .elements
+                            .iter()
+                            .filter(|e| e.column > 0)
+                            .map(|e| format!("{}@{}+{}:{:?}", e.tag, e.column, e.print_length, e.label_or_expr))
+                            .collect();
+                        if !cols.is_empty() {
+                            println!("        {}: {}", row.id, cols.join(", "));
+                        }
+                    }
+                }
+            }
+        }
+        ReportPersAction::Validate { target, rpt, strict, json: is_json } => {
+            let res = ln_model::report_pers::validate_report_pers(
+                Path::new(&target),
+                rpt.as_deref().map(Path::new),
+                strict,
+            )?;
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                let hdr = if res.report_code.is_empty() {
+                    res.target.as_str()
+                } else {
+                    res.report_code.as_str()
+                };
+                println!("=== Report Personalization Validation: {} ===", hdr);
+                println!(
+                    "  Status: {} (errors={}, warnings={})",
+                    res.status, res.error_count, res.warning_count
+                );
+                for d in &res.diagnostics {
+                    println!("  [{:?}] {} ({}): {}", d.severity, d.code, d.location, d.message);
+                }
+            }
+            if res.status != "PASS" {
+                return Err(format!(
+                    "Report personalization validation failed (errors={}, warnings={}, strict={}).",
+                    res.error_count, res.warning_count, strict
+                )
+                .into());
+            }
+        }
+        ReportPersAction::Pack { dir, out, skip_validate, strict, json: is_json } => {
+            let res = ln_model::report_pers::pack_report_pers(
+                Path::new(&dir),
+                out.as_deref().map(Path::new),
+                skip_validate,
+                strict,
+            )?;
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!(
+                    "[SUCCESS] Packed {} root-level entries -> {}",
+                    res.entry_count, res.output_zip
+                );
+            }
+        }
+        ReportPersAction::Unpack { zip_path, out, json: is_json } => {
+            let res = ln_model::report_pers::unpack_report_pers(
+                Path::new(&zip_path),
+                out.as_deref().map(Path::new),
+            )?;
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!(
+                    "[SUCCESS] Unpacked {} entries -> {}",
+                    res.entry_count, res.output_dir
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn test_resolve_validate_activity_path_with_workspace() {
+        let ws = tempdir().unwrap();
+        let act_dir = ws.path().join("dev_user_01 [EXT01]");
+        std::fs::create_dir_all(&act_dir).unwrap();
+        std::fs::write(
+            act_dir.join(".project"),
+            "<projectDescription><name>dev_user_01 [EXT01]</name></projectDescription>",
+        )
+        .unwrap();
+        std::fs::write(act_dir.join(".admin"), b"").unwrap();
+
+        let resolved = resolve_validate_activity_path(Some(ws.path()), Some("dev_user_01 [EXT01]"));
+        assert_eq!(resolved, act_dir);
+    }
 }

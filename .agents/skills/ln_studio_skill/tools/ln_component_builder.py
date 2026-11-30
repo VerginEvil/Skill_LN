@@ -78,6 +78,7 @@ from generate_ln_question import generate_questions
 from generate_ln_function import generate_functions
 from generate_ln_additional import generate_additionals
 from generate_ln_report import generate_reports
+from ln_report_pers import main as report_pers_main
 from ln_studio_mcp import register_mcp_config, get_default_mcp_config_path
 
 
@@ -2180,6 +2181,46 @@ def cmd_extension_hooks(args):
         print("\nUse --hook <name> to view clean code, or --hook <name> --copy to copy to clipboard for LN UI.")
 
 
+def cmd_report_pers(args):
+    """Handles 'report-pers' subcommand by forwarding arguments to ln_report_pers.main."""
+    argv = [args.report_pers_action]
+    if args.report_pers_action == "inspect":
+        argv.append(args.target)
+        if args.layout:
+            argv.extend(["--layout", args.layout])
+        if args.active_only:
+            argv.append("--active-only")
+        if args.json:
+            argv.append("--json")
+    elif args.report_pers_action == "validate":
+        argv.append(args.target)
+        if args.rpt:
+            argv.extend(["--rpt", args.rpt])
+        if args.strict:
+            argv.append("--strict")
+        if args.json:
+            argv.append("--json")
+    elif args.report_pers_action == "pack":
+        argv.append(args.dir)
+        if args.out:
+            argv.extend(["--out", args.out])
+        if args.skip_validate:
+            argv.append("--skip-validate")
+        if args.strict:
+            argv.append("--strict")
+        if args.json:
+            argv.append("--json")
+    elif args.report_pers_action == "unpack":
+        argv.append(args.zip_path)
+        if args.out:
+            argv.extend(["--out", args.out])
+        if args.json:
+            argv.append("--json")
+    rc = report_pers_main(argv)
+    if rc != 0:
+        sys.exit(rc)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Infor LN Studio Automation Toolset & Assistant CLI",
@@ -2749,6 +2790,34 @@ def main():
     sp_openact.add_argument("--json", action="store_true", help="Output results in JSON format")
     sp_openact.add_argument("--mock", action="store_true", help="Run with mock transport for testing")
 
+    # report-pers
+    sp_rpers = subparsers.add_parser("report-pers", help="Inspect, validate, pack, and unpack LNUI Report Designer (.zip/XML) personalizations")
+    rpers_sub = sp_rpers.add_subparsers(dest="report_pers_action", required=True)
+
+    sp_rp_insp = rpers_sub.add_parser("inspect", help="Inspect layout layers, columns, images, and inputfield sorts")
+    sp_rp_insp.add_argument("target", help="Export directory or .zip file")
+    sp_rp_insp.add_argument("--layout", help="Filter layouts by substring in layout id")
+    sp_rp_insp.add_argument("--active-only", action="store_true", help="Show only active layouts")
+    sp_rp_insp.add_argument("--json", action="store_true", help="Output JSON")
+
+    sp_rp_val = rpers_sub.add_parser("validate", help="Validate LNUI Report Designer bundle (RPD001-RPD011)")
+    sp_rp_val.add_argument("target", help="Export directory or .zip file")
+    sp_rp_val.add_argument("--rpt", help="Optional DR_Report (.rpt) file to check dual-layer sort & zero-row trap")
+    sp_rp_val.add_argument("--strict", action="store_true", help="Treat warnings as errors")
+    sp_rp_val.add_argument("--json", action="store_true", help="Output JSON")
+
+    sp_rp_pack = rpers_sub.add_parser("pack", help="Validate and package directory into root-level .zip")
+    sp_rp_pack.add_argument("dir", help="Unpacked Report Designer export directory")
+    sp_rp_pack.add_argument("--out", help="Output .zip path")
+    sp_rp_pack.add_argument("--skip-validate", action="store_true", help="Skip pre-pack validation")
+    sp_rp_pack.add_argument("--strict", action="store_true", help="Treat validation warnings as blocking")
+    sp_rp_pack.add_argument("--json", action="store_true", help="Output JSON")
+
+    sp_rp_unp = rpers_sub.add_parser("unpack", help="Safely unpack root-level .zip export")
+    sp_rp_unp.add_argument("zip_path", help="Source .zip archive")
+    sp_rp_unp.add_argument("--out", help="Output directory")
+    sp_rp_unp.add_argument("--json", action="store_true", help="Output JSON")
+
     args = parser.parse_args()
 
     commands = {
@@ -2814,6 +2883,7 @@ def main():
         "import-extension": cmd_import_extension,
         "extension-hooks": cmd_extension_hooks,
         "mcp-setup": cmd_mcp_setup,
+        "report-pers": cmd_report_pers,
     }
 
     if args.command in commands:

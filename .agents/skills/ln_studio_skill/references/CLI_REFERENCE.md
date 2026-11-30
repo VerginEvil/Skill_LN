@@ -94,6 +94,7 @@ Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted 
 | `mcp-setup` | `[--client claude\|cursor\|antigravity\|generic] [--apply]` | Register Stdio MCP Server (`skill-ln mcp-stdio`) in client configuration |
 | `verify-studio-build` | `--studio-home <path>` | Verify Studio Build 0640 plugin JARs vs pure-Rust crate coverage |
 | `audit-4gl` | `<file> [--mode auto\|general\|dal2\|uedll] [--cloud] [--strict] [--dd-cache <p>] [--dd-dir <dir>] [--json]` | Run offline 4GL/DAL/Extension static code audit (`--strict` also blocks warnings) |
+| `report-pers` | `inspect\|validate\|pack\|unpack <target> [--layout <id>] [--active-only] [--rpt <f.rpt>] [--out <p>] [--skip-validate] [--strict] [--json]` | Inspect, validate (`RPD001`–`RPD011`), pack (root-level `.zip`), and unpack LNUI Report Designer bundles |
 | `import-dd-txt` | `<dir> [--out .ln_dd_cache.json] [--json]` | Parse `ttadv4420m000` `*.txt` & `*-cdf.txt` reports into `.ln_dd_cache.json` |
 | `fn-search` | `<term> [--cloud-only]` | Search bshell API function index |
 | `doc-search` | `<query> [--limit N]` | Full-text search across ERP LN documentation |
@@ -134,4 +135,12 @@ skill-ln validate "C:\workspace\<ENV_WORKSPACE>\dev_act [EXT01]" --fix
 
 # Refresh server-committed components after partial/full End Activity without overwriting local Dirty/CheckedOut edits
 skill-ln sync-activity --activity "C:\workspace\<ENV_WORKSPACE>\dev_act [EXT01]"
+```
+
+### 2.5 LNUI Report Designer (`.zip`/XML) Inspect, Validate & Root-Pack
+```bash
+# Inspect active layouts and sort fields, validate with DR_Report sort parity, then pack root-level .zip
+skill-ln report-pers inspect ./Reports/txrep040111001 --active-only
+skill-ln report-pers validate ./Reports/txrep040111001 --rpt ./tx/report/rep/txrep040111001.rpt
+skill-ln report-pers pack ./Reports/txrep040111001
 ```

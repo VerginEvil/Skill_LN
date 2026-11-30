@@ -1,6 +1,6 @@
 ---
 name: erp-ln-progguide
-description: Infor ERP LN / Baan 4GL coding guide, bshell API search, and static auditor (`skill-ln audit-4gl`). Use when writing, debugging, or auditing 4GL, DAL 1/2, Baan SQL, or Extension Modeler code. Route Studio workspaces, SCM, XML generation, and deploy-test to `ln_studio_skill`.
+description: Infor ERP LN / Baan 4GL coding guide, bshell API search, and static auditor (`skill-ln audit-4gl`). Use when writing, debugging, or auditing 4GL, DAL 1/2, Baan SQL, or Extension Modeler code. Route Studio workspaces, SCM, TDE/Report Designer XML (`.zip`), and deploy-test to `ln_studio_skill`.
 ---
 
 # Infor ERP LN Programmer's Guide & Best Practices (Baan 4GL)
@@ -31,6 +31,7 @@ Locate facts via CLI search before opening large reference trees:
 | **Domain Design, Tables & `crdd`** | [Data Model & Domain Design](references/best_practices/04_data_model_and_domain_design.md) |
 | **Sessions, Forms & MMT** | [Session & MMT Patterns](references/best_practices/05_session_and_mmt_patterns.md) |
 | **4GL Standards & Caveats (Hub + Pillars `06a`–`06d`)** | [4GL Coding Standards Hub](references/best_practices/06_4gl_coding_standards_and_caveats.md) |
+| **LNUI Report Designer (`.zip`/XML) vs 4GL `repgen`** | [Report Designer Guide](../ln_studio_skill/references/REPORT_DESIGNER_GUIDE.md) |
 | **Development Tools / Public Interfaces / AFS** | [Dev Tools](references/DEV_TOOLS_INDEX.md), [Public Interfaces](references/PUBLIC_INTERFACES_INDEX.md), [AFS](references/AFS_INDEX.md) |
 | **Official Studio Templates** | `templates/` (`DalTwo.dal`, `UIDatabase.cln`, `UserExitDLL.ue`) |
 

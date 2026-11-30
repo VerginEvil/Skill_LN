@@ -727,4 +727,54 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
+
+    #[command(name = "report-pers", about = "Inspect, validate, pack, and unpack LNUI Report Designer (.zip/XML) personalizations")]
+    ReportPers {
+        #[command(subcommand)]
+        action: ReportPersAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ReportPersAction {
+    #[command(about = "Inspect layout layers, columns, images, and inputfield sorts")]
+    Inspect {
+        target: String,
+        #[arg(long)]
+        layout: Option<String>,
+        #[arg(long)]
+        active_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "Validate LNUI Report Designer bundle (RPD001-RPD011)")]
+    Validate {
+        target: String,
+        #[arg(long)]
+        rpt: Option<String>,
+        #[arg(long)]
+        strict: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "Validate and package directory into root-level .zip")]
+    Pack {
+        dir: String,
+        #[arg(long)]
+        out: Option<String>,
+        #[arg(long)]
+        skip_validate: bool,
+        #[arg(long)]
+        strict: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "Safely unpack root-level .zip export")]
+    Unpack {
+        zip_path: String,
+        #[arg(long)]
+        out: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
 }
