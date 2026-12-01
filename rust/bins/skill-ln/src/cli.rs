@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
     about = "Unified 100% Native Infor LN Studio & Baan 4GL CLI / MCP Server"
 )]
 pub struct Cli {
-    /// Global fallback mode: auto | strict | off (can also be set via LN_FALLBACK_MODE)
+    /// Global fallback mode: strict | off (can also be set via LN_FALLBACK_MODE)
     #[arg(long, global = true)]
     pub fallback_mode: Option<String>,
 
@@ -671,6 +671,9 @@ pub enum Commands {
     #[command(name = "mcp-stdio", about = "Start native JSON-RPC 2.0 MCP server over stdio")]
     McpStdio,
 
+    #[command(name = "export-mcp-schema", about = "Export authoritative JSON Schema manifest for all 28 Stdio MCP tools")]
+    ExportMcpSchema,
+
     // === Unified Native Rust Commands ===
     #[command(name = "audit-4gl", about = "Audit 4GL file or directory with static rules")]
     Audit4gl {
@@ -711,9 +714,15 @@ pub enum Commands {
         json: bool,
     },
 
-    #[command(name = "doc-search", about = "Search Infor LN Studio programmer guides and references")]
+    #[command(name = "doc-search", about = "Search Infor LN Studio programmer guides and studio guide references")]
     DocSearch {
         query: String,
+        #[arg(long, value_parser = ["progguide", "studio", "all"])]
+        skill: Option<String>,
+        #[arg(long)]
+        dir: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
         #[arg(long, default_value = "10")]
         limit: usize,
         #[arg(long)]

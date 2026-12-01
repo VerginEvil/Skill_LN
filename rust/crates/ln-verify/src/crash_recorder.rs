@@ -83,6 +83,7 @@ pub fn resolve_crash_dir(custom_dir: Option<&Path>) -> PathBuf {
 }
 
 /// Records a sanitized crash fixture to disk.
+#[allow(clippy::too_many_arguments)]
 pub fn record_crash_fixture(
     bde: &str,
     method: &str,
@@ -99,8 +100,8 @@ pub fn record_crash_fixture(
 
     let now = chrono_timestamp_iso();
     let filename_ts = now.replace(':', "-").replace('.', "_");
-    let safe_bde = bde.replace('/', "_").replace('\\', "_");
-    let safe_method = method.replace('/', "_").replace('\\', "_");
+    let safe_bde = bde.replace(['/', '\\'], "_");
+    let safe_method = method.replace(['/', '\\'], "_");
 
     let filename = format!("{filename_ts}_{safe_bde}_{safe_method}.json");
     let file_path = target_dir.join(filename);
@@ -121,7 +122,7 @@ pub fn record_crash_fixture(
     };
 
     let json_bytes = serde_json::to_string_pretty(&fixture)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     fs::write(&file_path, json_bytes)?;
     Ok(file_path)

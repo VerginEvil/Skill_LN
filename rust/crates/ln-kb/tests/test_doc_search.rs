@@ -1,5 +1,8 @@
 use std::time::Instant;
-use ln_kb::doc_search::find_progguide_references_dir_from;
+use ln_kb::doc_search::{
+    find_progguide_references_dir_from, find_studio_references_dir_from, search_docs_in_roots,
+    search_docs_scoped, DocSkillScope,
+};
 use ln_kb::search_docs;
 use tempfile::tempdir;
 
@@ -37,6 +40,58 @@ fn test_find_progguide_references_dir_prefers_agents_layout_with_root_fallback()
     std::fs::create_dir_all(&agents_refs).unwrap();
     let resolved_agents = find_progguide_references_dir_from(Some(&nested), None).unwrap();
     assert_eq!(resolved_agents, agents_refs.canonicalize().unwrap());
+
+    // Studio guide resolution also prefers .agents/skills/ln_studio_skill/references
+    let studio_refs = root.join(".agents").join("skills").join("ln_studio_skill").join("references");
+    std::fs::create_dir_all(&studio_refs).unwrap();
+    let resolved_studio = find_studio_references_dir_from(Some(&nested), None).unwrap();
+    assert_eq!(resolved_studio, studio_refs.canonicalize().unwrap());
+}
+
+#[test]
+fn test_doc_search_multi_skill_studio_and_all_scopes() {
+    let (studio_hits, studio_fmt) = search_docs_scoped(
+        "connectivity",
+        DocSkillScope::Studio,
+        Some("studio_guide"),
+        None,
+        5,
+    );
+    assert!(
+        !studio_hits.is_empty(),
+        "Studio Guide doc-search must return hits for 'connectivity'"
+    );
+    assert!(
+        studio_hits.iter().all(|r| r.rel_path.contains("studio_guide/")),
+        "Scoped studio_guide search must only match under studio_guide/"
+    );
+    assert!(studio_fmt.contains("studio_guide/"));
+
+    let (all_hits, _) = search_docs_scoped("SCM", DocSkillScope::All, None, None, 20);
+    assert!(!all_hits.is_empty(), "All-skill doc-search must return hits");
+    assert!(
+        all_hits.iter().any(|r| r.rel_path.starts_with("erp-ln-progguide/"))
+            && all_hits.iter().any(|r| r.rel_path.starts_with("ln_studio_skill/")),
+        "All-skill doc-search should include hits prefixed with both skill names: {:?}",
+        all_hits.iter().map(|r| &r.rel_path).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn test_doc_search_utf8_snippet_truncation_safety() {
+    // Verify multi-byte UTF-8 lines over 160 chars truncate safely at char boundaries via real search_docs_in_roots
+    let td = tempdir().unwrap();
+    let ref_dir = td.path().join("references");
+    std::fs::create_dir_all(&ref_dir).unwrap();
+    let long_thai = format!("connectivity {}", "ก".repeat(200));
+    std::fs::write(ref_dir.join("utf8_test.md"), format!("# UTF8 Test\n{long_thai}\n")).unwrap();
+
+    let (hits, formatted) =
+        search_docs_in_roots(&[("utf8_test", ref_dir)], false, "connectivity", None, None, 5);
+    assert_eq!(hits.len(), 1);
+    assert!(formatted.contains("utf8_test.md"));
+    assert!(formatted.contains("..."));
+    assert!(formatted.is_char_boundary(formatted.len()));
 }
 
 #[test]

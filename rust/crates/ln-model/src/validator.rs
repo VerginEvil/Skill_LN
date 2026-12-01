@@ -535,7 +535,7 @@ impl ActivityValidator {
                             cur_ic_name = Some(text.clone());
                         } else if tag == "IndexColumn" {
                             if let Some(col_ref) = cur_ic_col.take().or_else(|| cur_ic_name.take()) {
-                                let bare = col_ref.split('.').last().unwrap_or(&col_ref).to_string();
+                                let bare = col_ref.split('.').next_back().unwrap_or(&col_ref).to_string();
                                 cur_idx_cols.push(bare);
                             }
                         } else if tag == "Index" {
@@ -900,7 +900,7 @@ impl ActivityValidator {
 
         // Check missing disk files registered in .admin
         if admin_loaded {
-            for (rel_path, _) in &registered_map {
+            for rel_path in registered_map.keys() {
                 let full_cand = self.activity_path.join(rel_path);
                 if is_extension_component(&full_cand) {
                     continue;
@@ -923,7 +923,7 @@ impl ActivityValidator {
     // ----------------------------------------------------
     fn validate_layer2_structure(&mut self) {
         // 1. Table structure
-        for (_code, tdata) in &self.tables {
+        for tdata in self.tables.values() {
             let p_str = tdata.path.to_string_lossy().to_string();
             let xml = &tdata.raw_xml;
 
@@ -978,7 +978,7 @@ impl ActivityValidator {
         }
 
         // 2. Session structure & FormGroup tree
-        for (_code, sdata) in &self.sessions {
+        for sdata in self.sessions.values() {
             let p_str = sdata.path.to_string_lossy().to_string();
             let xml = &sdata.raw_xml;
 
@@ -1124,7 +1124,7 @@ impl ActivityValidator {
         }
 
         // 3. Report root check
-        for (_code, rdata) in &self.reports {
+        for rdata in self.reports.values() {
             let p_str = rdata.path.to_string_lossy().to_string();
             if !rdata.raw_xml.contains("<DR_Report") {
                 self.report.add(
@@ -1318,7 +1318,7 @@ impl ActivityValidator {
         }
 
         // 4. Session controller table & form field cross-checks
-        for (_code, sdata) in &self.sessions {
+        for sdata in self.sessions.values() {
             let p_str = sdata.path.to_string_lossy().to_string();
             let ctrl_table = &sdata.controller_table;
             if !ctrl_table.is_empty() {
@@ -1332,7 +1332,7 @@ impl ActivityValidator {
                 if let Some(tdata) = found_table {
                     for ff in &sdata.form_fields {
                         if ff.contains('.') {
-                            let col_name = ff.split('.').last().unwrap_or(ff);
+                            let col_name = ff.split('.').next_back().unwrap_or(ff);
                             if !tdata.columns.contains(ff) && !tdata.columns.contains(col_name) {
                                 self.report.add(
                                     &p_str, 1, 1,
@@ -1348,7 +1348,7 @@ impl ActivityValidator {
         }
 
         // 5. Table index column cross-checks
-        for (_code, tdata) in &self.tables {
+        for tdata in self.tables.values() {
             let p_str = tdata.path.to_string_lossy().to_string();
             for idx_cols in &tdata.indexes {
                 for ic in idx_cols {
@@ -1365,41 +1365,41 @@ impl ActivityValidator {
         }
 
         // 6. Menu choice target sessions
-        for (_code, mdata) in &self.menus {
+        for mdata in self.menus.values() {
             let p_str = mdata.path.to_string_lossy().to_string();
             for ch in &mdata.choices {
                 if ch.choice_type == "1" {
                     let tgt_lower = ch.target.to_ascii_lowercase();
-                    if self.packages.iter().any(|pkg| tgt_lower.starts_with(pkg)) {
-                        if !self.sessions.contains_key(&tgt_lower) {
-                            self.report.add(
-                                &p_str, 1, 1,
-                                ValidationSeverity::Warning,
-                                &format!("MenuChoice target session '{}' not found in current activity.", ch.target),
-                                3,
-                            );
-                        }
+                    if self.packages.iter().any(|pkg| tgt_lower.starts_with(pkg))
+                        && !self.sessions.contains_key(&tgt_lower)
+                    {
+                        self.report.add(
+                            &p_str, 1, 1,
+                            ValidationSeverity::Warning,
+                            &format!("MenuChoice target session '{}' not found in current activity.", ch.target),
+                            3,
+                        );
                     }
                 }
             }
         }
 
         // 7. Report input domains
-        for (_code, rdata) in &self.reports {
+        for rdata in self.reports.values() {
             let p_str = rdata.path.to_string_lossy().to_string();
             for inp in &rdata.input_fields {
                 let dom = &inp.domain;
                 if !dom.is_empty() {
                     let dom_lower = dom.to_ascii_lowercase();
-                    if self.packages.iter().any(|pkg| dom_lower.starts_with(pkg)) {
-                        if !self.domains.contains_key(&dom_lower) {
-                            self.report.add(
-                                &p_str, 1, 1,
-                                ValidationSeverity::Warning,
-                                &format!("Report input field '{}' references unknown activity domain '{}'.", inp.name, dom),
-                                3,
-                            );
-                        }
+                    if self.packages.iter().any(|pkg| dom_lower.starts_with(pkg))
+                        && !self.domains.contains_key(&dom_lower)
+                    {
+                        self.report.add(
+                            &p_str, 1, 1,
+                            ValidationSeverity::Warning,
+                            &format!("Report input field '{}' references unknown activity domain '{}'.", inp.name, dom),
+                            3,
+                        );
                     }
                 }
             }
@@ -1412,21 +1412,21 @@ impl ActivityValidator {
     fn validate_layer4_scripts(&mut self) {
         let mut script_targets: Vec<(PathBuf, String, String)> = Vec::new(); // (path, xml, mode)
 
-        for (_code, tdata) in &self.tables {
+        for tdata in self.tables.values() {
             script_targets.push((tdata.path.clone(), tdata.raw_xml.clone(), "table".to_string()));
         }
-        for (_code, sdata) in &self.sessions {
+        for sdata in self.sessions.values() {
             script_targets.push((sdata.path.clone(), sdata.raw_xml.clone(), "session".to_string()));
         }
-        for (_code, rdata) in &self.reports {
+        for rdata in self.reports.values() {
             script_targets.push((rdata.path.clone(), rdata.raw_xml.clone(), "report".to_string()));
         }
-        for (_code, path) in &self.libraries {
+        for path in self.libraries.values() {
             if let Ok(xml) = fs::read_to_string(path) {
                 script_targets.push((path.clone(), xml, "library".to_string()));
             }
         }
-        for (_code, path) in &self.functions {
+        for path in self.functions.values() {
             if let Ok(xml) = fs::read_to_string(path) {
                 script_targets.push((path.clone(), xml, "function".to_string()));
             }
@@ -1590,13 +1590,11 @@ impl ActivityValidator {
                     }
                 }
 
-                if added_count > 0 {
-                    if af.save_to_path(&admin_file).is_ok() {
-                        self.report.repaired_items.push(format!(
-                            "Registered {} untracked component(s) in .admin",
-                            added_count
-                        ));
-                    }
+                if added_count > 0 && af.save_to_path(&admin_file).is_ok() {
+                    self.report.repaired_items.push(format!(
+                        "Registered {} untracked component(s) in .admin",
+                        added_count
+                    ));
                 }
             }
         }
@@ -1619,10 +1617,8 @@ fn walk_managed_files(dir: &Path, managed_exts: &HashSet<&str>) -> Vec<PathBuf> 
             let p = entry.path();
             if p.is_dir() {
                 let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if !name.starts_with('.') || name == ".admin" {
-                    if name != ".admin" {
-                        files.extend(walk_managed_files(&p, managed_exts));
-                    }
+                if !name.starts_with('.') {
+                    files.extend(walk_managed_files(&p, managed_exts));
                 }
             } else if p.is_file() {
                 if let Some(ext) = p.extension().and_then(|e| e.to_str()) {

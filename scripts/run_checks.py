@@ -17,8 +17,11 @@ Usage:
 
 import os
 import sys
+import json
 import stat
 import re
+import shutil
+import tempfile
 import argparse
 import compileall
 import subprocess
@@ -26,6 +29,8 @@ from pathlib import Path
 from typing import Optional, List, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+DEV_TESTS_DIR = SCRIPTS_DIR / "tests"
 
 
 def resolve_skill_dir(repo_root: Path, skill_name: str) -> Path:
@@ -34,47 +39,135 @@ def resolve_skill_dir(repo_root: Path, skill_name: str) -> Path:
 
 
 STUDIO_DIR = resolve_skill_dir(REPO_ROOT, "ln_studio_skill")
-TOOLS_DIR = STUDIO_DIR / "tools"
-TESTS_DIR = TOOLS_DIR / "tests"
 PROGGUIDE_DIR = resolve_skill_dir(REPO_ROOT, "erp-ln-progguide")
-PROGGUIDE_SCRIPTS_DIR = PROGGUIDE_DIR / "scripts"
-PROGGUIDE_TESTS_DIR = PROGGUIDE_DIR / "tests"
 
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
-if str(PROGGUIDE_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(PROGGUIDE_SCRIPTS_DIR))
+LEGACY_PLURAL_DIRS = {
+    "reports",
+    "tables",
+    "sessions",
+    "libraries",
+    "domains",
+    "menus",
+    "messages",
+    "questions",
+    "functions",
+    "additionals",
+    "charts",
+    "labels",
+}
+
+MANAGED_EXTENSIONS = {
+    ".tbl",
+    ".ses",
+    ".lib",
+    ".dmn",
+    ".lbl",
+    ".mnu",
+    ".rpt",
+    ".msg",
+    ".qst",
+    ".que",
+    ".add",
+    ".fnc",
+    ".fun",
+}
 
 SKILL_CONFIGS = {
-    "ln_studio_skill": ["SKILL.md", "tools", "templates", "references", "scripts"],
-    "erp-ln-progguide": ["SKILL.md", "references", "index", "templates", "scripts", "tests"],
+    "ln_studio_skill": ["SKILL.md", "templates", "references"],
+    "erp-ln-progguide": ["SKILL.md", "references", "index", "templates"],
 }
+RETIRED_SKILL_SUBDIRS = ("tools", "scripts", "tests")
+
+
+def find_skill_ln_exe(
+    repo_root: Optional[Path] = None,
+    auto_build: bool = False,
+) -> Optional[Path]:
+    """Locate newest compiled skill-ln.exe binary, rebuilding debug if missing or stale when auto_build=True."""
+    root = repo_root or REPO_ROOT
+    rust_dir = root / "rust"
+    candidates = [
+        Path("C:/Temp/skill_ln_target/release/skill-ln.exe"),
+        Path("C:/Temp/skill_ln_target/debug/skill-ln.exe"),
+        rust_dir / "target" / "release" / "skill-ln.exe",
+        rust_dir / "target" / "debug" / "skill-ln.exe",
+    ]
+    existing = [p for p in candidates if p.is_file()]
+    newest_exe = max(existing, key=lambda p: p.stat().st_mtime) if existing else None
+
+    needs_build = newest_exe is None
+    if not needs_build and auto_build and rust_dir.is_dir():
+        newest_src = max(
+            (p.stat().st_mtime for pat in ("*.rs", "Cargo.toml") for p in rust_dir.rglob(pat)),
+            default=0.0,
+        )
+        if newest_src > newest_exe.stat().st_mtime:
+            needs_build = True
+
+    if not needs_build or not auto_build or not rust_dir.is_dir():
+        return newest_exe
+
+    cargo_bin = Path(os.environ.get("USERPROFILE", "")) / ".cargo" / "bin" / "cargo.exe"
+    cargo_cmd = str(cargo_bin) if cargo_bin.exists() else "cargo"
+    env_rust = os.environ.copy()
+    if cargo_bin.parent.exists():
+        env_rust["PATH"] = str(cargo_bin.parent) + os.pathsep + env_rust.get("PATH", "")
+    proc = subprocess.run(
+        [cargo_cmd, "build", "--bin", "skill-ln"],
+        cwd=str(rust_dir),
+        env=env_rust,
+    )
+    if proc.returncode != 0:
+        return newest_exe
+    existing = [p for p in candidates if p.is_file()]
+    return max(existing, key=lambda p: p.stat().st_mtime) if existing else None
+
+
+def validate_activity_layout(activity_dir: Path) -> List[str]:
+    """Validate that an activity workspace follows Single-XML TDE layout (ADR 0012 & ADR 0014)."""
+    errors: List[str] = []
+    if not activity_dir.exists() or not activity_dir.is_dir():
+        return errors
+
+    for child in activity_dir.iterdir():
+        if child.is_dir() and child.name.lower() in LEGACY_PLURAL_DIRS:
+            for f in child.rglob("*"):
+                if f.is_file() and f.suffix.lower() in MANAGED_EXTENSIONS:
+                    rel = f.relative_to(activity_dir).as_posix()
+                    errors.append(
+                        f"Single-XML TDE layout violation: Component '{rel}' resides in legacy plural directory '{child.name}'. "
+                        f"Components must follow canonical layout (e.g. {{pkg}}/{child.name.rstrip('s')}/...)."
+                    )
+
+    for f in activity_dir.rglob("*"):
+        if f.is_file() and f.suffix.lower() in MANAGED_EXTENSIONS:
+            rel = f.relative_to(activity_dir)
+            parts = rel.parts
+            if any(p.startswith(".") for p in parts[:-1]):
+                continue
+            if len(parts) < 3:
+                errors.append(
+                    f"Single-XML TDE layout violation: Component '{rel.as_posix()}' is at invalid directory depth {len(parts)}. "
+                    f"Expected canonical TDE path {{package}}/{{type}}/[{{module}}/]{{name}}{{ext}}."
+                )
+
+    return sorted(set(errors))
 
 
 def check_syntax() -> bool:
-    """Compiles all Python sources under ln_studio_skill/tools and erp-ln-progguide/scripts."""
-    print("=== [1/4] Checking Python Syntax Compilation ===")
-    ok1 = compileall.compile_dir(str(TOOLS_DIR), quiet=1, force=False)
-    ok2 = True
-    if PROGGUIDE_SCRIPTS_DIR.exists():
-        ok2 = compileall.compile_dir(str(PROGGUIDE_SCRIPTS_DIR), quiet=1, force=False)
-    if ok1 and ok2:
-        print("[PASS] Python syntax clean across all tools and scripts.")
+    """Compiles all Dev/CI Python sources under scripts/."""
+    print("=== [1/4] Checking Python Syntax Compilation (Dev/CI scripts/) ===")
+    ok = compileall.compile_dir(str(SCRIPTS_DIR), quiet=1, force=False)
+    if ok:
+        print("[PASS] Python syntax clean across scripts/.")
         return True
-    else:
-        print("[FAIL] Python syntax errors detected.")
-        return False
+    print("[FAIL] Python syntax errors detected under scripts/.")
+    return False
 
 
 def check_layout() -> bool:
     """Verifies that all activities on disk comply with Single-XML TDE layout (ADR 0012 & ADR 0014)."""
     print("\n=== [2/4] Checking Single-XML TDE Layout Compliance ===")
-    try:
-        from admin_sync import validate_activity_layout
-    except ImportError as e:
-        print(f"[FAIL] Could not import validate_activity_layout: {e}")
-        return False
-
     errors: List[str] = []
     scanned = 0
     seen_dirs = set()
@@ -85,8 +178,7 @@ def check_layout() -> bool:
                 continue
             seen_dirs.add(act_dir)
             scanned += 1
-            errs = validate_activity_layout(act_dir)
-            errors.extend(errs)
+            errors.extend(validate_activity_layout(act_dir))
 
     if errors:
         for err in errors:
@@ -381,7 +473,7 @@ def check_hygiene(repo_root: Optional[Path] = None) -> bool:
             and "/references/best_practices/" not in rel_path
         ):
             return True
-        if rel_path.startswith(".agents/skills/ln_studio_skill/tools/") and rel_path.endswith(".py") and "/tests/" not in rel_path:
+        if rel_path.startswith("scripts/") and rel_path.endswith(".py") and not rel_path.startswith("scripts/tests/"):
             return True
         if rel_path.startswith("rust/") and "/src/" in rel_path and rel_path.endswith(".rs"):
             return True
@@ -412,53 +504,83 @@ def check_hygiene(repo_root: Optional[Path] = None) -> bool:
     return True
 
 
-def check_parity(repo_root: Optional[Path] = None) -> bool:
-    """Verifies Python <-> Rust Stdio MCP tool parity and documentation alignment."""
+def check_parity(
+    repo_root: Optional[Path] = None,
+    schema_data: Optional[dict] = None,
+) -> bool:
+    """Verifies Rust SSOT MCP schema export (28 tools) <-> MCP_TOOLS_REFERENCE.md parity."""
     root = repo_root or REPO_ROOT
-    print("\n=== [3c/5] Checking Python <-> Rust MCP & Doc Parity ===")
+    print("\n=== [3c/5] Checking Rust-to-Doc MCP Schema Parity ===")
     errors: List[str] = []
 
-    try:
-        import ln_studio_mcp
-        py_tools = {t["name"] for t in getattr(ln_studio_mcp, "TOOLS_REGISTRY", [])}
-    except Exception as e:
-        print(f"[FAIL] Could not import ln_studio_mcp.TOOLS_REGISTRY: {e}")
-        return False
+    if schema_data is None:
+        exe = find_skill_ln_exe(root, auto_build=True)
+        if exe is None:
+            print("[FAIL] Could not locate or build skill-ln.exe for export-mcp-schema.")
+            return False
+        proc = subprocess.run(
+            [str(exe), "export-mcp-schema"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            print(f"[FAIL] skill-ln export-mcp-schema failed (rc={proc.returncode}): {proc.stderr}")
+            return False
+        try:
+            schema_data = json.loads(proc.stdout)
+        except json.JSONDecodeError as e:
+            print(f"[FAIL] export-mcp-schema did not emit valid JSON: {e}")
+            return False
 
-    tools_rs = root / "rust" / "bins" / "skill-ln" / "src" / "mcp" / "tools.rs"
-    if not tools_rs.is_file():
-        print(f"[FAIL] Missing Rust MCP registry: {tools_rs}")
-        return False
+    tools_list = schema_data.get("tools", [])
+    tool_count = schema_data.get("tool_count")
+    if tool_count != 28 or len(tools_list) != 28:
+        errors.append(
+            f"Expected 28 exported MCP tools, got tool_count={tool_count!r}, len(tools)={len(tools_list)}."
+        )
 
-    rs_text = tools_rs.read_text(encoding="utf-8")
-    rs_tools = set(re.findall(r'"name":\s*"(ln_[a-z0-9_]+)"', rs_text))
-
-    only_py = sorted(py_tools - rs_tools)
-    only_rs = sorted(rs_tools - py_tools)
-    if only_py:
-        errors.append(f"MCP tools only in Python ln_studio_mcp.py: {only_py}")
-    if only_rs:
-        errors.append(f"MCP tools only in Rust tools.rs: {only_rs}")
+    rs_tools = set()
+    for tool in tools_list:
+        tname = tool.get("name", "")
+        if not tname or not isinstance(tname, str):
+            errors.append("Exported MCP tool entry missing non-empty 'name'.")
+            continue
+        rs_tools.add(tname)
+        desc = tool.get("description", "")
+        if not desc or not isinstance(desc, str):
+            errors.append(f"Exported MCP tool '{tname}' missing non-empty 'description'.")
+        schema = tool.get("inputSchema")
+        if not isinstance(schema, dict) or schema.get("type") != "object" or "properties" not in schema:
+            errors.append(
+                f"Exported MCP tool '{tname}' has invalid inputSchema (must have type=='object' and 'properties')."
+            )
 
     mcp_ref = root / ".agents" / "skills" / "ln_studio_skill" / "references" / "MCP_TOOLS_REFERENCE.md"
-    if mcp_ref.is_file():
+    if not mcp_ref.is_file():
+        errors.append(f"Missing MCP tools reference doc: {mcp_ref}")
+    else:
         ref_text = mcp_ref.read_text(encoding="utf-8")
-        missing_in_ref = sorted(t for t in (py_tools & rs_tools) if f"`{t}`" not in ref_text)
+        ref_tools = set(re.findall(r"`(ln_[a-z0-9_]+)`", ref_text))
+        missing_in_ref = sorted(rs_tools - ref_tools)
+        extra_in_ref = sorted(ref_tools - rs_tools)
         if missing_in_ref:
-            errors.append(f"MCP_TOOLS_REFERENCE.md missing documented tool(s): {missing_in_ref}")
+            errors.append(f"MCP_TOOLS_REFERENCE.md missing exported tool(s): {missing_in_ref}")
+        if extra_in_ref:
+            errors.append(f"MCP_TOOLS_REFERENCE.md lists extra/stale tool(s) not exported by Rust: {extra_in_ref}")
 
     if errors:
         for err in errors:
             print(f"  [ERROR] {err}")
-        print(f"[FAIL] Python <-> Rust MCP parity check failed with {len(errors)} violation(s).")
+        print(f"[FAIL] Rust-to-Doc MCP parity check failed with {len(errors)} violation(s).")
         return False
 
-    print(f"[PASS] Python <-> Rust MCP parity verified ({len(py_tools)} tools documented & registered).")
+    print(f"[PASS] Rust-to-Doc MCP schema parity verified ({len(rs_tools)} tools exported & documented).")
     return True
 
 
-def detect_staged_scopes(repo_root: Optional[Path] = None) -> Tuple[bool, bool, bool]:
-    """Determines which test suites need to run based on git staged files."""
+def detect_staged_scopes(repo_root: Optional[Path] = None) -> Tuple[bool, bool]:
+    """Determines (run_dev_python, run_rust) test scopes from git staged files."""
     root = repo_root or REPO_ROOT
     proc = subprocess.run(
         ["git", "diff", "--cached", "--name-only"],
@@ -467,88 +589,69 @@ def detect_staged_scopes(repo_root: Optional[Path] = None) -> Tuple[bool, bool, 
         text=True,
     )
     if proc.returncode != 0:
-        return True, True, True
+        return True, True
 
     staged = [line.strip().replace("\\", "/") for line in proc.stdout.splitlines() if line.strip()]
     if not staged:
-        return False, False, False
+        return False, False
 
     touches_checks = any(p == "scripts/run_checks.py" for p in staged)
-    run_progguide = touches_checks or any(
-        p.startswith(".agents/skills/erp-ln-progguide/") and p.endswith(".py")
-        for p in staged
-    )
-    run_studio = touches_checks or any(
-        p.startswith(".agents/skills/ln_studio_skill/") and p.endswith(".py")
-        for p in staged
-    )
-    run_rust = any(p.startswith("rust/") for p in staged)
-    return run_progguide, run_studio, run_rust
+    run_dev_python = any(p.startswith("scripts/") and p.endswith(".py") for p in staged)
+    run_rust = touches_checks or any(p.startswith("rust/") for p in staged)
+    return run_dev_python, run_rust
 
 
 def run_unit_tests(
-    run_progguide: bool = True,
-    run_studio: bool = True,
+    run_dev_python: bool = True,
     run_rust: bool = True,
 ) -> bool:
-    """Runs the unittest and Rust workspace test suites across erp-ln-progguide, ln_studio_skill, and rust/."""
-    print("\n=== [4/4] Running Unit Test Suite ===")
+    """Runs Dev/CI Python tests (scripts/tests) and Rust Core Gate (clippy, workspace tests, smoke checks)."""
+    print("\n=== [4/4] Running Rust Core & Dev/CI Test Suites ===")
 
-    # Suite 1: erp-ln-progguide/tests (if exists)
-    if not run_progguide:
-        print("--- [4a/4] Skipped erp-ln-progguide Test Suite (no staged Python changes) ---")
-    elif PROGGUIDE_TESTS_DIR.exists():
-        print("--- [4a/4] Running erp-ln-progguide Test Suite ---")
-        cmd_prog = [
+    # Suite 1 (Pillar 4): Dev/CI Python tests under scripts/tests/
+    if not run_dev_python:
+        print("--- [4a/4] Skipped Dev/CI Python Test Suite (no staged scripts/ Python changes) ---")
+    elif DEV_TESTS_DIR.exists():
+        print("--- [4a/4] Running Dev/CI Python Test Suite (scripts/tests) ---")
+        cmd_dev = [
             sys.executable,
             "-m",
             "unittest",
             "discover",
             "-s",
-            str(PROGGUIDE_TESTS_DIR),
+            str(DEV_TESTS_DIR),
             "-p",
             "test_*.py",
         ]
-        env_prog = os.environ.copy()
-        env_prog["PYTHONPATH"] = str(PROGGUIDE_SCRIPTS_DIR)
-        proc_prog = subprocess.run(cmd_prog, env=env_prog)
-        if proc_prog.returncode != 0:
-            print(f"[FAIL] erp-ln-progguide test suite failed with exit code {proc_prog.returncode}.")
+        env_dev = os.environ.copy()
+        env_dev["PYTHONPATH"] = str(SCRIPTS_DIR)
+        proc_dev = subprocess.run(cmd_dev, env=env_dev)
+        if proc_dev.returncode != 0:
+            print(f"[FAIL] Dev/CI Python test suite failed with exit code {proc_dev.returncode}.")
             return False
 
-    # Suite 2: ln_studio_skill/tools/tests
-    if not run_studio:
-        print("\n--- [4b/4] Skipped ln_studio_skill Test Suite (no staged Python changes) ---")
-    else:
-        print("\n--- [4b/4] Running ln_studio_skill Test Suite ---")
-        cmd_studio = [
-            sys.executable,
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            str(TESTS_DIR),
-            "-p",
-            "test_*.py",
-        ]
-        env_studio = os.environ.copy()
-        env_studio["PYTHONPATH"] = str(TOOLS_DIR)
-        proc_studio = subprocess.run(cmd_studio, env=env_studio)
-        if proc_studio.returncode != 0:
-            print(f"[FAIL] ln_studio_skill test suite failed with exit code {proc_studio.returncode}.")
-            return False
-
-    # Suite 3: Native Rust Workspace Tests (ADR 0021 & Ticket 15)
+    # Suite 2 (Pillar 1): Native Rust Core Gate (clippy + workspace tests + smoke checks)
     rust_dir = REPO_ROOT / "rust"
     if not run_rust:
-        print("\n--- [4c/4] Skipped Native Rust Workspace Test Suite (no staged rust/ changes) ---")
+        print("\n--- [4b/4] Skipped Rust Core Gate (no staged rust/ changes) ---")
     elif rust_dir.exists():
-        print("\n--- [4c/4] Running Native Rust Workspace Test Suite (cargo test --workspace) ---")
         cargo_bin = Path(os.environ.get("USERPROFILE", "")) / ".cargo" / "bin" / "cargo.exe"
         cargo_cmd = str(cargo_bin) if cargo_bin.exists() else "cargo"
         env_rust = os.environ.copy()
         if cargo_bin.parent.exists():
             env_rust["PATH"] = str(cargo_bin.parent) + os.pathsep + env_rust.get("PATH", "")
+
+        print("\n--- [4b/4] Running Rust Clippy Gate (cargo clippy --workspace --all-targets -- -D warnings) ---")
+        proc_clippy = subprocess.run(
+            [cargo_cmd, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+            cwd=str(rust_dir),
+            env=env_rust,
+        )
+        if proc_clippy.returncode != 0:
+            print(f"[FAIL] cargo clippy failed with exit code {proc_clippy.returncode}.")
+            return False
+
+        print("\n--- [4c/4] Running Native Rust Workspace Test Suite (cargo test --workspace) ---")
         proc_rust = subprocess.run(
             [cargo_cmd, "test", "--workspace"],
             cwd=str(rust_dir),
@@ -558,8 +661,8 @@ def run_unit_tests(
             print(f"[FAIL] Native Rust workspace test suite failed with exit code {proc_rust.returncode}.")
             return False
 
-        # Suite 4d: Anti-stub static source guard + skill-ln.exe smoke check
-        print("\n--- [4d/4] Running Rust Anti-Stub & CLI Binary Smoke Check ---")
+        # Suite 4d: Anti-stub static source guard + skill-ln.exe black-box smoke checks
+        print("\n--- [4d/4] Running Rust Anti-Stub & CLI Binary Smoke Checks ---")
         forbidden_patterns = [
             "<DR_Message name=",
             "<DR_Question name=",
@@ -577,24 +680,44 @@ def run_unit_tests(
                         print(f"[FAIL] Forbidden stub pattern '{pat}' found in {src_rel}")
                         return False
 
-        bin_candidates = [
-            Path("C:/Temp/skill_ln_target/release/skill-ln.exe"),
-            Path("C:/Temp/skill_ln_target/debug/skill-ln.exe"),
-            rust_dir / "target" / "release" / "skill-ln.exe",
-            rust_dir / "target" / "debug" / "skill-ln.exe",
-        ]
-        exe_path = next((p for p in bin_candidates if p.exists()), None)
-        if exe_path is not None:
-            for args in (["--version"], ["fn-search", "db.eq"]):
+        exe_path = find_skill_ln_exe(REPO_ROOT, auto_build=True)
+        if exe_path is None:
+            print("[FAIL] skill-ln.exe binary not found and auto-build failed.")
+            return False
+
+        with tempfile.TemporaryDirectory() as td:
+            sample_cln = Path(td) / "smoke_valid.cln"
+            sample_cln.write_text("declaration:\n\tlong\tg.ok\n", encoding="utf-8")
+            smoke_cmds = [
+                ["--version"],
+                ["fn-search", "db.eq", "--limit", "3"],
+                ["doc-search", "connectivity", "--skill", "studio", "--limit", "3"],
+                ["audit-4gl", str(sample_cln)],
+            ]
+            for args in smoke_cmds:
                 p = subprocess.run([str(exe_path), *args], cwd=str(REPO_ROOT), capture_output=True, text=True)
                 if p.returncode != 0:
                     print(f"[FAIL] {exe_path.name} {' '.join(args)} failed (rc={p.returncode}): {p.stderr}")
                     return False
-        else:
-            print("[WARN] skill-ln.exe binary not found in target dirs; skipped process smoke check.")
 
-        # Check whether installed skill-ln on PATH is stale compared to Rust sources
-        import shutil
+            p_schema = subprocess.run(
+                [str(exe_path), "export-mcp-schema"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+            )
+            if p_schema.returncode != 0:
+                print(f"[FAIL] {exe_path.name} export-mcp-schema failed (rc={p_schema.returncode}): {p_schema.stderr}")
+                return False
+            try:
+                parsed = json.loads(p_schema.stdout)
+                if parsed.get("tool_count") != 28:
+                    print(f"[FAIL] export-mcp-schema returned tool_count={parsed.get('tool_count')!r}, expected 28")
+                    return False
+            except json.JSONDecodeError as e:
+                print(f"[FAIL] export-mcp-schema emitted invalid JSON: {e}")
+                return False
+
         installed_bin = shutil.which("skill-ln")
         if installed_bin:
             installed_mtime = Path(installed_bin).stat().st_mtime
@@ -603,7 +726,7 @@ def run_unit_tests(
                 print(f"[WARN] Installed binary '{installed_bin}' is older than Rust source files.")
                 print("       Run 'python scripts/run_checks.py --install-bin' (or copy target/release/skill-ln.exe) to refresh PATH.")
 
-    print("[PASS] Full test suite across all skills passed cleanly.")
+    print("[PASS] Full verification suite passed cleanly.")
     return True
 
 
@@ -661,7 +784,22 @@ def check_skill_drift(
                     dest_file = dest / rel
                     if _files_differ(src_file, dest_file):
                         drifted.append(f"{sname}/{rel}" if include_prefix else rel)
+        for retired in RETIRED_SKILL_SUBDIRS:
+            if (dest / retired).exists():
+                drifted.append(f"{sname}/{retired}" if include_prefix else retired)
     return drifted
+
+
+def _force_remove_tree(path: Path) -> None:
+    """Remove a directory tree even when Windows ReadOnly file/dir attributes are set."""
+    def _clear_ro(func, p, _exc_info):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_clear_ro)
+    else:
+        shutil.rmtree(path, onerror=_clear_ro)
 
 
 def sync_global_skill(
@@ -669,7 +807,6 @@ def sync_global_skill(
     repo_root: Optional[Path] = None,
 ) -> bool:
     """Synchronizes verified repository skill files to global skills directory."""
-    import shutil
     for sname, src, dest, _ in _get_target_pairs(target_dir, repo_root=repo_root):
         if not src.exists():
             print(f"[FAIL] Source skill directory not found: {src}")
@@ -696,6 +833,13 @@ def sync_global_skill(
                     dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git*")
                 )
+        for retired in RETIRED_SKILL_SUBDIRS:
+            retired_dest = dest / retired
+            if retired_dest.is_dir():
+                _force_remove_tree(retired_dest)
+            elif retired_dest.exists():
+                os.chmod(retired_dest, stat.S_IWRITE)
+                retired_dest.unlink()
         print(f"[SUCCESS] Synchronized {sname} to: {dest}")
 
     return True
@@ -775,10 +919,9 @@ def main() -> int:
     tests_ok = True
     if not args.skip_tests:
         if args.pre_commit:
-            run_prog, run_stud, run_rust = detect_staged_scopes()
+            run_dev_py, run_rust = detect_staged_scopes()
             tests_ok = run_unit_tests(
-                run_progguide=run_prog,
-                run_studio=run_stud,
+                run_dev_python=run_dev_py,
                 run_rust=run_rust,
             )
         else:

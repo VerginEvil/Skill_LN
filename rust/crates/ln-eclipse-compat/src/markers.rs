@@ -307,10 +307,7 @@ fn write_utf<W: Write>(w: &mut W, s: &str) -> io::Result<()> {
 }
 
 fn read_utf<R: Read>(r: &mut R) -> io::Result<String> {
-    let len = match r.read_u16::<BigEndian>() {
-        Ok(l) => l as usize,
-        Err(e) => return Err(e),
-    };
+    let len = r.read_u16::<BigEndian>()? as usize;
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf)?;
     Ok(String::from_utf8_lossy(&buf).to_string())

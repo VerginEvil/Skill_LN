@@ -161,7 +161,7 @@ pub async fn create_remote_activity(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
 
     let created_task = tree.find_first("Task");
     let mut label_uuid = String::new();
@@ -371,7 +371,7 @@ pub async fn list_activity_modified_components(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
 
     let mut components = Vec::new();
     for c_elem in tree.find_all("ModifiedComponent") {
@@ -532,6 +532,7 @@ pub fn bootstrap_local_activity(
 
 /// Moves components from source activity to target activity on server via `FglStudio.MoveComponent` (BDE mode 2).
 /// Updates local activity files and `.admin` metadata.
+#[allow(clippy::too_many_arguments)]
 pub async fn move_activity_components(
     client: &HttpClient,
     components: &[ComponentRef],

@@ -1,20 +1,18 @@
 use std::fs;
-use std::process::Command;
 use tempfile::tempdir;
 
 use ln_eclipse_compat::AdminFile;
 use ln_model::validator::validate_activity;
 
 #[test]
-fn test_differential_parity_against_python_validator() {
+fn test_golden_four_layer_activity_validator() {
     let tmp = tempdir().unwrap();
     let act = tmp.path();
 
     let admin_file = act.join(".admin");
     let mut af = AdminFile::new();
 
-    // Create a package layout with multiple components
-    // 1. Table with valid index and columns, but referencing a missing label 'txcmg011.desc'
+    // 1. Table with valid index and columns, but referencing a missing label 'txcmg011.desc' (Layer 3)
     let tbl_path = act.join("tx").join("table").join("cmg").join("txcmg011.tbl");
     fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
     let tbl_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -33,7 +31,7 @@ fn test_differential_parity_against_python_validator() {
     fs::write(&tbl_path, tbl_xml).unwrap();
     af.after_create("tx/table/cmg/txcmg011.tbl");
 
-    // 2. Session with a FormGroup hierarchy error
+    // 2. Session with a FormGroup hierarchy error (Layer 2)
     let ses_path = act.join("tx").join("session").join("cmg").join("txcmg0100m000.ses");
     fs::create_dir_all(ses_path.parent().unwrap()).unwrap();
     let ses_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -48,56 +46,64 @@ fn test_differential_parity_against_python_validator() {
     fs::write(&ses_path, ses_xml).unwrap();
     af.after_create("tx/session/cmg/txcmg0100m000.ses");
 
-    // 3. Save .admin
+    // Save .admin
     af.save_to_path(&admin_file).unwrap();
 
-    // 4. Run Rust validator
+    // Run Rust validator
     let rust_report = validate_activity(act, false, false);
-
-    // 5. Run Python validator
-    let python_script = std::path::Path::new("../../../.agents/skills/ln_studio_skill/tools/validate_ln_activity.py");
-    let repo_root = fs::canonicalize(python_script)
-        .expect("Should locate validate_ln_activity.py");
-
-    let py_output = Command::new("python")
-        .arg(&repo_root)
-        .arg(act)
-        .arg("--json")
-        .output()
-        .expect("Should execute Python validator");
-
-    let py_json_str = String::from_utf8_lossy(&py_output.stdout);
-    let py_json: serde_json::Value = serde_json::from_str(&py_json_str)
-        .unwrap_or_else(|_| panic!("Failed to parse Python validator output: {}", py_json_str));
-
-    // Compare results
-    let py_errors = py_json["errors_count"].as_u64().unwrap_or(0);
-    let rust_errors = rust_report.errors().len() as u64;
-
     assert_eq!(
-        rust_errors, py_errors,
-        "Error counts between Rust ({}) and Python ({}) should match!",
-        rust_errors, py_errors
+        rust_report.errors().len(),
+        4,
+        "Expected exact 4 golden errors (2 Single-Line XML + Layer 2 parentGroup + Layer 3 missing label), got: {:?}",
+        rust_report.errors()
     );
 
-    // Verify both detected the missing label txcmg011.desc (Layer 3)
-    let rust_has_missing_label = rust_report.errors().iter().any(|d| d.layer == 3 && d.message.contains("txcmg011.desc"));
-    assert!(rust_has_missing_label, "Rust should detect missing label txcmg011.desc");
+    assert_eq!(
+        rust_report
+            .errors()
+            .iter()
+            .filter(|d| d.layer == 2 && d.message.contains("Component XML must be single-line"))
+            .count(),
+        2,
+        "Rust should detect 2 Single-Line XML violations (Layer 2)"
+    );
 
-    let py_diags = py_json["diagnostics"].as_array().unwrap();
-    let py_has_missing_label = py_diags.iter().any(|d| {
-        let msg = d["message"].as_str().unwrap_or("");
-        msg.contains("Layer 3") && msg.contains("txcmg011.desc")
-    });
-    assert!(py_has_missing_label, "Python should detect missing label txcmg011.desc");
+    assert!(
+        rust_report
+            .errors()
+            .iter()
+            .any(|d| d.layer == 3 && d.message.contains("txcmg011.desc")),
+        "Rust should detect missing label txcmg011.desc (Layer 3)"
+    );
+    assert!(
+        rust_report
+            .errors()
+            .iter()
+            .any(|d| d.layer == 2 && d.message.contains("non-existent parentGroup '999'")),
+        "Rust should detect non-existent parentGroup '999' (Layer 2)"
+    );
 
-    // Verify both detected the non-existent parentGroup 999 (Layer 2)
-    let rust_has_grp_err = rust_report.errors().iter().any(|d| d.layer == 2 && d.message.contains("non-existent parentGroup '999'"));
-    assert!(rust_has_grp_err, "Rust should detect non-existent parentGroup '999'");
+    // 3. Add an unregistered library with a 4GL syntax error inside <expression> (Layer 1 + Layer 4)
+    let lib_path = act.join("tx").join("library").join("cmg").join("txcmg001.lib");
+    fs::create_dir_all(lib_path.parent().unwrap()).unwrap();
+    let lib_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Module><name>txcmg001</name><Source><expression><![CDATA[function extern void bad_fn() { if x = 1 then }]]></expression></Source></DR_Module>"#;
+    fs::write(&lib_path, lib_xml).unwrap();
 
-    let py_has_grp_err = py_diags.iter().any(|d| {
-        let msg = d["message"].as_str().unwrap_or("");
-        msg.contains("Layer 2") && msg.contains("non-existent parentGroup '999'")
-    });
-    assert!(py_has_grp_err, "Python should detect non-existent parentGroup '999'");
+    let report_all_layers = validate_activity(act, false, false);
+    assert!(
+        report_all_layers
+            .diagnostics
+            .iter()
+            .any(|d| d.layer == 1 && d.message.contains("txcmg001.lib")),
+        "Layer 1 should flag unregistered component in .admin: {:?}",
+        report_all_layers.diagnostics
+    );
+    assert!(
+        report_all_layers
+            .errors()
+            .iter()
+            .any(|d| d.layer == 4),
+        "Layer 4 should flag 4GL syntax error in embedded script: {:?}",
+        report_all_layers.errors()
+    );
 }

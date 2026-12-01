@@ -423,11 +423,12 @@ def extract_schema(studio_dir: Path, output_dir: Path) -> Dict[str, Any]:
 
 def main():
     parser = argparse.ArgumentParser(description="Extract Infor LN Studio 10.8 Build 0640 TDE Bytecode Schema")
+    env_studio = os.environ.get("LN_STUDIO_HOME") or os.environ.get("LN_STUDIO_PATH")
     parser.add_argument(
         "--studio-dir",
         type=Path,
-        default=Path(r"D:\LN Studio\April-2026\InforLNStudio_10_8_0_build0640-x86_64"),
-        help="Path to Infor LN Studio installation directory",
+        default=Path(env_studio) if env_studio else None,
+        help="Path to Infor LN Studio installation directory (or set LN_STUDIO_HOME)",
     )
     parser.add_argument(
         "--output-dir",
@@ -436,6 +437,8 @@ def main():
         help="Output directory for generated JSON schemas",
     )
     args = parser.parse_args()
+    if args.studio_dir is None:
+        parser.error("--studio-dir is required (or set LN_STUDIO_HOME).")
 
     extract_schema(args.studio_dir, args.output_dir)
 

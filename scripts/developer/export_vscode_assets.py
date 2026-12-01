@@ -21,9 +21,9 @@ def load_extracted_data(skill_dir: Path) -> Tuple[Dict[str, Any], Dict[str, Any]
     dict_file = skill_dir / "references" / "studio_syntax_completion.json"
 
     if not db_file.exists():
-        raise FileNotFoundError(f"Missing {db_file}. Run tools/extract_studio_knowledge.py first.")
+        raise FileNotFoundError(f"Missing {db_file}. Run scripts/developer/extract_studio_knowledge.py first.")
     if not dict_file.exists():
-        raise FileNotFoundError(f"Missing {dict_file}. Run tools/extract_studio_knowledge.py first.")
+        raise FileNotFoundError(f"Missing {dict_file}. Run scripts/developer/extract_studio_knowledge.py first.")
 
     functions_db = json.loads(db_file.read_text(encoding="utf-8"))
     syntax_dict = json.loads(dict_file.read_text(encoding="utf-8"))

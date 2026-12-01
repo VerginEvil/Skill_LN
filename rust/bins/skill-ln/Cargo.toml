@@ -18,6 +18,7 @@ ln-verify = { path = "../../crates/ln-verify" }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+schemars = { workspace = true }
 serde_yaml = { workspace = true }
 tokio = { workspace = true }
 dirs = { workspace = true }

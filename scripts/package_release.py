@@ -32,12 +32,25 @@ EXCLUDE_NAMES: Set[str] = {
 }
 
 EXCLUDE_EXTS: Set[str] = {
+    ".py",
     ".pyc",
     ".pyo",
     ".pyd",
+    ".class",
+    ".jar",
     ".swp",
     ".swo",
 }
+
+FORBIDDEN_SKILL_EXTS = (".py", ".class", ".jar")
+
+
+def _assert_clean_skill_zip(zip_path: Path) -> None:
+    """Fails packaging if any retired runtime/bytecode file (.py/.class/.jar) entered a skill zip."""
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        bad = [n for n in zf.namelist() if n.lower().endswith(FORBIDDEN_SKILL_EXTS)]
+    if bad:
+        raise RuntimeError(f"{zip_path.name} contains forbidden files: {bad}")
 
 
 def should_exclude(path: Path) -> bool:
@@ -78,6 +91,7 @@ def package_erp_ln_progguide(version_str: str, dist_dir: Path) -> Path:
     print(f"Packaging {target_zip.name} ...")
     with zipfile.ZipFile(target_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         count = zip_directory(skill_dir, zf, "erp-ln-progguide")
+    _assert_clean_skill_zip(target_zip)
     print(f"  -> Added {count} files to {target_zip.name} ({target_zip.stat().st_size:,} bytes)")
     return target_zip
 
@@ -88,6 +102,7 @@ def package_ln_studio_skill(version_str: str, dist_dir: Path) -> Path:
     print(f"Packaging {target_zip.name} ...")
     with zipfile.ZipFile(target_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         count = zip_directory(skill_dir, zf, "ln_studio_skill")
+    _assert_clean_skill_zip(target_zip)
     print(f"  -> Added {count} files to {target_zip.name} ({target_zip.stat().st_size:,} bytes)")
     return target_zip
 
@@ -102,24 +117,41 @@ def package_vscode_assets(version_str: str, dist_dir: Path) -> Path:
     return target_zip
 
 
-def package_skill_ln_binary(version_str: str, dist_dir: Path) -> Optional[Path]:
-    target_bin = Path("C:/Temp/skill_ln_target/release/skill-ln.exe")
-    if not target_bin.exists():
-        target_bin = REPO_ROOT / "rust" / "target" / "release" / "skill-ln.exe"
-    if not target_bin.exists():
-        return None
+def package_skill_ln_binary(
+    version_str: str,
+    dist_dir: Path,
+    require_binary: bool = False,
+) -> List[Path]:
+    candidates = [
+        Path("C:/Temp/skill_ln_target/release/skill-ln.exe"),
+        REPO_ROOT / "rust" / "target" / "release" / "skill-ln.exe",
+    ]
+    target_bin = next((p for p in candidates if p.is_file()), None)
+    if target_bin is None:
+        if require_binary:
+            checked = ", ".join(str(c) for c in candidates)
+            raise FileNotFoundError(f"Release binary skill-ln.exe not found (--require-binary). Checked: {checked}")
+        return []
     target_zip = dist_dir / f"skill-ln-{version_str}-x86_64-pc-windows-msvc.zip"
     print(f"Packaging {target_zip.name} ...")
     with zipfile.ZipFile(target_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(target_bin, "skill-ln.exe")
     print(f"  -> Added skill-ln.exe to {target_zip.name} ({target_zip.stat().st_size:,} bytes)")
-    return target_zip
+    standalone_exe = dist_dir / "skill-ln.exe"
+    shutil.copy2(target_bin, standalone_exe)
+    print(f"  -> Copied standalone {standalone_exe.name} ({standalone_exe.stat().st_size:,} bytes)")
+    return [target_zip, standalone_exe]
 
 
 def main():
     parser = argparse.ArgumentParser(description="Package Skill_LN release assets")
     parser.add_argument("--version", default="v1.0.0", help="Release version tag (e.g. v1.0.0)")
     parser.add_argument("--output-dir", default="dist", help="Output directory for archives")
+    parser.add_argument(
+        "--require-binary",
+        action="store_true",
+        help="Fail if release skill-ln.exe binary cannot be found",
+    )
     args = parser.parse_args()
 
     version_str = args.version.strip()
@@ -137,9 +169,9 @@ def main():
     p1 = package_erp_ln_progguide(version_str, dist_dir)
     p2 = package_ln_studio_skill(version_str, dist_dir)
     p3 = package_vscode_assets(version_str, dist_dir)
-    p4 = package_skill_ln_binary(version_str, dist_dir)
+    p4_list = package_skill_ln_binary(version_str, dist_dir, require_binary=args.require_binary)
 
-    packages = [p for p in (p1, p2, p3, p4) if p is not None]
+    packages = [p for p in (p1, p2, p3, *p4_list) if p is not None]
     print(f"\n[SUCCESS] Successfully packaged {len(packages)} release assets in {dist_dir}:")
     for p in packages:
         print(f"  * {p.name} ({p.stat().st_size / (1024 * 1024):.2f} MB)")

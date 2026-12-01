@@ -1,7 +1,6 @@
 use ln_eclipse_compat::{
     PropertyBucket, ProjectProperties, StudioProjectSettings,
 };
-use std::process::Command;
 use tempfile::tempdir;
 
 #[test]
@@ -68,53 +67,29 @@ fn test_project_properties_and_studio_settings_helpers() {
 }
 
 #[test]
-fn test_python_properties_index_differential_roundtrip() {
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let repo_root = std::path::Path::new(manifest_dir)
-        .parent().unwrap()
-        .parent().unwrap();
-    let py_script = repo_root.join(".agents").join("skills").join("ln_studio_skill").join("tools").join("properties_index.py");
-    if !py_script.exists() {
-        eprintln!("[SKIP] properties_index.py not found at {:?}", py_script);
-        return;
-    }
-
+fn test_properties_index_golden_binary_roundtrip() {
     let dir = tempdir().unwrap();
     let prop_file = dir.path().join("properties.index");
 
     let mut bucket = PropertyBucket::new();
-    bucket.set_property("Label", "dev_natt_v01108-1", "", "");
+    bucket.set_property("Label", "dev_act_v01108-1", "", "");
     bucket.set_property("TaskVersionID", "88219", "", "");
     bucket.set_property("generateComponentSourceFiles", "true", "IStudio_Core", "");
     bucket.save_to_path(&prop_file).unwrap();
 
-    // Verify Python can read it
-    let py_code = format!(
-        r#"
-import sys
-from pathlib import Path
-sys.path.insert(0, r"{}")
-from properties_index import PropertyBucket
+    let raw = std::fs::read(&prop_file).unwrap();
+    // Eclipse PropertyBucket v1 header byte
+    assert_eq!(raw[0], ln_eclipse_compat::properties_index::VERSION);
+    assert!(raw.windows(b"dev_act_v01108-1".len()).any(|w| w == b"dev_act_v01108-1"));
+    assert!(raw.windows(b"IStudio_Core".len()).any(|w| w == b"IStudio_Core"));
 
-b = PropertyBucket.load_from_file(Path(r"{}"))
-print("PY_LABEL:" + str(b.get_property("Label", "")))
-print("PY_TASK:" + str(b.get_property("TaskVersionID", "")))
-print("PY_SETTING:" + str(b.get_property("generateComponentSourceFiles", "IStudio_Core")))
-"#,
-        py_script.parent().unwrap().display(),
-        prop_file.display()
+    let reloaded = PropertyBucket::load_from_path(&prop_file).unwrap();
+    assert_eq!(reloaded, bucket);
+    assert_eq!(reloaded.get_property("Label", "", ""), Some("dev_act_v01108-1"));
+    assert_eq!(reloaded.get_property("TaskVersionID", "", ""), Some("88219"));
+    assert_eq!(
+        reloaded.get_property("generateComponentSourceFiles", "IStudio_Core", ""),
+        Some("true")
     );
-
-    let output = Command::new("python")
-        .args(["-c", &py_code])
-        .output();
-
-    if let Ok(res) = output {
-        if res.status.success() {
-            let stdout = String::from_utf8_lossy(&res.stdout);
-            assert!(stdout.contains("PY_LABEL:dev_natt_v01108-1"));
-            assert!(stdout.contains("PY_TASK:88219"));
-            assert!(stdout.contains("PY_SETTING:true"));
-        }
-    }
+    assert_eq!(reloaded.serialize().unwrap(), raw);
 }

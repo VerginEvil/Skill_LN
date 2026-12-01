@@ -1,6 +1,6 @@
 # Infor LN Studio Declarative Authoring Schema Guide
 
-Specification and guide for generating Infor LN Studio components declaratively from YAML schemas using `tools/ln_component_builder.py` and `tools/ln_schema_parser.py`.
+Specification and guide for generating Infor LN Studio components declaratively from YAML schemas using the native Rust CLI (`skill-ln`).
 
 ---
 
@@ -79,29 +79,26 @@ menus:
 Generate individual components or the entire specification in a single command:
 
 ```bash
-# Validate authoring schema syntax
-python tools/ln_schema_parser.py schema.yaml
-
 # Generate Table, Labels, and Domains
-python tools/ln_component_builder.py table --spec schema.yaml --output-dir ./components
+skill-ln table --spec schema.yaml --output-dir ./components
 
 # Generate Domain XML independently
-python tools/ln_component_builder.py domain --spec schema.yaml --output-dir ./components
+skill-ln domain --spec schema.yaml --output-dir ./components
 
 # Generate Session XML (Maintain, MMT Controller, or Satellite)
-python tools/ln_component_builder.py session --spec schema.yaml --output-dir ./components
+skill-ln session --spec schema.yaml --output-dir ./components
 
 # Generate Library XML (Standard DLL)
-python tools/ln_component_builder.py library --spec schema.yaml --output-dir ./components
+skill-ln library --spec schema.yaml --output-dir ./components
 
 # Generate Menu XML & Labels
-python tools/ln_component_builder.py menu --spec schema.yaml --output-dir ./components
+skill-ln menu --spec schema.yaml --output-dir ./components
 
 # Generate ALL components declared in schema
-python tools/ln_component_builder.py component --spec schema.yaml --output-dir ./components
+skill-ln component --spec schema.yaml --output-dir ./components
 
 # Full autonomous generation pipeline (generate -> sync-admin -> validate --fix -> build)
-python tools/ln_component_builder.py pipeline --spec schema.yaml --output-dir ./components --auto-fix
+skill-ln pipeline --spec schema.yaml --output-dir ./components --auto-fix
 ```
 
 ---

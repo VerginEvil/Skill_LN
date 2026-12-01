@@ -78,7 +78,7 @@ fn parse_argument_bounds(syntax: &str) -> (usize, usize, bool) {
         .collect();
     let min_args = mand_parts.len();
 
-    let clean_total = inside.replace('[', "").replace(']', "");
+    let clean_total = inside.replace(['[', ']'], "");
     let tot_parts: Vec<&str> = clean_total
         .split(',')
         .map(|s| s.trim())
@@ -118,7 +118,7 @@ fn main() {
     let raw_functions: BTreeMap<String, RawFunction> = serde_json::from_str(&fn_db_content).unwrap();
 
     let mut sorted_fns: Vec<RawFunction> = raw_functions.into_values().collect();
-    sorted_fns.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    sorted_fns.sort_by_key(|a| a.name.to_lowercase());
 
     writeln!(f, "pub static ALL_FUNCTIONS: [FunctionEntry; {}] = [", sorted_fns.len()).unwrap();
     for func in &sorted_fns {

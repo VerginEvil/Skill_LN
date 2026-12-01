@@ -24,6 +24,13 @@ jobs:
 
       - name: Set up Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> C:/Temp/skill_ln_target"
 
       - name: Build Native skill-ln Release Binary
         working-directory: rust

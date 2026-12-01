@@ -277,7 +277,7 @@ pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
         };
         if meta_idx.exists() {
             if let Ok(bucket) = PropertyBucket::load_from_path(&meta_idx) {
-                for (_res, map) in &bucket.entries {
+                for map in bucket.entries.values() {
                     for ((_qual, name), val) in map {
                         match name.as_str() {
                             "Label" | "activityUUID" => meta.label_uuid = val.clone(),
@@ -359,13 +359,11 @@ pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
     if meta.label_uuid.is_empty() {
         meta.label_uuid = meta.task_name.clone();
     }
-    if meta.task_context.is_empty() {
-        if folder_name.contains('[') && folder_name.contains(']') {
-            let start = folder_name.find('[').unwrap();
-            let end = folder_name.find(']').unwrap();
-            let proj = folder_name[start + 1..end].trim();
-            meta.task_context = format!("{proj}_dev");
-        }
+    if meta.task_context.is_empty() && folder_name.contains('[') && folder_name.contains(']') {
+        let start = folder_name.find('[').unwrap();
+        let end = folder_name.find(']').unwrap();
+        let proj = folder_name[start + 1..end].trim();
+        meta.task_context = format!("{proj}_dev");
     }
     if meta.development_time_repository_address.is_empty() {
         meta.development_time_repository_address = meta.task_context.clone();
@@ -1000,6 +998,7 @@ pub async fn put_component(
 
 /// Checks in a component via `DR_*.CheckIn` with Pre-Put Script Merge & Non-Empty Source Guardrail,
 /// sets local file to Read-Only, and updates `.admin` via `after_checkin`. Returns `VerificationReceipt`.
+#[allow(clippy::too_many_arguments)]
 pub async fn checkin_component(
     client: &HttpClient,
     comp_type: &str,
@@ -1188,14 +1187,14 @@ pub fn discover_dirty_components(activity_dir: &Path) -> Vec<DiscoveredComponent
     result
 }
 
-fn scan_writable_components(root: &Path, current: &Path, map: &mut HashMap<String, DiscoveredComponent>) {
+fn scan_writable_components(_root: &Path, current: &Path, map: &mut HashMap<String, DiscoveredComponent>) {
     if let Ok(entries) = fs::read_dir(current) {
         for entry in entries.flatten() {
             let p = entry.path();
             if p.is_dir() {
                 if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
                     if !name.starts_with('.') {
-                        scan_writable_components(root, &p, map);
+                        scan_writable_components(_root, &p, map);
                     }
                 }
             } else if p.is_file() {
@@ -1397,14 +1396,14 @@ pub async fn checkin_activity(
     })
 }
 
-fn scan_all_managed_components(root: &Path, current: &Path, map: &mut HashMap<String, DiscoveredComponent>) {
+fn scan_all_managed_components(_root: &Path, current: &Path, map: &mut HashMap<String, DiscoveredComponent>) {
     if let Ok(entries) = fs::read_dir(current) {
         for entry in entries.flatten() {
             let p = entry.path();
             if p.is_dir() {
                 if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
                     if !name.starts_with('.') {
-                        scan_all_managed_components(root, &p, map);
+                        scan_all_managed_components(_root, &p, map);
                     }
                 }
             } else if p.is_file() {
@@ -1531,7 +1530,7 @@ pub fn sync_admin_with_options(activity_dir: &Path, prune: bool) -> Result<SyncA
     for rel in &disk_files {
         if !existing_keys.contains(rel) {
             let is_ro = fs::metadata(activity_dir.join(rel))
-                .map_or(false, |m| m.permissions().readonly());
+                .is_ok_and(|m| m.permissions().readonly());
             if is_ro {
                 admin.after_get(rel);
             } else {

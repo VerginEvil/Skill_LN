@@ -1,5 +1,6 @@
 pub mod protocol;
 pub mod envelope;
+pub mod schemas;
 pub mod tools;
 pub mod server;
 

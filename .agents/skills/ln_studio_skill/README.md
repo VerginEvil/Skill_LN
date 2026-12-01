@@ -5,11 +5,11 @@
 # Infor LN Studio Automation Toolset & Assistant Skill (`ln_studio_skill`)
 
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20Build%200640-0052CC?style=flat)](https://www.infor.com)
-[![MCP Server](https://img.shields.io/badge/MCP-26%20Tools-FF6F00?style=flat)](#5-stage-lifecycle-matrix)
+[![MCP Server](https://img.shields.io/badge/MCP-28%20Tools-FF6F00?style=flat)](#5-stage-lifecycle-matrix)
 [![Rust Binary](https://img.shields.io/badge/CLI-skill--ln%20Rust-DEA584?style=flat)](#overview--modern-architecture)
 [![Generators](https://img.shields.io/badge/Generators-12%20Components-9C27B0?style=flat)](#12-component-archetype-matrix)
 
-> **Self-contained, production-grade intelligence, headless HTTP/JCA connectivity, declarative 12-component modeling, Single-Line TDE XML & label parity, pre-commit SCM automation, and native Model Context Protocol (MCP) servers (`skill-ln mcp-stdio` in Rust + Python fallback) for Infor LN Studio 10.8 (Build 0640, April 2026 tree, Eclipse RCP).**
+> **Self-contained, production-grade intelligence, headless HTTPS/JCA connectivity, declarative 12-component modeling, Single-Line TDE XML & label parity, pre-commit SCM automation, and native Model Context Protocol (MCP) server (`skill-ln mcp-stdio`) powered by Rust Single Source of Truth ([ADR 0028](../../../docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)) for Infor LN Studio 10.8 (Build 0640, April 2026 tree, Eclipse RCP).**
 
 ---
 
@@ -18,7 +18,7 @@
 - [Overview & Modern Architecture](#overview--modern-architecture)
 - [Headless JCA Architecture](#headless-jca-architecture)
 - [AI Agent Configuration Matrix (Claude Desktop, Cursor, Antigravity)](#ai-agent-configuration-matrix)
-- [5-Stage Lifecycle Matrix (26 MCP Tools & 62 CLI Subcommands)](#5-stage-lifecycle-matrix)
+- [5-Stage Lifecycle Matrix (28 MCP Tools & 60+ CLI Subcommands)](#5-stage-lifecycle-matrix)
 - [12-Component Archetype Matrix & Declarative Modeling](#12-component-archetype-matrix)
 - [Enterprise Safety Guardrails & Callouts](#enterprise-safety-guardrails)
   - [Extension Modeler Cloud UI Boundary (ADR 0006)](#extension-modeler-boundary)
@@ -33,15 +33,15 @@
 
 Historically, developing applications and extensions in Infor LN Studio required repetitive manual clicks across heavy Eclipse RCP wizards, modal dialogs, and fragile UI keystrokes. 
 
-`ln_studio_skill` transforms Infor LN Studio into a **headless-capable, automated developer and AI agent ecosystem** powered by a pure-Rust single binary (`skill-ln`) with Python orchestration parity (`tools/`):
+`ln_studio_skill` is a pure-data AI skill backed by the pure-Rust Single Source of Truth binary (`skill-ln`) under `rust/` ([ADR 0021](../../../docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0028](../../../docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)):
 
-1. **Pure-Rust Single Binary (`skill-ln`) & Headless JCA Bridge**: Direct BDE XML communication over HTTPS via native Rust (`ln-jca` / `ln-scm` / `ln-model`) or BYOJ Java bridge (`LNStudioJcaBridge.java`, zero proprietary JARs tracked in Git). Supports workspace auto-inference from `--activity` or CWD with fast fail when ambiguous ([ADR 0021](../../../docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md)).
-2. **3-Tier Automated OAuth2 Token Lifecycle (`ln-auth`, `ln_env_manager.py`)**: Persistent per-workspace token cache at `~/.ln_studio/tokens/<workspace>.json` with a 5-minute safety buffer, silent `refresh_token` renewal in `login --status` / `ln_login`, `cloudenv.prefs` fallback, `connectivity.prefs` sync, Service Account (`saak`/`sask`), and interactive browser / `--manual-auth` fallback.
-3. **Remote Server Explorers & Workspace Reference Sync (`ln_component_explorer.py`, `explorer.rs`)**: Browse remote Applications, Software Projects, Activities, and Components across all 12 types with activity `context_xml` and `*` -> `%` filters, inspect components in-memory, or pull Read-Only copies into `.reference/<type>/` (`sync-reference`) indexing `.tbl`/`.dmn` into `.ln_dd_cache.json`.
+1. **Pure-Rust Single Binary (`skill-ln`) & Headless JCA Transport (`ln-jca`)**: Direct BDE XML communication over HTTPS via native Rust (`ln-jca` / `ln-scm` / `ln-model`, zero runtime Python or Java required). Supports workspace auto-inference from `--activity` or CWD with fast fail when ambiguous. Oracle diffing against Eclipse Studio JARs is available offline via `skill-ln verify-studio-build` and `scripts/developer/java_bridge/LNStudioJcaBridge.java`.
+2. **3-Tier Automated OAuth2 Token Lifecycle (`ln-auth`)**: Persistent per-workspace token cache at `~/.ln_studio/tokens/<workspace>.json` with a 5-minute safety buffer, silent `refresh_token` renewal in `login --status` / `ln_login`, `cloudenv.prefs` fallback, `connectivity.prefs` sync, Service Account (`saak`/`sask`), and interactive browser / `oob://` capture fallback.
+3. **Remote Server Explorers & Workspace Reference Sync (`ln-scm`)**: Browse remote Applications, Software Projects, Activities, and Components across all 12 types with activity `context_xml` and `*` -> `%` filters, inspect components in-memory, or pull Read-Only copies into `.reference/<type>/` (`sync-reference`) indexing `.tbl`/`.dmn` into `.ln_dd_cache.json`.
 4. **Complete 12-Component Single-Line TDE XML Modeling & Label Parity ([ADR 0023](../../../docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Declarative generation for `.tbl`, `.ses`, `.dmn`, `.lib`, `.mnu`, `.lbl`, `.rpt`, `.msg`, `.qst`/`.que`, `.fnc`/`.fun`, `.add`, and `.bus` with `standalone="no"` Single-Line TDE XML, CDATA-safe compaction, `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` prefix stripping, and cross-package label probing.
 5. **Pre-Commit SCM Engine, `deploy-test`, `prepare-end-activity` & `sync-activity`**: Recognizes Activity-Based Cloud SCM (`.indexes/properties.index`), automatically runs `DR_Create -> CheckOut -> Put/CheckIn` for new components, executes `VSC.executeVSC` (`<packageCombination>` + `ValidateDevelopmentActivity`), supports `--mode compile-only|schema-crdd`, and refreshes server-committed VRC components post-commit via `sync-activity` without overwriting local `CheckedOut`/`Dirty` edits.
-6. **Strict Human-in-the-Loop Commit Gate ([ADR 0007](../../../docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))**: Hard-blocks `End Activity` / `CloseTask` / `FinalizeActivity` in CLI, MCP, and Java protocol layers.
-7. **26-Tool Stdio MCP Server (`skill-ln mcp-stdio` & `ln_studio_mcp.py`)**: Exposes 4 consolidated high-efficiency tools (`ln_project_activity`, `ln_code_intelligence`, `ln_version_diff`, `ln_adhoc_compile`) + 22 granular tools via JSON-RPC 2.0 stdio.
+6. **Strict Human-in-the-Loop Commit Gate ([ADR 0007](../../../docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))**: Hard-blocks `End Activity` / `CloseTask` / `FinalizeActivity` in CLI and MCP layers.
+7. **28-Tool Schema-Driven Stdio MCP Server (`skill-ln mcp-stdio`)**: Generates JSON Schema (`schemars`) for all 28 tools (4 consolidated high-efficiency tools + 24 granular tools) over JSON-RPC 2.0 stdio, verifiable via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -54,23 +54,18 @@ flowchart TD
         DEV["Developer Terminal\n(CLI Commands)"]
     end
 
-    subgraph EntryLayers["Orchestration Layer (Rust Primary + Python Parity)"]
-        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio / ln_studio_mcp.py - 26 Tools)"]
-        CLI["Master Orchestrator CLI\n(skill-ln / ln_component_builder.py - 62 Subcmds)"]
+    subgraph EntryLayers["Native Rust Single Binary (skill-ln)"]
+        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 28 schemars Tools)"]
+        CLI["Master Orchestrator CLI\n(skill-ln <subcommand>)"]
     end
 
-    subgraph CoreEngines["ln_studio_skill Core Engines"]
-        ENV["Environment & .ionapi Manager\n(Token Cache, cloudenv.prefs, connectivity.prefs)"]
-        EXPLORE["Remote Server Explorers\n(Projects, Activities, 12-Component Explorer)"]
-        GEN["12-Component Declarative Generator & Cloner\n(.tbl, .ses, .dmn, .lib, .mnu, .lbl, .rpt, .msg, .qst, .fnc, .add)"]
-        SCM["Pre-Commit SCM Engine\n(Get, CheckOut, Uncheckout, Put, CheckIn)"]
+    subgraph CoreEngines["Rust Workspace Crates (rust/crates/)"]
+        ENV["ln-auth\n(Token Cache, cloudenv.prefs, connectivity.prefs)"]
+        JCA["ln-jca & ln-daemon\n(HTTPS BDE Client & Session Daemon)"]
+        GEN["ln-model\n(12-Component Single-Line TDE XML Generators & Validator)"]
+        SCM["ln-scm\n(Explorers, Get, CheckOut, Put, CheckIn, VRC Sync)"]
         GATE["Human Commit Gate\nHard-Blocks End Activity | prepare-end-activity"]
-        VAL["4-Layer Static Activity Validator\n(SCM, XML, Cross-References, 4GL Offline)"]
-    end
-
-    subgraph Bridge["Headless Java JCA Daemon (JDK 11)"]
-        JCA["LNStudioJcaBridge.java\n(JCAAdapter4ERPln-10.8.10.jar + lnstudio_commoncore.jar)"]
-        AUTH["OAuth2 Token Refresher\n(Desktop oob Catcher & Service Accounts)"]
+        LINT["ln-linter & ln-kb\n(25-Rule 4GL Auditor & Multi-Skill Search)"]
     end
 
     subgraph Server["Infor LN Server / CloudSuite (HTTPS / XML BDE)"]
@@ -83,23 +78,20 @@ flowchart TD
     DEV --> CLI
 
     MCP --> ENV
-    MCP --> EXPLORE
+    MCP --> JCA
     MCP --> GEN
     MCP --> SCM
     MCP --> GATE
-    MCP --> VAL
 
     CLI --> ENV
-    CLI --> EXPLORE
+    CLI --> JCA
     CLI --> GEN
     CLI --> SCM
     CLI --> GATE
-    CLI --> VAL
+    CLI --> LINT
 
     ENV --> JCA
-    EXPLORE --> JCA
     SCM --> JCA
-    JCA --> AUTH
 
     JCA -- "HTTPS / XML BDE" --> BDE_PROJ
     JCA -- "HTTPS / XML BDE" --> BDE_EXP
@@ -110,7 +102,7 @@ flowchart TD
     classDef purple fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px;
     classDef red fill:#ffebee,stroke:#e53935,stroke-width:2px;
     class Clients,EntryLayers blue;
-    class CoreEngines,Bridge orange;
+    class CoreEngines orange;
     class GATE red;
     class Server purple;
 ```
@@ -119,14 +111,14 @@ flowchart TD
 
 ## AI Agent Configuration Matrix
 
-Connect your AI Coding Agent directly to Infor LN Studio via native Stdio MCP. Choose your environment below and copy the snippet into your client configuration:
+Connect your AI Coding Agent directly to Infor LN Studio via the native Rust Stdio MCP server:
 
-### 1. Native Rust MCP Registration (Recommended)
+### 1. Automated Client Registration (Recommended)
 ```bash
 skill-ln mcp-setup --client claude --apply   # or cursor | antigravity | generic
 ```
 
-### 2. Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`)
+### 2. Claude Desktop / Cursor Manual Snippet (`claude_desktop_config.json` / `.cursor/mcp.json`)
 ```json
 {
   "mcpServers": {
@@ -138,28 +130,11 @@ skill-ln mcp-setup --client claude --apply   # or cursor | antigravity | generic
 }
 ```
 
-### 3. Python Fallback (`.cursor/mcp.json` / Generic Stdio)
-```json
-{
-  "mcpServers": {
-    "infor-ln-studio": {
-      "command": "python",
-      "args": [
-        "<repo_root>/.agents/skills/ln_studio_skill/tools/ln_studio_mcp.py"
-      ],
-      "env": {
-        "PYTHONIOENCODING": "utf-8"
-      }
-    }
-  }
-}
-```
-
 ---
 
 ## 5-Stage Lifecycle Matrix
 
-All 26 MCP tools (4 consolidated high-efficiency + 22 granular tools; see [MCP Tools Reference](references/MCP_TOOLS_REFERENCE.md)) and 62 `skill-ln` CLI subcommands (see [CLI Reference](references/CLI_REFERENCE.md)) map across 5 lifecycle phases:
+All **28 MCP tools** (4 consolidated high-efficiency + 24 granular tools; see [MCP Tools Reference](references/MCP_TOOLS_REFERENCE.md)) and native `skill-ln` CLI subcommands (see [CLI Reference](references/CLI_REFERENCE.md)) map across 5 lifecycle phases:
 
 | Stage / Lifecycle | MCP Tool Name | CLI Subcommand (`skill-ln`) | Description & Safety Guardrail |
 |---|---|---|---|
@@ -186,18 +161,18 @@ All 26 MCP tools (4 consolidated high-efficiency + 22 granular tools; see [MCP T
 
 | Component Type | Extension | Ecore Datatype ID | CLI Generator Flag | CLI Command Example |
 |---|---|---|---|---|
-| **Table** | `.tbl` | Ecore Model 1-14 | `table` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py table --spec schema.yaml` |
-| **Session** | `.ses` | Type 1-4, MMT | `session` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py session --spec schema.yaml` |
-| **Domain** | `.dmn` | Byte, Long, String, Enum | `domain` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py domain --spec schema.yaml` |
-| **Library** | `.lib` | DLL / Extension | `library` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py library --spec schema.yaml` |
-| **Menu** | `.mnu` | Menu Hierarchy | `menu` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py menu --spec schema.yaml` |
-| **Label** | `.lbl` | Multi-language | `label` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py label --code txcmg011.lbl --desc "Batch"` |
-| **Report** | `.rpt` | Layout & Data Source | `report` / `clone-component` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py clone-component --source-type report ...` |
-| **Message** | `.msg` | Severity Levels | `message` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py message --code txcmg0001 --desc "Invalid"` |
-| **Question** | `.qst` | Yes/No/Cancel | `question` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py question --code txcmg0002 --desc "Proceed?"` |
-| **Function** | `.fnc` | Reusable Include | `function` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py function --code txcmgfnc01 --desc "Calc"` |
-| **Additional File** | `.add` | Text / Binary Asset | `additional` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py additional --code txcmgcfg --desc "Config"` |
-| **MMT Controller** | `.ses` | Type 2 MMT | `session` | `python .agents/skills/ln_studio_skill/tools/ln_component_builder.py session --spec mmt_spec.yaml` |
+| **Table** | `.tbl` | Ecore Model 1-14 | `table` | `skill-ln table --spec schema.yaml` |
+| **Session** | `.ses` | Type 1-4, MMT | `session` | `skill-ln session --spec schema.yaml` |
+| **Domain** | `.dmn` | Byte, Long, String, Enum | `domain` | `skill-ln domain --spec schema.yaml` |
+| **Library** | `.lib` | DLL / Extension | `library` | `skill-ln library --spec schema.yaml` |
+| **Menu** | `.mnu` | Menu Hierarchy | `menu` | `skill-ln menu --spec schema.yaml` |
+| **Label** | `.lbl` | Multi-language | `label` | `skill-ln component --spec schema.yaml` |
+| **Report** | `.rpt` | Layout & Data Source | `report` / `clone-component` | `skill-ln clone-component --source-type report ...` |
+| **Message** | `.msg` | Severity Levels | `message` | `skill-ln message --code txcmg0001 --text "Invalid" --activity ACT_DEV_001` |
+| **Question** | `.qst` | Yes/No/Cancel | `question` | `skill-ln question --code txcmg0002 --text "Proceed?" --activity ACT_DEV_001` |
+| **Function** | `.fnc` | Reusable Include | `function` | `skill-ln function --code txcmgfnc01 --activity ACT_DEV_001` |
+| **Additional File** | `.add` | Text / Binary Asset | `additional` | `skill-ln additional --code txcmgcfg --activity ACT_DEV_001` |
+| **MMT Controller** | `.ses` | Type 2 MMT | `session` | `skill-ln session --spec mmt_spec.yaml` |
 
 ### Consolidated Declarative YAML Specification (`schema.yaml`)
 
@@ -292,39 +267,39 @@ sessions:
 # -------------------------------------------------------------
 # 1. Environment & Workspace Management
 # -------------------------------------------------------------
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py environments
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py connect --ionapi credentials/PRD_ENV.ionapi --workspace PRD_ENV
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py workspace --list-workspaces
+skill-ln environments
+skill-ln connect --ionapi credentials/PRD_ENV.ionapi --workspace PRD_ENV
+skill-ln workspace --list
 
 # -------------------------------------------------------------
 # 2. Remote Server Explorers
 # -------------------------------------------------------------
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py project --list
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py activity --list --project PROJ_CUSTOM_01
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py activity --create ACT_DEV_001 --project PROJ_CUSTOM_01 --desc "New Feature" --bootstrap
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py clean-activity --project PROJ_CUSTOM_01 --activity-id ACT_DEV_001
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py explorer --type table --filter "tx*" --project PROJ_CUSTOM_01
+skill-ln project
+skill-ln project-info --project PROJ_CUSTOM_01
+skill-ln new-activity --project PROJ_CUSTOM_01 --task ACT_DEV_001 --desc "New Feature"
+skill-ln clean-activity --project PROJ_CUSTOM_01 --task ACT_DEV_001
+skill-ln explorer --type table --filter "tx*" --project PROJ_CUSTOM_01
 
 # -------------------------------------------------------------
 # 3. Declarative Component Modeling & Cloning
 # -------------------------------------------------------------
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py table --spec schema.yaml --output-dir .
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py session --spec schema.yaml --output-dir .
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py clone-component --source-type report --source-name tdsls440101000 --target-name txsls440101000 --activity ACT_DEV_001
+skill-ln table --spec schema.yaml --output-dir .
+skill-ln session --spec schema.yaml --output-dir .
+skill-ln clone-component --source-type report --source-name tdsls440101000 --target-name txsls440101000 --activity ACT_DEV_001
 
 # -------------------------------------------------------------
 # 4. SCM, Reference Sync & Automated deploy-test Pipeline
 # -------------------------------------------------------------
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py sync-reference --type table --name "tdsls40*" --workspace PRD_ENV
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py checkout-component --type table --name txcmg011 --activity ACT_DEV_001 --comment "Modify batch"
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py checkin-component --type table --name txcmg011 --activity ACT_DEV_001 --comment "Updated"
+skill-ln sync-reference --type table --name "tdsls40*" --workspace PRD_ENV
+skill-ln checkout-component --type table --name txcmg011 --activity ACT_DEV_001
+skill-ln checkin-component --type table --name txcmg011 --activity ACT_DEV_001 --comment "Updated"
 
 # Safe Script-Only Deploy & Test (Default: Put -> Compile -> VSC -> CheckIn):
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode compile-only --comment "Deploy script"
+skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode compile-only --comment "Deploy script"
 
 # Full Schema Reconfiguration (Put -> Compile -> CRDD -> CreateTables -> VSC -> CheckIn):
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd --dry-run
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd --comment "Deploy schema"
+skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd --dry-run
+skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd --comment "Deploy schema"
 
 # -------------------------------------------------------------
 # 5. Verification, Pre-Commit Gates & Post-Commit VRC Sync
@@ -338,41 +313,28 @@ skill-ln sync-activity --activity ACT_DEV_001
 
 ## Automated Test Suite
 
-Run the unified repository checks (Python syntax, layout compliance, markdown lint, **363 Python tests**, **174 Rust tests**, and `skill-ln.exe` smoke test):
+Run the unified repository checks (syntax, layout, markdown/hygiene lint, 28-tool `export-mcp-schema` parity, Clippy `-D warnings`, full Rust workspace tests, Dev/CI Python tests, and `skill-ln.exe` smoke checks):
 
 ```bash
 python scripts/run_checks.py --sync-skill
 ```
 
-Or run `ln_studio_skill` Python tests individually:
+Or run native Rust workspace tests directly (hermetic, zero Python/Java dependency):
 
 ```bash
-python -m unittest discover -s .agents/skills/ln_studio_skill/tools/tests -p "test_*.py"
+Push-Location rust; cargo test --workspace; Pop-Location
 ```
 
 ---
 
 ## Directory Layout
 
+`ln_studio_skill/` is a pure-data skill consumed by `skill-ln` (Rust runtime lives in `rust/`):
+
 ```text
 ln_studio_skill/
 ├── SKILL.md                          # AI agent skill definition (<= 80 lines)
 ├── README.md                         # Dedicated toolset & MCP documentation
-├── references/                       # CLI, MCP, Schema, XML, DAL2 & UI Script guides
-└── tools/
-    ├── ln_component_builder.py       # Python Master CLI (57 subcommands)
-    ├── ln_studio_mcp.py              # Python Stdio MCP Server (26 tools)
-    ├── ln_env_manager.py             # .ionapi, cloudenv/connectivity.prefs & OAuth2 refresh
-    ├── ln_server_client.py           # Headless JCA client & MockJcaTransport
-    ├── ln_project_activity_manager.py# Software Projects & Activity Explorer manager
-    ├── ln_component_explorer.py      # 12-component explorer, get, inspect, clone
-    ├── ln_scm_engine.py              # Pre-Commit SCM Engine (DR_Create, CheckOut, Put, CheckIn)
-    ├── ln_build_pipeline.py          # Remote build, VSC, CRDD, deploy-test, sync-activity
-    ├── ln_extension_manager.py       # Extension Modeler local project workflow (ADR 0006)
-    ├── validate_ln_activity.py       # 4-Layer static/online activity validator & safe --fix
-    ├── check_4gl_script.py           # Offline 4GL script syntax inspector
-    ├── scm_guardrails.py             # Read-Only, Extension & Activity Cloud SCM guardrails
-    ├── admin_sync.py                 # 12-extension .admin SCM cache synchronizer
-    ├── generate_ln_*.py              # 12-Component Single-Line TDE XML generators
-    └── tests/                        # 323 Python unit tests
+├── references/                       # CLI, MCP, Schema, XML, Studio Guide & UI Script docs
+└── templates/                        # Component YAML & XML authoring templates
 ```

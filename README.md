@@ -3,19 +3,20 @@
 [![CI](https://github.com/VerginEvil/Skill_LN/actions/workflows/ci.yml/badge.svg)](https://github.com/VerginEvil/Skill_LN/actions/workflows/ci.yml)
 [![Releases](https://img.shields.io/github/v/release/VerginEvil/Skill_LN?style=flat&logo=github)](https://github.com/VerginEvil/Skill_LN/releases)
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20Build%200640-0052CC?style=flat)](https://www.infor.com)
-[![MCP Server](https://img.shields.io/badge/MCP-26%20Tools-FF6F00?style=flat)](.agents/skills/ln_studio_skill/README.md#5-stage-lifecycle-matrix)
+[![MCP Server](https://img.shields.io/badge/MCP-28%20Tools-FF6F00?style=flat)](.agents/skills/ln_studio_skill/README.md#5-stage-lifecycle-matrix)
 [![Rust Binary](https://img.shields.io/badge/CLI-skill--ln%20Rust-DEA584?style=flat)](#end-to-end-system-architecture)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat)](LICENSE)
 
 > **Unshackle Infor ERP LN Development from the Heavy Eclipse GUI — Built for Terminal & AI Agents.**  
-> A unified, pure-Rust single binary (`skill-ln`) and Python automation toolchain delivering bshell intelligence, headless JCA 1.6 modeling, Single-Line TDE XML parity, pre-commit SCM automation, VRC sync, and 4GL/DAL static verification for Infor ERP LN & CloudSuite (Studio 10.8 Build 0640, April 2026 tree).
+> A unified, pure-Rust Single Source of Truth binary (`skill-ln`) delivering bshell & Studio knowledge search, headless JCA 1.6 modeling, Single-Line TDE XML parity, pre-commit SCM automation, VRC sync, and 25-rule 4GL/DAL static verification for Infor ERP LN & CloudSuite (Studio 10.8 Build 0640, April 2026 tree).
 
 ---
 
 ### 📦 Pre-Packaged Release Bundles
-Download standalone zip packages ready for immediate import without cloning the full repository:  
-[📚 **Guide & Auditor (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/erp-ln-progguide.zip) • 
-[🛠 **Studio Automation & MCP (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/ln_studio_skill.zip) • 
+Download standalone zip packages and native Windows x64 binary ready for immediate use without cloning the full repository:  
+[⚡ **skill-ln.exe (Windows x64)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/skill-ln.exe) • 
+[📚 **Guide & Knowledge (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/erp-ln-progguide.zip) • 
+[🛠 **Studio Skill & MCP Docs (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/ln_studio_skill.zip) • 
 [🎨 **VS Code Grammar (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/skill-ln-vscode.zip) • 
 [🏷️ **All Release Notes**](CHANGELOG.md)
 
@@ -38,17 +39,17 @@ Skill_LN solves the high complexity, friction, and fragility of developing on **
 | 🛠 [Pillar 1: Studio Automation & MCP](.agents/skills/ln_studio_skill/README.md) | 📚 [Pillar 2: Knowledge Base & Linter](.agents/skills/erp-ln-progguide/README.md) | 🎨 [Pillar 3: VS Code Assets](export/vscode/README.md) |
 |---|---|---|
 | **Headless JCA & AI Agent Orchestration** | **5,700+ Pages Reference & Static Linter** | **Production IDE Language Pack** |
-| • Native Rust `skill-ln` CLI (62 subcmds) + Python parity | • 5,700+ Pages Converted Markdown | • TextMate Syntax Grammar (`.tmLanguage.json`) |
+| • Native Rust `skill-ln` CLI (Single Source of Truth) | • 5,700+ Pages Converted Markdown | • TextMate Syntax Grammar (`.tmLanguage.json`) |
 | • `.ionapi` OAuth2 Cache, Silent Refresh & Prefs Sync | • 2,266 Bshell Functions with Cloud Trust | • 19 Official Baan 4GL & DAL2 Snippets |
-| • Remote Server Explorers & `.reference/` DD Sync | • Static Linter (`skill-ln audit-4gl` / `audit_4gl.py`) | • Language Configuration (Folding/Pairs) |
-| • 12-Component Single-Line TDE XML Generators | • 25+ AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
+| • Remote Server Explorers & `.reference/` DD Sync | • Static Linter (`skill-ln audit-4gl`) | • Language Configuration (Folding/Pairs) |
+| • 12-Component Single-Line TDE XML Generators | • 25 AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
 | • Pre-Commit SCM, `deploy-test`, `VSC`, `sync-activity` | • 6 Architectural Cookbooks (DAL2, SoC) | • Ready to Package into VSIX / Language Server |
-| • Native Stdio MCP Server (26 Tools) | • Token-Efficient Single-Line Grep Index | • Full Preprocessor & Embedded SQL Support |
+| • Schema-Driven Stdio MCP Server (28 `schemars` Tools) | • Multi-Skill Search (`fn-search` / `doc-search`) | • Full Preprocessor & Embedded SQL Support |
 
 1. **[Infor LN Studio Automation Toolset & Native MCP Server](.agents/skills/ln_studio_skill/README.md)** (`.agents/skills/ln_studio_skill/` & `rust/`):  
-   Native Rust CLI/MCP single binary (`skill-ln`, 62 subcommands, 26 Stdio MCP tools) with full Python orchestration parity (`ln_component_builder.py`, `ln_studio_mcp.py`). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md)).
+   Native Rust CLI/MCP single binary (`skill-ln`, 28 `schemars`-validated Stdio MCP tools) with zero runtime Python or Java dependency ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md)).
 2. **[Baan 4GL Programmer's Guide, Dev Tools & Standalone Audit Engine](.agents/skills/erp-ln-progguide/README.md)** (`.agents/skills/erp-ln-progguide/`):  
-   Over 5,700 converted Markdown reference pages covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, 1,833 public interfaces / process extensions, AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools (2016), a 6-part architectural Best Practices Cookbook suite, official Studio script templates, and a zero-dependency **Standalone 4GL & DAL Audit Engine** (`skill-ln audit-4gl` / `scripts/audit_4gl.py`) enforcing 25+ static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md)).
+   Over 5,700 converted Markdown reference pages covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, 1,833 public interfaces / process extensions, AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools (2016), a 6-part architectural Best Practices Cookbook suite, official Studio script templates, and the native Rust **4GL & DAL Audit Engine** (`skill-ln audit-4gl` via `ln-linter`) enforcing 25 static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md)).
 3. **[VS Code Extension Production-Ready Assets](export/vscode/README.md)** (`export/vscode/`):  
    Production-grade TextMate grammar (`tmLanguage.json`), 19 rich code snippets (`.code-snippets`), language configuration, and hover/completion catalog covering 2,491 symbols, ready for immediate packaging into VS Code extensions or language servers.
 
@@ -63,31 +64,31 @@ flowchart TD
         AGENT["AI Coding Agent\n(Claude Code / Cursor / Antigravity)"]
     end
 
-    subgraph EntryLayers["Dual Entry Points (Rust Primary + Python Parity)"]
-        CLI["Master CLI Orchestrator\n(skill-ln / ln_component_builder.py)"]
-        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio / ln_studio_mcp.py - 26 Tools)"]
+    subgraph EntryLayers["Native Rust Single Binary (skill-ln)"]
+        CLI["Master CLI Orchestrator\n(skill-ln <subcommand>)"]
+        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 28 schemars Tools)"]
     end
 
-    subgraph StudioToolchain["Pillar 1: ln_studio_skill (Self-Contained)"]
-        ENV["Environment & .ionapi Manager\n(OAuth2 Token Cache + cloudenv.prefs)"]
-        EXPLORERS["Remote Server Explorers\n(Software Projects, Activities, 12-Type Components)"]
-        GEN12["12-Component Declarative Generator & Cloner\n(.tbl .ses .dmn .lib .mnu .lbl .rpt .msg .qst .fnc .add)"]
-        SCM["Pre-Commit SCM Engine & deploy-test\n(Get, CheckOut, Put, Compile, CRDD, CheckIn)"]
+    subgraph StudioToolchain["Rust Studio & SCM Crates (rust/crates/)"]
+        ENV["ln-auth\n(OAuth2 Token Cache + cloudenv.prefs)"]
+        EXPLORERS["ln-scm Explorers\n(Software Projects, Activities, 12-Type Components)"]
+        GEN12["ln-model Generators\n(.tbl .ses .dmn .lib .mnu .lbl .rpt .msg .qst .fnc .add)"]
+        SCM["ln-scm Engine & deploy-test\n(Get, CheckOut, Put, Compile, CRDD, CheckIn)"]
         GATE["Human Commit Gate\nHard-Blocks End Activity | prepare-end-activity"]
-        VAL4["4-Layer Static Activity Validator\n(SCM, XML, Cross-References, 4GL Offline)"]
+        VAL4["4-Layer Activity Validator\n(SCM, XML, Cross-References, 4GL Offline)"]
     end
 
-    subgraph KnowledgeAuditor["Pillar 2: erp-ln-progguide"]
+    subgraph KnowledgeAuditor["Knowledge Base & Linter (erp-ln-progguide + ln-kb/ln-linter)"]
         FINDEX["FUNCTION_INDEX.md\nSingle-line Grep Catalog"]
         FDB["functions_db.json\n2,266 Bshell Functions + Cloud Trust"]
         COOKBOOKS["6 Architectural Cookbooks\nDAL2, SoC, SQL, Domains, MMT, Caveats"]
         DEVTOOLS["13 Development Tools Chapters\nData Dictionaries, crdd, SCM, PMC"]
-        AUDITOR["Standalone 4GL Audit Engine\n(scripts/audit_4gl.py - Zero Dependencies)"]
+        AUDITOR["Native Rust 4GL Audit Engine\n(skill-ln audit-4gl - 25 Rules)"]
     end
 
-    subgraph JcaBridgeDaemon["Headless JCA Bridge Daemon (JDK 11)"]
-        JCA["LNStudioJcaBridge.java\n(JCAAdapter4ERPln-10.8.10.jar)"]
-        OAUTH["OAuth2 Token Refresher\n(Desktop oob Catcher & Service Accounts)"]
+    subgraph Transport["Native HTTPS BDE Transport (ln-jca & ln-daemon)"]
+        JCA["ln-jca\n(Direct HTTPS / XML BDE - Zero JDK Required)"]
+        OAUTH["OAuth2 Token Refresher\n(oob:// SSO & Service Accounts)"]
     end
 
     subgraph InforServer["Infor LN CloudSuite / Enterprise Server"]
@@ -113,7 +114,7 @@ flowchart TD
     MCP --> GATE
     MCP --> VAL4
 
-    AGENT -. "Grep Lookup" .-> FINDEX
+    AGENT -. "Grep / doc-search" .-> FINDEX
     AGENT -. "Read Rules" .-> COOKBOOKS
     VAL4 -. "Invoke Rules" .-> AUDITOR
     USER -. "Offline Audit" .-> AUDITOR
@@ -137,7 +138,7 @@ flowchart TD
     class StudioToolchain orange;
     class GATE red;
     class KnowledgeAuditor green;
-    class JcaBridgeDaemon,InforServer purple;
+    class Transport,InforServer purple;
 ```
 
 ---
@@ -154,9 +155,9 @@ flowchart TD
 | **Compiler Error Diagnosis** | ❌ Reading binary `.markers` file in Eclipse GUI | ✅ Line-accurate errors parsed directly from server XML response |
 | **Safety & SCM Gate** | ❌ Accidental activity closure without verification | ✅ Hard-blocked `end-activity` with `prepare-end-activity` handoff |
 | **Extension Modeler Boundary** | ❌ Confusing SCM error when checking out extensions | ✅ Authoritative guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md)) & local hook extractor |
-| **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 25+ rule 4GL linter |
+| **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 25-rule 4GL linter |
 | **Post-Commit VRC Sync** | ❌ Manual re-fetch risking overwrite of local edits | ✅ `sync-activity` refreshes committed files keeping `Dirty`/`CheckedOut` edits |
-| **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 26 tools (`skill-ln mcp-stdio`) |
+| **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 28 `schemars` tools (`skill-ln mcp-stdio`) |
 
 ---
 
@@ -168,8 +169,6 @@ Experience Skill_LN immediately through a three-step progressive onboarding path
 Lint any Baan 4GL, DAL2, or User Exit script offline:
 ```bash
 skill-ln audit-4gl <script_path>.4gl --mode dal2 --cloud
-# or offline Python fallback:
-python .agents/skills/erp-ln-progguide/scripts/audit_4gl.py <script_path>.4gl --mode dal2 --cloud
 ```
 *Detects syntax mismatches, direct database mutations in UI scripts (`DAL004`), float equality hazards (`CAV001`), runtime DAL bugs (`EXT004`/`DAL006`), and untrusted cloud functions.*
 
@@ -182,7 +181,7 @@ skill-ln login --workspace PRD_ENV --status
 *Validates HTTPS BDE connectivity, refreshes OAuth2 tokens silently when possible, syncs Eclipse `cloudenv`/`connectivity.prefs`, and caches credentials at `~/.ln_studio/tokens/`.*
 
 ### Step 3: Launch Native AI Agent MCP Server
-Connect your AI Coding Agent (Claude Desktop, Cursor, Antigravity) to Infor LN via 26 Stdio MCP tools:
+Connect your AI Coding Agent (Claude Desktop, Cursor, Antigravity) to Infor LN via 28 Stdio MCP tools:
 ```bash
 skill-ln mcp-setup --client claude --apply
 # or
@@ -194,7 +193,7 @@ skill-ln mcp-setup --client cursor --apply
 
 ## What's New in Recent Major Updates
 
-- **Pure-Rust Single Binary (`skill-ln`) & Home Repo Architecture ([ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0022](docs/adr/0022-home-repo-pattern-and-antigravity-layout.md))**: Native Rust CLI (`62 subcommands`) + `26-tool` MCP server across 9 workspace crates (`ln-auth`, `ln-daemon`, `ln-eclipse-compat`, `ln-jca`, `ln-kb`, `ln-linter`, `ln-model`, `ln-scm`, `ln-verify`) with Antigravity global skill sync (`--sync-skill`).
+- **100% Native Rust Single Source of Truth (`skill-ln`) ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md))**: Retired Python runtime parity under `.agents/skills/`, introduced `schemars`-driven 28-tool MCP schema validation + `export-mcp-schema`, multi-skill `doc-search` (`progguide`/`studio`/`all`), Pure-Rust golden fixtures, and automated Windows x64 `skill-ln.exe` release packaging.
 - **Label Parity, Cloud SCM & VRC Sync Hardening ([ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Single-Line TDE XML invariant, parameterized `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` stripping, Activity-Based Cloud SCM detection, seamless `DR_Create -> CheckOut -> Put/CheckIn`, `VSC.executeVSC`, and post-End-Activity `sync-activity`.
 - **Enterprise Safety Hardening**: Authoritative Extension Modeler read-only guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md)) and hard-blocked human commit gates ([ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md)).
 
@@ -229,16 +228,16 @@ skill-ln mcp-setup --client cursor --apply
 Located in [`.agents/skills/ln_studio_skill/`](.agents/skills/ln_studio_skill/README.md).
 
 ### Key Capabilities
-- **Headless JCA 1.6 Connectivity**: Connects directly to Infor LN Enterprise Server / CloudSuite via BDE XML protocol on JDK 11.
+- **Headless JCA 1.6 Connectivity**: Connects directly to Infor LN Enterprise Server / CloudSuite via native Rust HTTPS BDE XML (`ln-jca`, zero JDK required).
 - **All 12 Component Types Supported**: High-fidelity Ecore XML generation matching official Build 0640 schemas.
 - **Pre-Commit SCM Engine**: Automated Check-Out, Uncheckout, Put, Check-In, and `deploy-test` composite testing on Activity VRC.
 - **Four-Layer Static Activity Verification**: Audits `.admin`, XML schema facets, `.lbl` cross-references, and 4GL script syntax with safe `--fix`.
-- **Native Stdio MCP Server (26 Tools)**: Full parity between `skill-ln mcp-stdio` and `ln_studio_mcp.py`, returning unified JSON tool envelopes.
+- **Native Stdio MCP Server (28 Tools)**: Schema-driven Rust `skill-ln mcp-stdio` returning unified JSON tool envelopes.
 
 <details>
-<summary><b>View 26 Native MCP Tools & CLI Command Summary</b></summary>
+<summary><b>View 28 Native MCP Tools & CLI Command Summary</b></summary>
 
-### 26 Registered MCP Tools (4 Consolidated + 22 Detailed)
+### 28 Registered MCP Tools (4 Consolidated + 24 Detailed)
 | MCP Tool Name | Lifecycle Phase | Action Description |
 |---|---|---|
 | `ln_project_activity` | Consolidated | Project info, list/create/open/clean activities, move/clean components |
@@ -259,6 +258,8 @@ Located in [`.agents/skills/ln_studio_skill/`](.agents/skills/ln_studio_skill/RE
 | `ln_sync_reference` | 3. Modeling & Cloning | Pull read-only server references & auto-index `.ln_dd_cache.json` |
 | `ln_checkout_component` | 4. SCM & Cloud Testing | Check out component on server (hard-blocks Extension Modeler `tx*` objects) |
 | `ln_uncheckout_component` | 4. SCM & Cloud Testing | Revert component lock on server and restore local Read-Only copy |
+| `ln_put_component` | 4. SCM & Cloud Testing | Upload modified XML to server workarea (`DR_*.Put`) keeping `CheckedOut` |
+| `ln_compile_component` | 4. SCM & Cloud Testing | Compile component on LN server without checking in |
 | `ln_checkin_component` | 4. SCM & Cloud Testing | Put/CheckIn (auto `DR_Create -> CheckOut` for new objects) |
 | `ln_checkout_activity`, `ln_checkin_activity` | 4. SCM & Cloud Testing | Bulk activity-wide CheckOut / CheckIn ordered by dependency |
 | `ln_deploy_test` | 4. SCM & Cloud Testing | Composite deployment (`Put` -> `Compile` -> `CRDD` -> `Tables` -> `VSC` -> `CheckIn`) |
@@ -270,17 +271,17 @@ Located in [`.agents/skills/ln_studio_skill/`](.agents/skills/ln_studio_skill/RE
 ### Quick CLI Examples (Sanitized)
 ```bash
 # Explore environments & servers:
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py environments
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py connect --ionapi PRD_ENV.ionapi --workspace PRD_ENV
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py explorer --type table --filter "tx*" --project PROJ_CUSTOM_01
+skill-ln environments
+skill-ln connect --ionapi PRD_ENV.ionapi --workspace PRD_ENV
+skill-ln explorer --type table --filter "tx*" --project PROJ_CUSTOM_01
 
 # Declaratively generate components:
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py table --spec schema.yaml
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py clone-component --type report --source tdsls440101000 --target txsls440101000 --activity ACT_DEV_001
+skill-ln table --spec schema.yaml
+skill-ln clone-component --source-type report --source-name tdsls440101000 --target-name txsls440101000 --activity ACT_DEV_001
 
 # Deploy & test on Cloud Activity VRC:
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py deploy-test --type table --name txcmg011 --mode compile-only --activity ACT_DEV_001 --comment "Ready for test"
-python .agents/skills/ln_studio_skill/tools/ln_component_builder.py prepare-end-activity --activity ACT_DEV_001
+skill-ln deploy-test --type table --name txcmg011 --mode compile-only --activity ACT_DEV_001 --comment "Ready for test"
+skill-ln prepare-end-activity --activity ACT_DEV_001
 ```
 
 👉 *See the full [ln_studio_skill README](.agents/skills/ln_studio_skill/README.md) for detailed CLI commands, schema specifications, and MCP configuration.*
@@ -295,14 +296,14 @@ Located in [`.agents/skills/erp-ln-progguide/`](.agents/skills/erp-ln-progguide/
 ### Key Capabilities
 - **5,700+ Reference Pages**: Comprehensive Markdown reference covering bshell functions, SQL, Extension Modeler, public interfaces, and dev tools.
 - **2,266 Authoritative Bshell Functions**: Complete Build 0640 runtime catalog with Cloud Multi-Tenant Trust ratings.
-- **Standalone 4GL & DAL Audit Engine (`scripts/audit_4gl.py`)**: Zero-dependency static analyzer enforcing 14 rules.
+- **Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)**: Zero-dependency native Rust static analyzer enforcing 25 rules (`ln-linter`).
 - **6 Actionable Architectural Cookbooks**: Prescriptive best practices for enterprise development.
 - **Single-Line Grep Index**: `FUNCTION_INDEX.md` designed specifically for AI agent token efficiency.
 
 <details>
-<summary><b>View 14 Static Audit Rules & Architectural Cookbooks</b></summary>
+<summary><b>View Key Static Audit Rules (25 Total) & Architectural Cookbooks</b></summary>
 
-### 14 Static Audit Engine Rules
+### Key Static Audit Engine Rules (25 Rules Enforced by `ln-linter`)
 | Rule ID | Category | Severity | Description & Impact |
 |---|---|---|---|
 | `TBL001` | Semantic | `ERROR` [Exit 1] | Enforces `table t<tablename>` declaration in `declaration:` for all referenced tables |
@@ -360,25 +361,31 @@ Copy or link the skill folders to your agent's configuration directory:
 
 ## Automated Test Suite
 
-The repository includes an automated verification suite with **537 passing unit & integration tests** (**363 Python tests** + **174 Rust workspace tests**):
+The repository includes an automated 4-pillar verification gateway combining hermetic Rust workspace tests + `clippy`, `skill-ln` black-box checks, `schemars` 28-tool parity verification, and Dev/CI Python tests (`scripts/tests/`):
 
 ```bash
-# Run unified repository checks (syntax, layout, <=80-line skill lint, Python + Rust tests, smoke check) and sync skills:
+# Run unified repository checks (syntax, layout, lint, hygiene, 28-tool parity, Clippy, Rust + Dev/CI Python tests) and sync skills:
 python scripts/run_checks.py --sync-skill
 ```
 
 ```text
-=== [1/4] Checking Python Syntax Compilation ===
-[PASS] Python syntax clean across all tools and scripts.
+=== [1/4] Checking Python Syntax Compilation (Dev/CI scripts/) ===
+[PASS] Python syntax clean across scripts/.
 
 === [2/4] Checking Single-XML TDE Layout Compliance ===
 [PASS] Single-XML layout compliance clean.
 
-=== [3/4] Checking Skill Markdown Lint Gate (ADR 0018, <= 80 lines) ===
-[PASS] Skill markdown lint clean (ln_studio_skill, erp-ln-progguide <= 80 lines).
+=== [3/4] Checking Skill & Rule Markdown Lint Gate (SKILL <= 80L / 45w, rules <= 60L) ===
+[PASS] Skill & rule markdown lint clean.
 
-=== [4/4] Running Unit Test Suite (40 + 323 Python tests, 174 Rust tests) & Anti-Stub Smoke Check ===
-[PASS] Full test suite across all skills passed cleanly.
+=== [3b/5] Checking Tracked Hygiene & Leak Guardrail ===
+[PASS] Hygiene scan clean.
+
+=== [3c/5] Checking Rust-to-Doc MCP Schema Parity ===
+[PASS] Rust-to-Doc MCP schema parity verified (28 tools exported & documented).
+
+=== [4/4] Running Rust Core & Dev/CI Test Suites ===
+[PASS] Full verification suite passed cleanly.
 
 =======================================================
  [ALL CHECKS PASSED] Repository is ready for delivery! 
@@ -394,29 +401,27 @@ Skill_LN/
 ├── README.md                         # Main repository documentation (Executive Developer Portal)
 ├── CHANGELOG.md                      # Release notes & version history (Keep a Changelog)
 ├── LICENSE                           # Open source MIT license
-├── AGENTS.md                         # Home Repo steering & verification guidelines
+├── AGENTS.md                         # Home Repo steering & verification guidelines (<= 60L)
 ├── CLAUDE.md                         # Claude Code pointer (@AGENTS.md)
 │
-├── rust/                             # Native Rust single binary (`skill-ln`) & workspace crates
+├── rust/                             # Native Rust Single Source of Truth (`skill-ln`) & crates
 │   ├── crates/                       # ln-auth, ln-daemon, ln-eclipse-compat, ln-jca, ln-kb, ln-linter, ln-model, ln-scm, ln-verify
-│   └── bins/skill-ln/                # Native CLI (62 subcommands) & Stdio MCP server (26 tools)
+│   └── bins/skill-ln/                # Native CLI, 28-tool schemars MCP server & schema exporter
 │
-├── .agents/                          # Antigravity-first workspace rules & canonical skills
+├── .agents/                          # Antigravity-first workspace rules & pure-data skills
 │   ├── rules/                        # Modular progressive-disclosure rules (always_on / model_decision)
 │   └── skills/
-│       ├── ln_studio_skill/          # PILLAR 1: Infor LN Studio Automation & MCP Skill
+│       ├── ln_studio_skill/          # PILLAR 1: Infor LN Studio Documentation & Templates
 │       │   ├── README.md             # Toolset & MCP documentation
 │       │   ├── SKILL.md              # AI agent skill definition (<= 80 lines)
-│       │   ├── references/           # CLI, MCP, Schema, XML, DAL2 & UI Script guides
-│       │   └── tools/                # 57 Python CLI subcommands, 26 MCP tools, 323 unit tests
-│       └── erp-ln-progguide/         # PILLAR 2: Programmer's Guide & Static Linter
+│       │   ├── references/           # CLI, MCP, Schema, XML, Studio Guide & UI Script docs
+│       │   └── templates/            # Component YAML & XML authoring templates
+│       └── erp-ln-progguide/         # PILLAR 2: Programmer's Guide Knowledge Base
 │           ├── README.md             # Static Linter & Knowledge Base platform documentation
 │           ├── SKILL.md              # AI agent skill definition (<= 80 lines)
 │           ├── index/                # 2,266 bshell functions database (functions_db.json)
 │           ├── references/           # 5,700+ MD pages, 6 cookbooks, 13 dev tools ch
-│           ├── templates/            # Official Studio script templates
-│           ├── scripts/              # audit_4gl.py (static auditor) & search.py
-│           └── tests/                # 40 unit tests & samples for audit engine
+│           └── templates/            # Official Studio script templates
 │
 ├── export/vscode/                    # PILLAR 3: VS Code Extension Production Assets
 │   ├── README.md                     # VS Code package wiring guide
@@ -425,21 +430,24 @@ Skill_LN/
 │   ├── language-configuration.json   # Bracket, comment, and folding rules
 │   └── completions.json              # 2,491 hover and completion proposals
 │
-├── scripts/                          # CI/CD and developer automation scripts
-│   ├── run_checks.py                 # Unified checks gateway (syntax, layout, lint, Python + Rust tests, --sync-skill)
-│   ├── package_release.py            # Automated packaging for GitHub Release ZIP assets
-│   └── developer/                    # Knowledge extraction & syntax generation utilities
+├── scripts/                          # CI/CD gates and offline developer tooling
+│   ├── run_checks.py                 # 4-pillar checks gateway (--sync-skill, --install-bin, --pre-commit)
+│   ├── package_release.py            # Automated packaging for GitHub Release ZIPs & skill-ln.exe
+│   ├── developer/
+│   │   ├── java_bridge/              # Developer/oracle Java helpers (not used at runtime)
+│   │   └── kb_pipeline/              # Offline KB ETL converters (CHM/PDF/TXT -> Markdown/JSON)
+│   └── tests/                        # Dev/CI & KB ETL Python unit tests
 │
 ├── docs/                             # Architecture Decision Records (ADRs) & Knowledge
 │   ├── glossary/GLOSSARY.md          # Infor LN terminology, domains, and concepts
-│   ├── adr/                          # Architecture Decision Records (ADR 0001 - 0023)
+│   ├── adr/                          # Architecture Decision Records (ADR 0001 - 0028)
 │   ├── agents/                       # AI Agent domain & issue tracking guidelines
 │   ├── plans/                        # Architecture & implementation plans
 │   └── MAINTENANCE_GUIDE.md          # Long-term maintenance and release runbook
 │
 └── .github/workflows/                # GitHub Actions Workflows
-    ├── ci.yml                        # Automated PR & main quality gate
-    └── release.yml                   # Semantic release packaging on git tag push
+    ├── ci.yml                        # Automated PR & main Rust+CI quality gate
+    └── release.yml                   # Semantic release packaging (skill zips + skill-ln.exe)
 ```
 
 ---

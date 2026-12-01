@@ -365,6 +365,7 @@ fn test_sync_admin_fails_fast_on_corrupt_admin_and_respects_readonly_new_files()
 
     // Cleanup readonly for tempdir removal
     let mut perms_rw = std::fs::metadata(&lbl).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
     perms_rw.set_readonly(false);
     std::fs::set_permissions(&lbl, perms_rw).unwrap();
 }
