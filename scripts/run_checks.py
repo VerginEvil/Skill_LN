@@ -73,8 +73,8 @@ MANAGED_EXTENSIONS = {
 }
 
 SKILL_CONFIGS = {
-    "ln_studio_skill": ["SKILL.md", "templates", "references"],
-    "erp-ln-progguide": ["SKILL.md", "references", "index", "templates"],
+    "ln_studio_skill": ["SKILL.md", "README.md", "templates", "references"],
+    "erp-ln-progguide": ["SKILL.md", "README.md", "references", "index", "templates"],
 }
 RETIRED_SKILL_SUBDIRS = ("tools", "scripts", "tests")
 
