@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventorySearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2064-2065
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2121-2121
 
 ```baan
 Allows to perform additional checks or skips of found Handling Units.

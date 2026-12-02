@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Assembly
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 853-854
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 873-874
 
 ```baan
 DLL:   tiextascapi

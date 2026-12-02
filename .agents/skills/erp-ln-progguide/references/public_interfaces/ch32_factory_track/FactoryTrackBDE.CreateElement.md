@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for FactoryTrackBDE
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1682-1683
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1725-1726
 
 ```baan
 DLL:   brextbdeapi

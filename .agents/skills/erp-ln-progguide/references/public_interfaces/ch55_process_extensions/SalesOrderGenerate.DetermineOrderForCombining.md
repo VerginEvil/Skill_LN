@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2252-2252
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2325-2325
 
 ```baan
 Determine customer specific sales order for combining sales order lines when generating orders.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ExportControl
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1941-1942
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1995-1996
 
 ```baan
 DLL:   tzextzfcapi

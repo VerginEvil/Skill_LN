@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1607-1608
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1648-1649
 
 ```baan
 DLL:   ciextsliapi

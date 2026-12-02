@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BillOfLading
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1975-1976
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2031-2031
 
 ```baan
 Skips Shipment Lines when Printing Bill of Lading.

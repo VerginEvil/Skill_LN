@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseOrderMaterialSupplyLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 475-476
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 482-483
 
 ```baan
 DLL:   tdextpurapi

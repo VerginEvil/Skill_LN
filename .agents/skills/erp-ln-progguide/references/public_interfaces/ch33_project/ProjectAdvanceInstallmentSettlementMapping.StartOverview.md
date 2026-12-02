@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectAdvanceInstallmentSettlementMapping
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1757-1758
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1802-1803
 
 ```baan
 DLL:   tpextpinapi

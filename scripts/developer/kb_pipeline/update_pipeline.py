@@ -31,13 +31,19 @@ import convert_pdf_interfaces  # noqa: E402
 import generate_indices  # noqa: E402
 import validate_skill  # noqa: E402
 
-EDITION_RE = re.compile(r"(\d{8})\.pdf$", re.IGNORECASE)
+EDITION_RE = re.compile(r"(\d{6,8})\.pdf$", re.IGNORECASE)
 
 
 def detect_sources(update_dir: Path) -> dict:
     """Find and validate the expected source artifacts in *update_dir*."""
     chms = sorted(update_dir.glob("progguide_*.chm"))
-    pdfs = sorted(update_dir.glob("*Public Interfaces*.pdf"))
+    all_pdfs = sorted(update_dir.glob("*Public Interfaces*.pdf"))
+    cloud_pdfs = [p for p in all_pdfs if "cloud" in p.name.lower()]
+    non_onprem = [
+        p for p in all_pdfs
+        if "on-premises" not in p.name.lower() and "on\u2011premises" not in p.name.lower()
+    ]
+    pdfs = cloud_pdfs or non_onprem or all_pdfs
     sources: dict = {"chms": [], "pdf": None, "edition": None, "pages": 0}
     for chm in chms:
         kind = "sql" if "sql" in chm.stem.lower() else "guide"

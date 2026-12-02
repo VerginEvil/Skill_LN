@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for GeneralHours
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1919-1921
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1968-1970
 
 ```baan
 DLL:   bpexttmmapi

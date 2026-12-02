@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for HandlingUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1064-1065
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1092-1093
 
 ```baan
 DLL:   whextwmdapi

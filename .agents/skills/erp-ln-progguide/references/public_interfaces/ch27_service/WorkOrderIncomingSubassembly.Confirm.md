@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WorkOrderIncomingSubassembly
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1521-1521
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1560-1560
 
 ```baan
 DLL:   tsextwcsapi

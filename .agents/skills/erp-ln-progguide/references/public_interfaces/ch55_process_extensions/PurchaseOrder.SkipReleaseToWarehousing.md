@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2197-2198
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2267-2268
 
 ```baan
 Skips Purchase Order Lines when Releasing to Warehousing.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2156-2157
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2224-2225
 
 ```baan
 Syntax: long tiext.sfc0001.check.print.condition(

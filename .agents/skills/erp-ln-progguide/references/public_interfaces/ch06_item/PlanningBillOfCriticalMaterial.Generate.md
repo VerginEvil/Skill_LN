@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlanningBillOfCriticalMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 242-242
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 247-247
 
 ```baan
 DLL:   cpextrpdapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for FreightPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1331-1333
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1365-1367
 
 ```baan
 DLL:   fmextlbdapi

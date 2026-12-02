@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntegrationTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2054-2055
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2111-2111
 
 ```baan
 Syntax: long tfext.gld0002.get.max.number.of.document.lines(

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2258-2259
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2332-2332
 
 ```baan
 Syntax: boolean tdext.sls0007.sales.order.line.allow.save.in.case.of.insufficient.atp(

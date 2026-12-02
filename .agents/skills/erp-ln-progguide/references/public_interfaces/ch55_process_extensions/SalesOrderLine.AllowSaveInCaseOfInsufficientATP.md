@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2258-2258
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2331-2332
 
 ```baan
 Use custom logic to allow saving of a sales order line in case of insufficient ATP.

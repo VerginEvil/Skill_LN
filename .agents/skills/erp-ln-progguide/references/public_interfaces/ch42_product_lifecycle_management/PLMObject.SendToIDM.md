@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PLMObject
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1850-1851
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1899-1900
 
 ```baan
 DLL:   pdextpdmapi

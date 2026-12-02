@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.BrazilianFiscalReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1985-1987
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2040-2043
 
 ```baan
 Syntax: long btext.rec0001.fiscal.receipt.extended.validation(

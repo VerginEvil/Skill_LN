@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for UtilizationByWeek
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 812-813
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 825-826
 
 ```baan
 DLL:   tiextsfcapi

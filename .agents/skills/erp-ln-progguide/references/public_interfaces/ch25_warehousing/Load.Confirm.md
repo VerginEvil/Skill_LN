@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Load
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1139-1140
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1168-1169
 
 ```baan
 DLL:   whextinhapi

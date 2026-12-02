@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemRouting
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 668-669
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 678-679
 
 ```baan
 DLL:   tiextrouapi

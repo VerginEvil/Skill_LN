@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for RentalUsageLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1601-1602
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1642-1643
 
 ```baan
 DLL:   tsextsocapi

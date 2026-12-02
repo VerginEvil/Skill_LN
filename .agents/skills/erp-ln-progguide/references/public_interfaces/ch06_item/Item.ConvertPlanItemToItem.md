@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Item
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 166-167
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 170-171
 
 ```baan
 DLL:   cpextrpdapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for HandlingUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2049-2049
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2104-2104
 
 ```baan
 Allows the usage of a custom Handling Unit Identifier.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ShipmentLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2271-2271
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2344-2345
 
 ```baan
 Skips Shipment Lines during Freeze/Confirm.

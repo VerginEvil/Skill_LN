@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for AdvanceInstallment
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1967-1968
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2021-2022
 
 ```baan
 Skip Advance Installment during Z5 reporting.

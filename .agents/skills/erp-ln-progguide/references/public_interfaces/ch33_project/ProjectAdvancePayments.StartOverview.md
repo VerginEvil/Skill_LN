@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectAdvancePayments
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1754-1755
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1799-1800
 
 ```baan
 DLL:   tpextpinapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableStructure
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 820-821
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 835-835
 
 ```baan
 DLL:   tiextpcfapi

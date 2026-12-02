@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlanItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 220-220
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 224-224
 
 ```baan
 DLL:   cpextrpdapi

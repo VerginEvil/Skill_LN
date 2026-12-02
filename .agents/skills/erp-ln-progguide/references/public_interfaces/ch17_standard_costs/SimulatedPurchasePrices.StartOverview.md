@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SimulatedPurchasePrices
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 600-601
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 610-611
 
 ```baan
 DLL:   tiextcprapi

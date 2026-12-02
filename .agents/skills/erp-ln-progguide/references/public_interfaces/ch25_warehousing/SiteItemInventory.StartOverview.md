@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SiteItemInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 974-975
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 999-1000
 
 ```baan
 DLL:   whextwmdapi

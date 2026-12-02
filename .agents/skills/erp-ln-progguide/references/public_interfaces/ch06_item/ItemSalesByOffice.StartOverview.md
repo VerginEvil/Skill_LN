@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemSalesByOffice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 210-211
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 214-215
 
 ```baan
 DLL:   tdextisaapi

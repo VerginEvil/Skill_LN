@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseContractPrice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 438-439
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 444-445
 
 ```baan
 DLL:   tdextpurapi

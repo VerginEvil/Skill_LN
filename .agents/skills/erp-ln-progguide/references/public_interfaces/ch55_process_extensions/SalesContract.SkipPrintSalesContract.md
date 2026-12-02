@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesContract
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2241-2242
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2315-2315
 
 ```baan
 Skips Sales Contract when Printing Sales Contracts.

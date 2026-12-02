@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InvoiceFromBP
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2088-2089
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2147-2148
 
 ```baan
 Skips Invoice-from Business Partner when Printing Aging Analysis.

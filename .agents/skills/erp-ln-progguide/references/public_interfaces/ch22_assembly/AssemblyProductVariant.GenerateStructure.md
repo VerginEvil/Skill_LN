@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AssemblyProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 873-875
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 893-895
 
 ```baan
 DLL:   tiextascapi

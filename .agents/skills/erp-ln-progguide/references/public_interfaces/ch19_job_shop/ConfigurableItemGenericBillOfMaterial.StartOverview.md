@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableItemGenericBillOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 694-695
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 706-706
 
 ```baan
 DLL:   tiextpcfapi

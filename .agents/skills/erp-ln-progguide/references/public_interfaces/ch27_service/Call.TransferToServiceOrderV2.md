@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Call
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1388-1390
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1424-1426
 
 ```baan
 DLL:   tsextclmapi

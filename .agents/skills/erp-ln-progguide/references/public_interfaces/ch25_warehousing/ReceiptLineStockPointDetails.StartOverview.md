@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ReceiptLineStockPointDetail
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1263-1264
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1295-1295
 
 ```baan
 DLL:   whextinhapi

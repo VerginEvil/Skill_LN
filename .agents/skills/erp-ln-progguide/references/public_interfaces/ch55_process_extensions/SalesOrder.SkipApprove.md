@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2248-2248
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2321-2322
 
 ```baan
 Skips Sales Order when Approving.

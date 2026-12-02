@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for AssemblyOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1968-1969
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2022-2023
 
 ```baan
 Skips Assembly Orders when deleting.

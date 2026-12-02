@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ManualSalesInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1630-1631
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1671-1672
 
 ```baan
 DLL:   ciextsliapi

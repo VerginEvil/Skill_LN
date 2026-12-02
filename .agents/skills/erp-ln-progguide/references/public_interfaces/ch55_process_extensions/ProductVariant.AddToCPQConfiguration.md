@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2171-2171
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2241-2241
 
 ```baan
 Execute additional logic directly after finishing the configuration process of a CPQ product variant.

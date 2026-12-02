@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IND.EInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2053-2054
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2109-2110
 
 ```baan
 Syntax: long lpext.ind0001.get.custom.json.for.einvoicing(

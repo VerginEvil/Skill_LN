@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for JobShopBillOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 646-647
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 656-657
 
 ```baan
 DLL:   tiextbomapi

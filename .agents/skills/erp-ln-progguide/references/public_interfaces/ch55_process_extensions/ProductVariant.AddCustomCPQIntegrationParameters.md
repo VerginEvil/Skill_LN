@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2168-2169
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2238-2238
 
 ```baan
 Add Custom CPQ Integration Parameters to configuration request.

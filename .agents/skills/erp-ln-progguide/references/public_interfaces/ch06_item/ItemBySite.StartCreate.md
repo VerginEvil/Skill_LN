@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemBySite
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 191-192
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 195-196
 
 ```baan
 DLL:   tcextibdapi

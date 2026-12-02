@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Batch
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1972-1973
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2027-2028
 
 ```baan
 Skips Batch selection during Audit Batches.

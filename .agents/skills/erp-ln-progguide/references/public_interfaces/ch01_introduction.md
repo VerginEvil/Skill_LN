@@ -4,7 +4,7 @@
 >
 > Group: -
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 71-86
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 73-88
 
 ## About this guide
 

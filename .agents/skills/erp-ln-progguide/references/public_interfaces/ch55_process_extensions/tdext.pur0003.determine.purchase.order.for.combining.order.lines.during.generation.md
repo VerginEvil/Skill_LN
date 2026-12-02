@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2199-2201
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2269-2271
 
 ```baan
 Syntax: long tdext.pur0003.determine.purchase.order.for.combining.order.lines.during.generation(

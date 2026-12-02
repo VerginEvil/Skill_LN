@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Pricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2139-2140
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2207-2208
 
 ```baan
 Handle customer determined input for pricing.

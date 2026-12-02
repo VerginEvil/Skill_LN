@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectStructuralElement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2188-2188
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2258-2258
 
 ```baan
 Skips Estimate Structures when Generating Structural Elements for an Estimate Version in Project.

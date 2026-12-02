@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TUR.eTransport
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2312-2313
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2387-2387
 
 ```baan
 Determine data for e-Transport.

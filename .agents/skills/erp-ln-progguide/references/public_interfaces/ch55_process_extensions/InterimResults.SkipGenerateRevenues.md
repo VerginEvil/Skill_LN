@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InterimResults
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2058-2059
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2115-2115
 
 ```baan
 Skips Generation of Revenues for Interim Results.

@@ -1,7 +1,8 @@
-# Infor LN Studio Application Development Guide — Studio Index
+# Infor LN Studio Application & Administration Guide — Studio Index
 
-Usage knowledge for **Infor LN Studio 10.8 (Eclipse RCP)**, distilled from the
-*Application Development Guide (Cloud and On-premises), September 2025* (12 chapters).
+Usage knowledge for **Infor LN Studio 10.8 (Eclipse RCP)**, updated from the
+*Application Development Guide (Cloud and On-premises), Release 2026.12* (379 pages, 13 chapters)
+and *Administration Guide (Cloud and On-premises), Release 2026.12* (68 pages, 9 chapters).
 Full-detail chapters preserve procedures, steps, and lists verbatim; summary chapters
 give orientation-level coverage without inventing behavior beyond the source.
 
@@ -21,6 +22,7 @@ give orientation-level coverage without inventing behavior beyond the source.
 | Chapter 10 | Perspectives | summary | [studio_guide/ch10_perspectives.md](studio_guide/ch10_perspectives.md) | Application and Debug perspectives (summary) |
 | Chapter 11 | Views | summary | [studio_guide/ch11_views.md](studio_guide/ch11_views.md) | Activity Explorer, Breakpoints, Component Explorer, Debug, Expressions, History, Outline, Problems, Variables, Verify Components views (summary) |
 | Chapter 12 | Infor LN Project Server | summary | [studio_guide/ch12_project_server.md](studio_guide/ch12_project_server.md) | Project Server procedures, software projects, delivery activities, solutions, editors, perspectives and views (summary) |
+| Chapter 13 | Glossary | full | [studio_guide/ch13_glossary.md](studio_guide/ch13_glossary.md) | Official Infor LN Studio Release 2026.12 glossary terms |
 
 ## Detailed Chapter Breakdown
 
@@ -389,8 +391,28 @@ give orientation-level coverage without inventing behavior beyond the source.
 - Delivery Explorer view *(p. 358)*
 - Glossary *(p. 361)*
 
-## Phase 2 boundary
+### [Chapter 13: Glossary](studio_guide/ch13_glossary.md) (full)
 
-The *Integration Development Guide* (business interfaces, BOD modeling, hook
-reference, event publishing) is **out of scope** here and tracked as Phase 2.
-It must not duplicate the extensibility reference in `erp-ln-progguide`.
+- Official Release 2026.12 LN Studio glossary definitions
+
+## Studio Administration Guide (Release 2026.12)
+
+Full text of *Infor LN Studio Administration Guide (Cloud and On-premises)* (68 pages, Release 2026.12):
+
+| # | Chapter | Key Topics | Reference |
+|---|---|---|---|
+| 1 | About this Guide | Scope, audience, related docs | [studio_admin/ch01_about_this_guide.md](studio_admin/ch01_about_this_guide.md) |
+| 2 | LN Studio overview | Administrative workbench overview | [studio_admin/ch02_ln_studio_overview.md](studio_admin/ch02_ln_studio_overview.md) |
+| 3 | Installation and configuration | Prerequisites, installation, updates, cloud setup | [studio_admin/ch03_installation_and_configuration.md](studio_admin/ch03_installation_and_configuration.md) |
+| 4 | Administrative tasks | User roles, workspace administration, shared configs | [studio_admin/ch04_administrative_tasks.md](studio_admin/ch04_administrative_tasks.md) |
+| 5 | Application preferences | Templates, launching, script/editor preferences | [studio_admin/ch05_application_preferences.md](studio_admin/ch05_application_preferences.md) |
+| 6 | Integration preferences | Integration modeling and generation preferences | [studio_admin/ch06_integration_preferences.md](studio_admin/ch06_integration_preferences.md) |
+| 7 | Connectivity preferences | Dynamic connection points, cloud/JCA settings | [studio_admin/ch07_connectivity_preferences.md](studio_admin/ch07_connectivity_preferences.md) |
+| 8 | Infor LN Project Server | Project Server administration, software projects, delivery | [studio_admin/ch08_infor_ln_project_server.md](studio_admin/ch08_infor_ln_project_server.md) |
+| 9 | Glossary | Administration glossary terms | [studio_admin/ch09_glossary.md](studio_admin/ch09_glossary.md) |
+
+## Cross-Skill Integration Reference
+
+The *Infor LN Studio Integration Development Guide (Release 2026.12)* (Business Interface Implementations, 4GL integration hooks, BDE events/web services, and OAGIS BODs) lives in `erp-ln-progguide` alongside Extensions and Public Interfaces:
+- [Infor LN Studio Integration Development Guide (BII / 4GL Hooks / BOD / BDE)](../../erp-ln-progguide/references/INTEGRATION_INDEX.md)
+

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectBudget
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2176-2176
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2246-2246
 
 ```baan
 Skips Projects when Generating Service Orders from a Project Budget.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PickingList
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1269-1270
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1301-1301
 
 ```baan
 DLL:   whextinhapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ExceptionMessagesByItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2027-2027
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2082-2082
 
 ```baan
 Skips printing Exception Messages By Item.

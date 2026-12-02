@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CreditTransferBOD
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2015-2015
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2070-2070
 
 ```baan
 Syntax: long tcext.bod0002.get.credittransferheader.forwardingagentparty.clearingsystemmemberid(

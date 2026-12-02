@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for QualityManagement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2216-2217
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2288-2289
 
 ```baan
 Syntax: long qmext.ptc0001.get.customer.determined.default.standard.test.procedure(

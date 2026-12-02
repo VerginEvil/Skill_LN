@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductionOrderHours
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1916-1917
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1965-1966
 
 ```baan
 DLL:   bpexttmmapi

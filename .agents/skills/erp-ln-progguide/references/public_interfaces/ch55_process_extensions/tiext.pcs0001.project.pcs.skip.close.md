@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectPCS
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2184-2185
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2254-2255
 
 ```baan
 Syntax: long tiext.pcs0001.project.pcs.skip.close(

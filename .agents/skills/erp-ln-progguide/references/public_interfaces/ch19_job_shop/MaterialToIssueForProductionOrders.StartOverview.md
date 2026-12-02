@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for MaterialToIssueForProductionOrders
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 822-823
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 837-838
 
 ```baan
 DLL:   tiextsfcapi

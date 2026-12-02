@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductStructure
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2167-2168
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2237-2237
 
 ```baan
 Skips insert of the Components.

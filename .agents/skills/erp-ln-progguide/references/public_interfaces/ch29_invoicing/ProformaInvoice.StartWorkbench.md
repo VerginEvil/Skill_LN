@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProformaInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1616-1617
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1657-1658
 
 ```baan
 DLL:   ciextsliapi

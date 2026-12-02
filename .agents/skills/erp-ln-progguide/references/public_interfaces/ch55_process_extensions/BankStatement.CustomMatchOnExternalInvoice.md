@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BankStatement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1971-1971
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2026-2026
 
 ```baan
 Define Match on External Invoice in EBS Matching.

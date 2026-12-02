@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReceiptLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2219-2219
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2291-2291
 
 ```baan
 Allows to manipulate the receipt line before or after confirmation.

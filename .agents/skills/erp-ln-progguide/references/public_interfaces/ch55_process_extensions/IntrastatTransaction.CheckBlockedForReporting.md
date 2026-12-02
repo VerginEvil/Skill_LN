@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntrastatTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2059-2060
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2116-2116
 
 ```baan
 Check whether, at adding Intrastat Transaction, the status must be set to Blocked for Reporting.

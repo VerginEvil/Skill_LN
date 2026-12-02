@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for FreightLoadBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2042-2043
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2097-2098
 
 ```baan
 Syntax: long fmext.dll0002.custom.load.building.constraints(

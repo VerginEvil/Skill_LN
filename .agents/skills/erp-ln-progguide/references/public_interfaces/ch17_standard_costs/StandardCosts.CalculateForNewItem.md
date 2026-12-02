@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for StandardCosts
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 611-612
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 621-622
 
 ```baan
 DLL:   tiextcprapi

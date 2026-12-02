@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2118-2119
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2186-2187
 
 ```baan
 Skips processing of a payment batch.

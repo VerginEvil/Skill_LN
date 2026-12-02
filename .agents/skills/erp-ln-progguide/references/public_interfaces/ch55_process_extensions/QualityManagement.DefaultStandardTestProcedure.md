@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for QualityManagement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2216-2216
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2288-2288
 
 ```baan
 Determine customer specific default Standard Test Procedure for Order Inspection Creation.

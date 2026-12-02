@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseOrderReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 468-469
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 474-475
 
 ```baan
 DLL:   tdextpurapi

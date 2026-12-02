@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectedShipment
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1188-1190
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1219-1220
 
 ```baan
 DLL:   whextinhapi

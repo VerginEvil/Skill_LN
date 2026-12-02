@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2196-2197
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2266-2267
 
 ```baan
 Skips Purchase Order when Printing Receivable Invoices.

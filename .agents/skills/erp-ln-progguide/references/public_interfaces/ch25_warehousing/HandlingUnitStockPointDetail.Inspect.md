@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for HandlingUnitStockPointDetail
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1287-1288
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1319-1320
 
 ```baan
 DLL:   whextwmdapi

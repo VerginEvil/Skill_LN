@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BillingCycle
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 140-140
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 142-142
 
 ```baan
 DLL:   tcextmcsapi

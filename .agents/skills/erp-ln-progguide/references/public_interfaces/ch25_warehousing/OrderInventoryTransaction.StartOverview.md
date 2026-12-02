@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OrderInventoryTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 927-928
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 951-952
 
 ```baan
 DLL:   whextinrapi

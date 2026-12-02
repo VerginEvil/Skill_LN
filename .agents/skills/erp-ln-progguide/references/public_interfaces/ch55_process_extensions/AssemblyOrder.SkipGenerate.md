@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for AssemblyOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1969-1969
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2023-2023
 
 ```baan
 Skips Generation of Assembly Orders.

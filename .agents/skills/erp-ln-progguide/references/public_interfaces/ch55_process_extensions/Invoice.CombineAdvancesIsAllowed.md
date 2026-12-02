@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2070-2070
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2126-2126
 
 ```baan
 Combine advance billable lines into one invoice when billable lines are being composed together.

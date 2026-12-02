@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IND.EInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2053-2053
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2109-2109
 
 ```baan
 Determine custom JSON for IRN.

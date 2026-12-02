@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OpenEntry
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1826-1827
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1875-1876
 
 ```baan
 DLL:   tfextacrapi

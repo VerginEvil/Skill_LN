@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Procurement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2152-2152
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2220-2220
 
 ```baan
 Determine customer specific default Purchase Office for Procurement.

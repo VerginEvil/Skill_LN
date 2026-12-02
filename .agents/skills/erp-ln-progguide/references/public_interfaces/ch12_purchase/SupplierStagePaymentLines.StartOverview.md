@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SupplierStagePaymentLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 485-487
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 492-494
 
 ```baan
 DLL:   tdextpurapi

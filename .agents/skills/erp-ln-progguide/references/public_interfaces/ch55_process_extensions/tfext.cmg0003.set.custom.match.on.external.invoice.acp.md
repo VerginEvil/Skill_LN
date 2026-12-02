@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BankStatement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1971-1971
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2026-2027
 
 ```baan
 Syntax: long tfext.cmg0003.set.custom.match.on.external.invoice.acp(

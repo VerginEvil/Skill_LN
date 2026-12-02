@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StandardCost
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2277-2277
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2350-2351
 
 ```baan
 Standard Cost Calculation using Alternative Cost Component Scheme.

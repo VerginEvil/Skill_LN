@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectControl
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2182-2182
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2251-2252
 
 ```baan
 Skips Projects when Printing Project Control Data.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2206-2206
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2278-2278
 
 ```baan
 Suppress commingling of purchase order lines when generating them.

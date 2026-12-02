@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2252-2254
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2325-2327
 
 ```baan
 Syntax: long tdext.sls0004.determine.sales.order.for.combining.order.lines.during.generation(

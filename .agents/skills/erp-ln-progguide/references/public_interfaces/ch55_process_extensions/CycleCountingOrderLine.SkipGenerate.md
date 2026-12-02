@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CycleCountingOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2016-2017
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2071-2072
 
 ```baan
 Skips generating cycle counting lines.

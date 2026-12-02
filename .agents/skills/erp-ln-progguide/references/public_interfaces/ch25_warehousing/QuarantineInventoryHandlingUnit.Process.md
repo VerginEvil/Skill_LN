@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for QuarantineInventoryHandlingUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1227-1228
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1257-1258
 
 ```baan
 DLL:   whextwmdapi

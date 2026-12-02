@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Installment
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1622-1623
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1663-1664
 
 ```baan
 DLL:   ciextsliapi

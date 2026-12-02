@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for DeliveryNote
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1149-1150
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1178-1179
 
 ```baan
 DLL:   whextinhapi

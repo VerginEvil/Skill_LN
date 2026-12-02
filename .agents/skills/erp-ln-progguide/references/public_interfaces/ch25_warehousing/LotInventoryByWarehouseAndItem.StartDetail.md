@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for LotInventoryByWarehouseAndItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1121-1121
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1150-1150
 
 ```baan
 DLL:   whextltcapi

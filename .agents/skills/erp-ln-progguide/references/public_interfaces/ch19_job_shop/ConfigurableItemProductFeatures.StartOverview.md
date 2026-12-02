@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableItemProductFeatures
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 698-699
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 709-710
 
 ```baan
 DLL:   tiextpcfapi

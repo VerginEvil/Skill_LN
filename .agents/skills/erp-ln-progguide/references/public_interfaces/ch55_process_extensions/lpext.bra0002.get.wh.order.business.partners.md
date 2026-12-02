@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.WarehouseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1994-1995
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2049-2051
 
 ```baan
 Syntax: long lpext.bra0002.get.wh.order.business.partners(

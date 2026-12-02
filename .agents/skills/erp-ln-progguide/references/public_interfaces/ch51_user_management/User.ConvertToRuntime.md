@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for User
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1956-1957
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2010-2011
 
 ```baan
 DLL:   ttextaadapi

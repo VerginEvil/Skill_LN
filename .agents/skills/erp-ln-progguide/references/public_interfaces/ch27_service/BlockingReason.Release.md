@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BlockingReason
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1353-1354
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1387-1388
 
 ```baan
 DLL:   tsextmdmapi

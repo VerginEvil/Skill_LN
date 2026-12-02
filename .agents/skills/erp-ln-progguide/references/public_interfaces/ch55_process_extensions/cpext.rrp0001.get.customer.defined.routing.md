@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OrderPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2111-2112
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2175-2176
 
 ```baan
 Syntax: long cpext.rrp0001.get.customer.defined.routing(

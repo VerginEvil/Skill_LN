@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StockPointBlocking
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2284-2284
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2357-2358
 
 ```baan
 Syntax: long whext.dll0019.update.outbound.advice.handle.before.check(

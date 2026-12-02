@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BRA.BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1927-1929
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1981-1983
 
 ```baan
 DLL:   btextsliapi

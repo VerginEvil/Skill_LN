@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2162-2162
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2230-2230
 
 ```baan
 Skips Production Orders when executing Calculate Intermediate Results.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2079-2080
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2137-2137
 
 ```baan
 Skip Credit Note Linking to the original invoice at the time of posting of invoice.

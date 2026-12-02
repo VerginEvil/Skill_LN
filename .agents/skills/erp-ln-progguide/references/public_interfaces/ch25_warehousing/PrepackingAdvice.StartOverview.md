@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PrepackingAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1323-1324
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1356-1357
 
 ```baan
 DLL:   whextwmdapi

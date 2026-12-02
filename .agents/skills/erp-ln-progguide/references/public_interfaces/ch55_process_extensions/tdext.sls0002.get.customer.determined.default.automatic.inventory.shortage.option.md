@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesCheckInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2238-2239
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2312-2313
 
 ```baan
 Syntax: long tdext.sls0002.get.customer.determined.default.automatic.inventory.shortage.option(

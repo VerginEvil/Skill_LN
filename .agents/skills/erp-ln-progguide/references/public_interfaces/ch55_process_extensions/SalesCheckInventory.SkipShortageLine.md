@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesCheckInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2239-2241
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2313-2314
 
 ```baan
 Skips Sales Order Inventory Shortage Lines during Sales Check Inventory.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AdjustmentOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 910-911
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 933-934
 
 ```baan
 DLL:   whextinhapi

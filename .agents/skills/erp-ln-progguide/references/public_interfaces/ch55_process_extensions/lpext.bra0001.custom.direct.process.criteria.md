@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1988-1990
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2044-2046
 
 ```baan
 Syntax: long lpext.bra0001.custom.direct.process.criteria(

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for LoadBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2100-2100
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2158-2159
 
 ```baan
 Allows to perform additional load building constraints during load building.

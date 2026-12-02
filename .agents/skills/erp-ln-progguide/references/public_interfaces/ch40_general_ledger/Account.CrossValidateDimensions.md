@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Account
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1832-1832
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1881-1881
 
 ```baan
 DLL:   tfextgldapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductionOrderAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1307-1308
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1340-1341
 
 ```baan
 DLL:   whextinaapi

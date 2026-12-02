@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReminderAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2223-2224
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2295-2296
 
 ```baan
 Skips printing of a reminding advice.

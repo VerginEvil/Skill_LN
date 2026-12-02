@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2244-2245
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2317-2319
 
 ```baan
 Syntax: long tdext.sls0006.sales.order.determine.supplier.for.direct.delivery(

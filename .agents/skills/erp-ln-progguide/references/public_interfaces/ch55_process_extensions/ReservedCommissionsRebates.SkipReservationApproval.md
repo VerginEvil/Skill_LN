@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReservedCommissionsRebates
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2228-2228
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2300-2300
 
 ```baan
 Skips Reserved Commissions/Rebates when Reserving and Approving.

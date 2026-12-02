@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for MachineOperation
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 828-829
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 843-844
 
 ```baan
 DLL:   tiextsfcapi

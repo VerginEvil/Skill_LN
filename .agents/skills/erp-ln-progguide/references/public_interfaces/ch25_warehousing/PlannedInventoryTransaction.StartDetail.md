@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedInventoryTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 935-935
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 959-960
 
 ```baan
 DLL:   whextinpapi

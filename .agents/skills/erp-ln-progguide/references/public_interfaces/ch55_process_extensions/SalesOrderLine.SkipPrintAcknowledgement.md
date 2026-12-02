@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2260-2261
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2334-2334
 
 ```baan
 Skips Sales Order Line when Printing Sales Order Acknowledgement.

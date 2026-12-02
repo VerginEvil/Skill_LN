@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for GeneralLedger
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1830-1831
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1879-1880
 
 ```baan
 DLL:   tfextgldapi

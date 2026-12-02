@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Dataset
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2017-2018
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2072-2073
 
 ```baan
 Format Dataset output.

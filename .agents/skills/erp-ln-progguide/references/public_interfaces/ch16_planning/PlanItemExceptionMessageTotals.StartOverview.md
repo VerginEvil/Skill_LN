@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlanItemExceptionMessageTotal
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 559-560
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 569-570
 
 ```baan
 DLL:   cpextraoapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2203-2203
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2273-2273
 
 ```baan
 Determine which input must be overruled and set it to a customer determined value.

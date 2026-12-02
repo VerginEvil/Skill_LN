@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CalculatedItemCosts
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 601-602
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 611-612
 
 ```baan
 DLL:   tiextcprapi

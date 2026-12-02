@@ -26,6 +26,8 @@ Locate facts via CLI search before opening large reference trees:
 | Task Branch | Authoritative Reference |
 |---|---|
 | **Extension Modeler & CDFs** | [Extension Hooks Cookbook](references/best_practices/01_extension_hooks_cookbook.md) & [Extensions Index](references/EXTENSIONS_INDEX.md) |
+| **OData REST APIs (`ttadv2570m700`)** | [OData REST API Index](references/ODATA_INDEX.md) |
+| **BII, BDE & OAGIS BOD Hooks** | [Integration Guide Index](references/INTEGRATION_INDEX.md) |
 | **DAL 1 vs DAL 2 & SoC** | [DAL Architecture Guide](references/best_practices/02_dal_architecture_and_business_logic.md) |
 | **Baan SQL & Transactions** | [SQL Optimization & Transactions](references/best_practices/03_sql_query_optimization_and_transactions.md) |
 | **Domain Design, Tables & `crdd`** | [Data Model & Domain Design](references/best_practices/04_data_model_and_domain_design.md) |

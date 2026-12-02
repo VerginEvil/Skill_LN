@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InboundAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2052-2052
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2107-2107
 
 ```baan
 Skips Inbound Advice during Put Away Inbound Advice.

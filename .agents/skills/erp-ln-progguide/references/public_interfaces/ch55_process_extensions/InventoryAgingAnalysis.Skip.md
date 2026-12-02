@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventoryAgingAnalysis
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2062-2063
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2118-2119
 
 ```baan
 Skips Inventory during Inventory Aging Analysis.

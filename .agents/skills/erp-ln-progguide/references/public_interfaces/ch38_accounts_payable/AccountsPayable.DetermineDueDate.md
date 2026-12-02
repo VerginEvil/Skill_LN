@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AccountsPayable
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1817-1818
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1866-1867
 
 ```baan
 DLL:   tfextacpapi

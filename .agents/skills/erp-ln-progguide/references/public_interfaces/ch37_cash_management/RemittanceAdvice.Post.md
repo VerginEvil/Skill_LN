@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for RemittanceAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1810-1811
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1859-1860
 
 ```baan
 DLL:   tfextcmgapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Attendance
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1896-1896
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1945-1945
 
 ```baan
 DLL:   bpextxtmapi

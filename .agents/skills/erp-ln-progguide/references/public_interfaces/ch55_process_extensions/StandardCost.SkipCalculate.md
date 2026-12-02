@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StandardCost
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2273-2273
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2346-2346
 
 ```baan
 Standard Cost Skip Calculation.

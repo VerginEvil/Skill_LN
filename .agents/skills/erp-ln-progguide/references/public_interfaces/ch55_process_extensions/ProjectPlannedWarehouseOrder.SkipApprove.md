@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectPlannedWarehouseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2187-2188
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2257-2258
 
 ```baan
 Skips Planned Warehouse Orders in Project when Approving.

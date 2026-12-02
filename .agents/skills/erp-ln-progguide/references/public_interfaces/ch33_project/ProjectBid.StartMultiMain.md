@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectBid
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1703-1704
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1747-1748
 
 ```baan
 DLL:   tpextestapi

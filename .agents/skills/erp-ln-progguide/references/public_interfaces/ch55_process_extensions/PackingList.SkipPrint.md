@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PackingList
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2116-2116
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2183-2184
 
 ```baan
 Skips Printing of Packing List.

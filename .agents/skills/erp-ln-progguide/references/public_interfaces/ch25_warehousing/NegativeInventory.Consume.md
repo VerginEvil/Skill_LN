@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for NegativeInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1290-1290
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1321-1322
 
 ```baan
 DLL:   whextwmdapi

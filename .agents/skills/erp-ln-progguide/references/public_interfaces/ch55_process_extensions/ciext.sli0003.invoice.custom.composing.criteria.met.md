@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2071-2073
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2128-2130
 
 ```baan
 Syntax: long ciext.sli0003.invoice.custom.composing.criteria.met(

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Load
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1335-1336
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1369-1370
 
 ```baan
 DLL:   fmextlbdapi

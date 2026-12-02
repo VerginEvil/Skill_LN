@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Common
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2007-2007
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2062-2062
 
 ```baan
 Get Customer Defined Signal Information.

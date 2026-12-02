@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for WarehouseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2314-2314
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2388-2389
 
 ```baan
 Syntax: long whext.dll0012.create.new.warehouse.order(

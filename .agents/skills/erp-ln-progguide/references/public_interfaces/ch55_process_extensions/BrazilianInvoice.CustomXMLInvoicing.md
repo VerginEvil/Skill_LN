@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1996-1996
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2051-2051
 
 ```baan
 Modify the XML of Brazilian invoices.

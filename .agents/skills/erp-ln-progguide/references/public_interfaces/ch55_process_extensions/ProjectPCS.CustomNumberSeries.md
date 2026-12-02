@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectPCS
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2183-2183
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2253-2253
 
 ```baan
 Determine customer specific Number Series.

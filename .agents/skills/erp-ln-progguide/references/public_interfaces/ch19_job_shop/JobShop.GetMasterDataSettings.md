@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for JobShop
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 640-641
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 650-651
 
 ```baan
 DLL:   tiextrouapi

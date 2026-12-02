@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectActivity
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1723-1724
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1768-1769
 
 ```baan
 DLL:   tpextpssapi

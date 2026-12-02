@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventorySearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2066-2067
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2122-2123
 
 ```baan
 Allows to perform preview of the stock point selection and skips of stock points.

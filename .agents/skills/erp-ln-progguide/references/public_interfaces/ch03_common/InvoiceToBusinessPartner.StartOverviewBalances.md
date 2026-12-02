@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for InvoiceToBusinessPartner
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 138-138
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 140-140
 
 ```baan
 DLL:   tcextcomapi

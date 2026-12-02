@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesCheckInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2237-2237
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2310-2310
 
 ```baan
 Define a customer specific 'Sort Lines By' for Sales Check Inventory.

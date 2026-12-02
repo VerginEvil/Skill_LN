@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AssemblyOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 865-867
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 885-887
 
 ```baan
 DLL:   tiextascapi
@@ -59,6 +59,7 @@ accordance with the session logic.
 NAME                        TYPE                DEFAULT
 IncludeLinkedSegments       Domain tcyesno      tcyesno.no
 PrintReport                 Domain tcyesno      tcyesno.no
+SkipAllQuestions            Domain tcyesno      tcyesno.no
 PrintingDevice              domain tcmcs.str14  ""
 PrintingFileoutPathAndName  domain tcmcs.str100 ""
 Default Values:
@@ -77,6 +78,12 @@ PrintReport
 will be used as default value. Otherwise, it will be
 defaulted with "tcyesno.no". This to to print what is
 rescheduled.
+SkipAllQuestions
+- If input variable field "SkipAllQuestions" is
+given, it will be used as default value.
+Otherwise it will be defaulted with "tcyesno.no".
+This can be used to avoid that any question is
+asked during the reschedule action.
 Note: In Simulation/Non-Simulation modes and Print Report (Y/N),
 error messages will be logged to message log and as well
 as exception structure.

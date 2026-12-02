@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventoryAgingAnalysis
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2061-2062
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2117-2118
 
 ```baan
 Cust. Inv. Aging Analysis.

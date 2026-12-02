@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReceivedCustomerOrderProcess
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2222-2222
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2294-2294
 
 ```baan
 Validate received customer order during processing.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for QualityNonConformance
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2218-2218
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2290-2290
 
 ```baan
 Skips Printing of Non-Conformance Reports.

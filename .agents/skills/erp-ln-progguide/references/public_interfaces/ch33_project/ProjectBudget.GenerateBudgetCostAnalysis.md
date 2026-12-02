@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectBudget
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1716-1719
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1760-1763
 
 ```baan
 DLL:   tpextptcapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for JobShopBillOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 653-654
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 663-664
 
 ```baan
 DLL:   tiextbomapi
@@ -18,10 +18,10 @@ domain  tcsite           iSite,
 domain  tcitem           iProduct,
 domain  tibmdl           iBillOfMaterialCode,
 domain  tibmrv           iRevision,
-domain  tcsite           oSite,
-domain  tcitem           oProduct,
-domain  tibmdl           oBillOfMaterialCode,
-domain  tibmrv           oRevision,
+ref     domain  tcsite           oSite,
+ref     domain  tcitem           oProduct,
+ref     domain  tibmdl           oBillOfMaterialCode,
+ref     domain  tibmrv           oRevision,
 ref     domain  tcmcs.s999m      oExceptionMessage mb,
 ref             long             oExceptionID )
 Usage:        Expl:   This function starts session Job Shop Bill of Material

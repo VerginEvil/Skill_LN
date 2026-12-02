@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WorkOrderMaterialCosts
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1518-1519
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1558-1558
 
 ```baan
 DLL:   tsextwcsapi

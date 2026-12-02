@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ShipmentLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1177-1177
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1206-1207
 
 ```baan
 DLL:   whextinhapi

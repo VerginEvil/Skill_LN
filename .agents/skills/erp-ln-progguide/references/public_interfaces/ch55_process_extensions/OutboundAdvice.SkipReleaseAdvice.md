@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OutboundAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2114-2115
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2182-2182
 
 ```baan
 Skips Outbound Advice Line during Release Outbound Advice.

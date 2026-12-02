@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedPRPWarehouseOrders
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1744-1745
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1789-1790
 
 ```baan
 DLL:   tpextpssapi

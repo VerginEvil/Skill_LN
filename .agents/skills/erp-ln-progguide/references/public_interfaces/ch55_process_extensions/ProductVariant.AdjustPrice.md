@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2172-2172
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2242-2242
 
 ```baan
 Adjust the price of a product variant at the end of the price calculation.

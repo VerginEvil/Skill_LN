@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SerializedItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1135-1137
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1164-1166
 
 ```baan
 DLL:   whextltcapi

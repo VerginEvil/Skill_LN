@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SelfBilledInvoiceLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2264-2265
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2337-2338
 
 ```baan
 Skip Self-Billed Invoice Lines when Matching.

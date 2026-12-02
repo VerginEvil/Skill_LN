@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ReceiptLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1246-1247
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1277-1278
 
 ```baan
 DLL:   whextinhapi

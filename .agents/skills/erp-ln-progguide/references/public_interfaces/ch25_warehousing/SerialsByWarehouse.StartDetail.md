@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SerialsByWarehouse
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1124-1124
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1153-1153
 
 ```baan
 DLL:   whextltcapi

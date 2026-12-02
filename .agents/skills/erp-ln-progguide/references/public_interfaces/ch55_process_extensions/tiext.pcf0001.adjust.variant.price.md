@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2172-2173
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2242-2243
 
 ```baan
 Syntax: long tiext.pcf0001.adjust.variant.price(

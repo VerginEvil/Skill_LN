@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BillableLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1625-1627
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1666-1668
 
 ```baan
 DLL:   ciextsliapi

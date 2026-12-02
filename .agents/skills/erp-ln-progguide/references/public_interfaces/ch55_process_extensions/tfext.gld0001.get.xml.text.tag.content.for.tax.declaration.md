@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TaxDeclaration
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2306-2307
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2381-2382
 
 ```baan
 Syntax: long tfext.gld0001.get.xml.text.tag.content.for.tax.declaration(

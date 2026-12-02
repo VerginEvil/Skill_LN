@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventorySearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2065-2065
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2121-2122
 
 ```baan
 Syntax: long whext.dll0002.check.handling.unit(

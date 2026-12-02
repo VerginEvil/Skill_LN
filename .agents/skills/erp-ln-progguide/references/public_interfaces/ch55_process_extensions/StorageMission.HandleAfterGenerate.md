@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StorageMission
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2285-2285
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2358-2358
 
 ```baan
 Allows to add functionality after the generation of a storage mission.

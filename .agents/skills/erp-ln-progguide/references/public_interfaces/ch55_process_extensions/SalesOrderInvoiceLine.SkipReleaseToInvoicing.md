@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderInvoiceLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2256-2256
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2329-2330
 
 ```baan
 Skips Sales Order Invoice Line when Releasing to Invoicing.

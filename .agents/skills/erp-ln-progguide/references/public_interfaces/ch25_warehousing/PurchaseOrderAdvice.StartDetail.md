@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseOrderAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1303-1303
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1335-1336
 
 ```baan
 DLL:   whextinaapi

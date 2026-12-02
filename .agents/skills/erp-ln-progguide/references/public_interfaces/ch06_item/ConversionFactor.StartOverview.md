@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConversionFactor
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 233-234
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 239-239
 
 ```baan
 DLL:   tcextibdapi

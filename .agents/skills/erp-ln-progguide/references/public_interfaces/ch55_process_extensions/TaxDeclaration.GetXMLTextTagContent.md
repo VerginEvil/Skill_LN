@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TaxDeclaration
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2306-2306
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2380-2381
 
 ```baan
 Get content for an XML Text Tag for the Tax Declaration.

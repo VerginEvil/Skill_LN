@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProcessingOptionSet
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 83-84
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 85-86
 
 ```baan
 DLL:   tcextextapi

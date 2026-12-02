@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Procurement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2152-2153
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2220-2221
 
 ```baan
 Syntax: long tdext.pur0001.get.customer.determined.default.purchase.office(

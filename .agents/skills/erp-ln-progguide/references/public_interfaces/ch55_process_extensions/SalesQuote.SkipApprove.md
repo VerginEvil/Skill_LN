@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesQuote
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2261-2262
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2335-2335
 
 ```baan
 Skips Sales Quote when Approving.

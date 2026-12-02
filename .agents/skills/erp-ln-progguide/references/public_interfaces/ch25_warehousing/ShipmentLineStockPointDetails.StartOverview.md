@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ShipmentLineStockPointDetail
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1183-1184
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1213-1214
 
 ```baan
 DLL:   whextinhapi

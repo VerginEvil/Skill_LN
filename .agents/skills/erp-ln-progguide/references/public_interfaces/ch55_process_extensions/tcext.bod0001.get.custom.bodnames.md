@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BOD
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1982-1983
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2038-2039
 
 ```baan
 Syntax: long tcext.bod0001.get.custom.bodnames(

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InvoiceToBP
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2093-2093
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2152-2152
 
 ```baan
 Skips Business Partner selection for Interest Invoice.

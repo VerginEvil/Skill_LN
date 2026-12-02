@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SpecialDemandByItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 593-594
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 603-604
 
 ```baan
 DLL:   cpextdspapi

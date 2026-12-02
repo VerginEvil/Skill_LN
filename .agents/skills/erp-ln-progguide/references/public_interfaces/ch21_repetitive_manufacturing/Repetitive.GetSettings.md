@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Repetitive
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 848-849
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 868-869
 
 ```baan
 DLL:   tiextrptapi

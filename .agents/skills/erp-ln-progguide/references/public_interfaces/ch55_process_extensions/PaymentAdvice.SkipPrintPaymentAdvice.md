@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2119-2120
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2187-2188
 
 ```baan
 Skips printing of a Payment Advice.

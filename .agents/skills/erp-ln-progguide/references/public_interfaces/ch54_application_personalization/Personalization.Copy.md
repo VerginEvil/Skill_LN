@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Personalization
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1963-1965
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2017-2019
 
 ```baan
 DLL:   ttextadvapi

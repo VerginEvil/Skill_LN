@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventorySearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2067-2068
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2123-2124
 
 ```baan
 Syntax: long whext.dll0001.check.stock.point(

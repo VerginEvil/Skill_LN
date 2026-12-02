@@ -4,10 +4,10 @@
 >
 > Group: Process Extensions for OCM
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2108-2110
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2171-2173
 
 ```baan
-Skips sending the Workflow (WFDA) BOD to ION and immediately approve the object.
+Skips sending the Workflow (WFDA) BOD to ION and immediately approves the object.
 This process extension is available from 2026.10 (KB3697600).
 To implement this process extension, you can use the information below:
 Usage:        Process Extension OCM.SkipObjectApproval can be used to skip sending
@@ -43,7 +43,12 @@ as an enum value converted
 to long. Use ltoe() to
 compare against an enum
 domain value.
-Note: tables and external variables must also be declared in the
+Notes:
+1. Sometimes proc_ext_ocm_old_status may not be filled with the
+actual status value.
+For example: Purchase order status might look like approved even when
+it comes for approval the first time, due to complex application logic.
+2. Tables and external variables must also be declared in the
 Process Extension (Declarations hook).
 Pseudocode:
 Below you can find an example that skips ION for some objects based on
@@ -62,19 +67,18 @@ function extern boolean ext.skip()
 {
 on case proc_ext_ocm_root_table
 case "tdpur400":                       |* Purchase Order
-|* Skip ION if the order is already approved before.
+|* Skip ION only if a CDF field is Set.
 if proc_ext_ocm_object_type = "TDPO" and
-proc_ext_ocm_action      = "APPROV" and
-ltoe(proc_ext_ocm_old_status) = tdpur.hdst.approved and
+tdpur400.cdf_skip        = tcyesno.yes and
 not isspace(proc_ext_ocm_toid) then
-return(true)                  |* skip ION, approve
-directly
+return(true)                  |* skip ION, approve directly
 endif
 break
 case "tdsls400":                       |* Sales Order
-|* Skip ION only if a CDF field is Set.
+|* Skip ION if the order is already approved before.
 if proc_ext_ocm_object_type = "TDSO" and
-tdsls400.cdf_skip = tcyesno.yes then
+proc_ext_ocm_action      = "APPROV" and
+ltoe(proc_ext_ocm_old_status) = tdsls.hdst.modified then
 return(true)
 endif
 break

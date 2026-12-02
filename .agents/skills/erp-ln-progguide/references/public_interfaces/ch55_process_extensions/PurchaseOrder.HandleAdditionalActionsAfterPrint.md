@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2192-2192
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2262-2262
 
 ```baan
 Define additional actions after printing a Purchase Order (Line).

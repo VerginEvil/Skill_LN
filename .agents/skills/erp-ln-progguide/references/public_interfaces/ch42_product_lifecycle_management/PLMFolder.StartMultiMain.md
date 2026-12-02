@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PLMFolder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1855-1856
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1904-1905
 
 ```baan
 DLL:   pdextpdmapi

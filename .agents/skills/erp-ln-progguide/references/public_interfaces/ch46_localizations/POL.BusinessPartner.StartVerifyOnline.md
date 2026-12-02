@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for POL.BusinessPartner
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1938-1939
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1992-1993
 
 ```baan
 DLL:   lpextpolapi

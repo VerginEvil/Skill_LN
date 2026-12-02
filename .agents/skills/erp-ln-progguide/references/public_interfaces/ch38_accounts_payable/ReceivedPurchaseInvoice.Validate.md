@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ReceivedPurchaseInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1819-1819
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1868-1868
 
 ```baan
 DLL:   tfextacpapi

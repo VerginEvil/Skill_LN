@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Tools
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2308-2308
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2382-2383
 
 ```baan
 Skips specific tools when executing Scrap Tools Globally.

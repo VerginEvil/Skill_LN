@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2085-2086
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2143-2143
 
 ```baan
 Split revenue amount in invoice currency by cost component for integration transactions.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ItemOrderPlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2099-2099
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2158-2158
 
 ```baan
 Syntax: long cpext.rrp0002.before.plan.item(

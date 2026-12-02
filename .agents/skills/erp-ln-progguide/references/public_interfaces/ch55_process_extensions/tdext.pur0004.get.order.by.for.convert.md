@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for RequestForQuoteConvert
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2226-2226
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2298-2298
 
 ```baan
 Syntax: long tdext.pur0004.get.order.by.for.convert(

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PlannedOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2130-2130
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2198-2198
 
 ```baan
 Skips transfer of Planned Orders.

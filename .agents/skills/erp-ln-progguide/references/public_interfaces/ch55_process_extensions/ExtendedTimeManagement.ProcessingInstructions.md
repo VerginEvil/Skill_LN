@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ExtendedTimeManagement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2027-2028
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2082-2083
 
 ```baan
 Define custom Processing Instructions for Extended Time Management.

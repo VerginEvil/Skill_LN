@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ActionDates
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1823-1824
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1872-1873
 
 ```baan
 DLL:   tfextacrapi

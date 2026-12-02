@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SupplierClaimLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1552-1552
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1593-1593
 
 ```baan
 DLL:   tsextcmmapi

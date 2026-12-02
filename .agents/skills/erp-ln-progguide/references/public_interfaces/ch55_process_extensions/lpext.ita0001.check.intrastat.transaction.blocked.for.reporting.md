@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntrastatTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2060-2061
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2116-2117
 
 ```baan
 Syntax: long lpext.ita0001.check.intrastat.transaction.blocked.for.reporting(

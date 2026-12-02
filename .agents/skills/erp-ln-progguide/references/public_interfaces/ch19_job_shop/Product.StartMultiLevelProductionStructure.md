@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Product
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 656-658
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 666-668
 
 ```baan
 DLL:   tiextbomapi

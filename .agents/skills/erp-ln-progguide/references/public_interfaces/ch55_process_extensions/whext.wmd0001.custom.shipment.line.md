@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for HandlingUnitBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2050-2051
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2105-2106
 
 ```baan
 Syntax: long whext.wmd0001.custom.shipment.line(

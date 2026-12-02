@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceInspections
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1374-1375
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1408-1409
 
 ```baan
 DLL:   tsextcfgapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2173-2173
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2243-2243
 
 ```baan
 Skips Delete or Expire Job Shop Bill of Materials Revisions.

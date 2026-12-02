@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AssemblyOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 862-864
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 882-884
 
 ```baan
 DLL:   tiextascapi
@@ -57,6 +57,7 @@ ProcessingOptionSet.Delete().
 NAME                        TYPE                DEFAULT
 IncludeLinkedSegments       Domain tcyesno      tcyesno.no
 PrintReport                 Domain tcyesno      tcyesno.no
+SkipAllQuestions            Domain tcyesno      tcyesno.no
 PrintingDevice              domain tcmcs.str14  ""
 PrintingFileoutPathAndName  domain tcmcs.str100 ""
 Default Values:
@@ -78,6 +79,12 @@ rescheduled. If PrintReport is activated, Input variable
 Fields "PrintingDevice" and "PrintingFileOutPathName"
 will be used as default values otherwise these values
 will be defaulted with empty string.
+SkipAllQuestions
+- If input variable field "SkipAllQuestions" is
+given, it will be used as default value.
+Otherwise it will be defaulted with "tcyesno.no".
+This can be used to avoid that any question is
+asked during the reschedule action.
 Note: If Print Report is (YES or NO), error messages will be
 logged to message log and as well as exception structure.
 For Reschedule Assembly orders Report option is only for

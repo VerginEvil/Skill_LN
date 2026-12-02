@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BRA.BrazilianReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1929-1930
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1983-1984
 
 ```baan
 DLL:   btextrecapi

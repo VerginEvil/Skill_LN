@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2118-2118
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2186-2186
 
 ```baan
 Syntax: long tfext.cmg0002.custom.audit.payment.advice.line(

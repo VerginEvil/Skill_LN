@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for LandedCosts
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 533-534
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 543-544
 
 ```baan
 DLL:   tcextlctapi

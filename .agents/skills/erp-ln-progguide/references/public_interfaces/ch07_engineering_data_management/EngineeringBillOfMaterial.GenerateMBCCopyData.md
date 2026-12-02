@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for EngineeringBillOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 261-261
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 266-266
 
 ```baan
 DLL:   tiextedmapi

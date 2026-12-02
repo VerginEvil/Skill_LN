@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2082-2083
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2140-2141
 
 ```baan
 Skips the invoice during selection for direct debit.

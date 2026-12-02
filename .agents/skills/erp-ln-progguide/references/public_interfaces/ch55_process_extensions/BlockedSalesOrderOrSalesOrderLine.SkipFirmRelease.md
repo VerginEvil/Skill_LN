@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BlockedSalesOrderOrSalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1976-1977
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2032-2032
 
 ```baan
 Skips Blocked Sales Order or Sales Order Line when executing Form Command 'Firm Release'.

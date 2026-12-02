@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for MaterialSupplyLines
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2106-2108
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2165-2166
 
 ```baan
 Syntax: boolean tdext.pur0006.suppress.combining.of.supply.order.lines.to.existing.supply.order(

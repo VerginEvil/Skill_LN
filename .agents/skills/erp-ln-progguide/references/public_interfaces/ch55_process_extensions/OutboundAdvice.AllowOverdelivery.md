@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OutboundAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2113-2113
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2180-2181
 
 ```baan
 Allows overdelivery for internal orders during outbound advice generation.

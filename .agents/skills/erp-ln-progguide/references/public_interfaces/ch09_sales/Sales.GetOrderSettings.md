@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Sales
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 282-283
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 288-289
 
 ```baan
 DLL:   tdextslsapi

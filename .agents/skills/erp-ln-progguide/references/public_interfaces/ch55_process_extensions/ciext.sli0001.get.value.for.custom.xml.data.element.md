@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2076-2078
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2133-2136
 
 ```baan
 Syntax: long ciext.sli0001.get.value.for.custom.xml.data.element(

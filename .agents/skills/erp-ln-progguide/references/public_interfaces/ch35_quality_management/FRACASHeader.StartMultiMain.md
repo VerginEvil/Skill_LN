@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for FRACASHeader
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1788-1789
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1834-1835
 
 ```baan
 DLL:   qmextpqmapi

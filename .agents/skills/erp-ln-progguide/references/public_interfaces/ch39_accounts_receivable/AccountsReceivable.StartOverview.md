@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AccountsReceivable
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1822-1823
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1871-1872
 
 ```baan
 DLL:   tfextacrapi

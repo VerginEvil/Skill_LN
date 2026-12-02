@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SalesPrice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 619-621
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 629-631
 
 ```baan
 DLL:   tiextcprapi

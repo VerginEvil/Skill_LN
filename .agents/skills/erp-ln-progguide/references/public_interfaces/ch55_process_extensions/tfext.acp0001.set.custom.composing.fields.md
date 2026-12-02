@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseSelfBilledInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2214-2215
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2286-2287
 
 ```baan
 Syntax: long tfext.acp0001.set.custom.composing.fields(

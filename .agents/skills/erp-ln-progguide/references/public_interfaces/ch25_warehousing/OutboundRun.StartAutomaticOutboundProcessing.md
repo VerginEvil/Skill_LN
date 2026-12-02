@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OutboundRun
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1208-1209
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1238-1240
 
 ```baan
 DLL:   whextinhapi

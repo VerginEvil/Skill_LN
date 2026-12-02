@@ -1,19 +1,20 @@
 # Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud)
 
-Reference for all **1833 public interface functions** and **process extensions** of Infor LN Cloud
-(edition 25082026, 2,361 pages). One file per function: description, DLL, availability
+Reference for all **1896 public interface functions** and **process extensions** of Infor LN Cloud
+(edition 102026, 2,437 pages). One file per function: description, DLL, availability
 (release/KB), syntax, Usage (Expl/Pre/Post/Input/Output), Return values.
 
 Start here when writing code that calls LN functionality from an extension
 (4GL Address.Create(...), Item.GetData(...) etc.) or hooks a process via a
 process extension DLL (	dext.*, whext.*, 	iext.* ...).
 
-Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud) 25082026.pdf.
+Source PDF: Infor LN Public Interfaces & ProcessExtensions Reference Guide (Cloud) 102026.pdf.
 
 ## Top-level files
 
 - ch01_introduction.md - guide introduction, calling conventions
 - zz_release_history.md - release matrix: which interface/process extension appeared in which LN Cloud release
+- [zz_onprem_108_availability.md](references/public_interfaces/zz_onprem_108_availability.md) - On-Premises Enterprise Server 10.8 availability matrix & KB notes
 
 ## Chapter 2: Extensibility (7)
 
@@ -25,7 +26,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProcessingOptionSet.Delete](references/public_interfaces/ch02_extensibility/ProcessingOptionSet.Delete.md)
 - [ProcessingOptionSet.Read](references/public_interfaces/ch02_extensibility/ProcessingOptionSet.Read.md)
 
-## Chapter 3: Common (59)
+## Chapter 3: Common (60)
 
 - [Activities.StartOverview](references/public_interfaces/ch03_common/Activities.StartOverview.md)
 - [Activity.Create](references/public_interfaces/ch03_common/Activity.Create.md)
@@ -81,6 +82,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [HoldReasons.StartOverview](references/public_interfaces/ch03_common/HoldReasons.StartOverview.md)
 - [InvoiceToBusinessPartner.StartDetail](references/public_interfaces/ch03_common/InvoiceToBusinessPartner.StartDetail.md)
 - [InvoiceToBusinessPartner.StartOverviewBalances](references/public_interfaces/ch03_common/InvoiceToBusinessPartner.StartOverviewBalances.md)
+- [LaborRateCode.GetCostRate](references/public_interfaces/ch03_common/LaborRateCode.GetCostRate.md)
 - [Printing.CloseOpenReports](references/public_interfaces/ch03_common/Printing.CloseOpenReports.md)
 - [Series.StartOverview](references/public_interfaces/ch03_common/Series.StartOverview.md)
 - [ShipFromBusinessPartner.StartOverview](references/public_interfaces/ch03_common/ShipFromBusinessPartner.StartOverview.md)
@@ -105,7 +107,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [IntercompanyTradeOrder.PostTransactionLine](references/public_interfaces/ch05_intercompanytrade/IntercompanyTradeOrder.PostTransactionLine.md)
 - [IntercompanyTradeOrder.PresentForWarehouseOrderLine](references/public_interfaces/ch05_intercompanytrade/IntercompanyTradeOrder.PresentForWarehouseOrderLine.md)
 
-## Chapter 6: Item (80)
+## Chapter 6: Item (81)
 
 - [ActiveSuppliersByPlanItem.StartOverview](references/public_interfaces/ch06_item/ActiveSuppliersByPlanItem.StartOverview.md)
 - [ActiveSupplySources.StartOverview](references/public_interfaces/ch06_item/ActiveSupplySources.StartOverview.md)
@@ -174,6 +176,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [PlanItem.GetOrderLeadTime](references/public_interfaces/ch06_item/PlanItem.GetOrderLeadTime.md)
 - [PlanItem.GetOutboundLeadTime](references/public_interfaces/ch06_item/PlanItem.GetOutboundLeadTime.md)
 - [PlanItem.GetPlanningHorizonDate](references/public_interfaces/ch06_item/PlanItem.GetPlanningHorizonDate.md)
+- [PlanItem.InitializeRollUpdateScenario](references/public_interfaces/ch06_item/PlanItem.InitializeRollUpdateScenario.md)
 - [PlanItem.IsAggregateItem](references/public_interfaces/ch06_item/PlanItem.IsAggregateItem.md)
 - [PlanItem.StartCopyPlanItemsToPlanningClusters](references/public_interfaces/ch06_item/PlanItem.StartCopyPlanItemsToPlanningClusters.md)
 - [PlanningBillOfCriticalCapacities.Generate](references/public_interfaces/ch06_item/PlanningBillOfCriticalCapacities.Generate.md)
@@ -207,8 +210,9 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [EngineeringItemRevision.GenerateEBomCopyData](references/public_interfaces/ch07_engineering_data_management/EngineeringItemRevision.GenerateEBomCopyData.md)
 - [EngineeringItemRevision.StartMultiMain](references/public_interfaces/ch07_engineering_data_management/EngineeringItemRevision.StartMultiMain.md)
 
-## Chapter 8: CRM (2)
+## Chapter 8: CRM (3)
 
+- [Customer.Start360](references/public_interfaces/ch08_crm/Customer.Start360.md)
 - [Opportunities.StartOverview](references/public_interfaces/ch08_crm/Opportunities.StartOverview.md)
 - [Opportunity.StartMultiMain](references/public_interfaces/ch08_crm/Opportunity.StartMultiMain.md)
 
@@ -317,7 +321,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 
 - [Catalog.StartOverview](references/public_interfaces/ch11_product_catalogs/Catalog.StartOverview.md)
 
-## Chapter 12: Purchase (77)
+## Chapter 12: Purchase (78)
 
 - [EquipmentProcurementOrder.Approve](references/public_interfaces/ch12_purchase/EquipmentProcurementOrder.Approve.md)
 - [EquipmentProcurementOrder.StartAutomaticProcessing](references/public_interfaces/ch12_purchase/EquipmentProcurementOrder.StartAutomaticProcessing.md)
@@ -370,6 +374,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [PurchaseOrderMaterialSupplyLines.StartOverview](references/public_interfaces/ch12_purchase/PurchaseOrderMaterialSupplyLines.StartOverview.md)
 - [PurchaseOrderReceipt.Confirm](references/public_interfaces/ch12_purchase/PurchaseOrderReceipt.Confirm.md)
 - [PurchaseOrderReceipt.ConfirmV2](references/public_interfaces/ch12_purchase/PurchaseOrderReceipt.ConfirmV2.md)
+- [PurchaseOrderReceipt.Correct](references/public_interfaces/ch12_purchase/PurchaseOrderReceipt.Correct.md)
 - [PurchaseOrderReceipt.StartDetail](references/public_interfaces/ch12_purchase/PurchaseOrderReceipt.StartDetail.md)
 - [PurchaseOrders.StartOverview](references/public_interfaces/ch12_purchase/PurchaseOrders.StartOverview.md)
 - [PurchasePayableReceipt.ChangePriceAndDiscountAfterReceipt](references/public_interfaces/ch12_purchase/PurchasePayableReceipt.ChangePriceAndDiscountAfterReceipt.md)
@@ -397,7 +402,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [SupplierStagePaymentLines.StartDetail](references/public_interfaces/ch12_purchase/SupplierStagePaymentLines.StartDetail.md)
 - [SupplierStagePaymentLines.StartOverview](references/public_interfaces/ch12_purchase/SupplierStagePaymentLines.StartOverview.md)
 
-## Chapter 13: Pricing (18)
+## Chapter 13: Pricing (19)
 
 - [PriceBook.InitiateChangeRequest](references/public_interfaces/ch13_pricing/PriceBook.InitiateChangeRequest.md)
 - [PriceBook.StartMultiMain](references/public_interfaces/ch13_pricing/PriceBook.StartMultiMain.md)
@@ -415,6 +420,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [Pricing.SimulateSalesPrice](references/public_interfaces/ch13_pricing/Pricing.SimulateSalesPrice.md)
 - [Pricing.SimulateServicePrice](references/public_interfaces/ch13_pricing/Pricing.SimulateServicePrice.md)
 - [Pricing.SimulateTransferPrice](references/public_interfaces/ch13_pricing/Pricing.SimulateTransferPrice.md)
+- [Pricing.StartLineDiscounts](references/public_interfaces/ch13_pricing/Pricing.StartLineDiscounts.md)
 - [Pricing.StartPriceSimulator](references/public_interfaces/ch13_pricing/Pricing.StartPriceSimulator.md)
 - [SalesPriceMatrices.StartOverview](references/public_interfaces/ch13_pricing/SalesPriceMatrices.StartOverview.md)
 
@@ -509,7 +515,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProductionItemBySite.Start360](references/public_interfaces/ch18_manufacturing_master/ProductionItemBySite.Start360.md)
 - [ProductionWarehouseOrders.StartDetail](references/public_interfaces/ch18_manufacturing_master/ProductionWarehouseOrders.StartDetail.md)
 
-## Chapter 19: Job Shop (176)
+## Chapter 19: Job Shop (187)
 
 - [BillOfMaterialLines.StartOverview](references/public_interfaces/ch19_job_shop/BillOfMaterialLines.StartOverview.md)
 - [ConfigurableItem.ReadCPQSettings](references/public_interfaces/ch19_job_shop/ConfigurableItem.ReadCPQSettings.md)
@@ -519,6 +525,8 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ConfigurableItemGenericRouting.StartOverview](references/public_interfaces/ch19_job_shop/ConfigurableItemGenericRouting.StartOverview.md)
 - [ConfigurableItemProductFeatures.StartOverview](references/public_interfaces/ch19_job_shop/ConfigurableItemProductFeatures.StartOverview.md)
 - [ConfigurableItemSettingsForDataGeneration.StartOverview](references/public_interfaces/ch19_job_shop/ConfigurableItemSettingsForDataGeneration.StartOverview.md)
+- [ConfigurableStructure.ActualizeVersion](references/public_interfaces/ch19_job_shop/ConfigurableStructure.ActualizeVersion.md)
+- [ConfigurableStructure.CreateNewVersion](references/public_interfaces/ch19_job_shop/ConfigurableStructure.CreateNewVersion.md)
 - [ConfigurableStructure.StartDetectLoops](references/public_interfaces/ch19_job_shop/ConfigurableStructure.StartDetectLoops.md)
 - [ConfigurableStructure.StartValidateRevision](references/public_interfaces/ch19_job_shop/ConfigurableStructure.StartValidateRevision.md)
 - [ConfigurableStructure.StartValidateVersion](references/public_interfaces/ch19_job_shop/ConfigurableStructure.StartValidateVersion.md)
@@ -526,7 +534,9 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ConfigurableStructures.StartOverview](references/public_interfaces/ch19_job_shop/ConfigurableStructures.StartOverview.md)
 - [GenericAssemblyBillOfMaterial.ActualizeVersion](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.ActualizeVersion.md)
 - [GenericAssemblyBillOfMaterial.CreateNewVersion](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.CreateNewVersion.md)
+- [GenericAssemblyBillOfMaterial.StartDetail](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.StartDetail.md)
 - [GenericAssemblyBillOfMaterial.StartDetectLoops](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.StartDetectLoops.md)
+- [GenericAssemblyBillOfMaterial.StartOverview](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.StartOverview.md)
 - [GenericAssemblyBillOfMaterial.StartReplaceItem](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.StartReplaceItem.md)
 - [GenericAssemblyBillOfMaterial.StartValidate](references/public_interfaces/ch19_job_shop/GenericAssemblyBillOfMaterial.StartValidate.md)
 - [InstructionsByOperationStep.StartOverview](references/public_interfaces/ch19_job_shop/InstructionsByOperationStep.StartOverview.md)
@@ -560,11 +570,15 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [JobShopTasks.StartOverview](references/public_interfaces/ch19_job_shop/JobShopTasks.StartOverview.md)
 - [MachineOperation.StartDetail](references/public_interfaces/ch19_job_shop/MachineOperation.StartDetail.md)
 - [MachineOperation.StartOverview](references/public_interfaces/ch19_job_shop/MachineOperation.StartOverview.md)
+- [Machines.StartDetail](references/public_interfaces/ch19_job_shop/Machines.StartDetail.md)
+- [Machines.StartOverview](references/public_interfaces/ch19_job_shop/Machines.StartOverview.md)
 - [MaterialToIssueForProductionOrders.StartOverview](references/public_interfaces/ch19_job_shop/MaterialToIssueForProductionOrders.StartOverview.md)
 - [OperationStepsByProductionOrder.StartOverview](references/public_interfaces/ch19_job_shop/OperationStepsByProductionOrder.StartOverview.md)
 - [Product.StartMultiLevelProductionStructure](references/public_interfaces/ch19_job_shop/Product.StartMultiLevelProductionStructure.md)
+- [ProductVariant.CompleteAndValidate](references/public_interfaces/ch19_job_shop/ProductVariant.CompleteAndValidate.md)
 - [ProductVariant.CreateWithFeaturesOptions](references/public_interfaces/ch19_job_shop/ProductVariant.CreateWithFeaturesOptions.md)
 - [ProductVariant.CreateWithOptions](references/public_interfaces/ch19_job_shop/ProductVariant.CreateWithOptions.md)
+- [ProductVariant.ExecuteBeforeInputConstraint](references/public_interfaces/ch19_job_shop/ProductVariant.ExecuteBeforeInputConstraint.md)
 - [ProductVariant.ExecuteSubstitutionConstraint](references/public_interfaces/ch19_job_shop/ProductVariant.ExecuteSubstitutionConstraint.md)
 - [ProductVariant.GenerateProductStructureWithoutProject](references/public_interfaces/ch19_job_shop/ProductVariant.GenerateProductStructureWithoutProject.md)
 - [ProductVariant.GenerateProductStructureWithoutProjectV2](references/public_interfaces/ch19_job_shop/ProductVariant.GenerateProductStructureWithoutProjectV2.md)
@@ -657,6 +671,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProductionOrder.StartReportOrdersCompleted](references/public_interfaces/ch19_job_shop/ProductionOrder.StartReportOrdersCompleted.md)
 - [ProductionOrder.StartResetStatus](references/public_interfaces/ch19_job_shop/ProductionOrder.StartResetStatus.md)
 - [ProductionOrder.UpdateMaterialToIssueQuantity](references/public_interfaces/ch19_job_shop/ProductionOrder.UpdateMaterialToIssueQuantity.md)
+- [ProductionOrder.UpdateMaterialToIssueRejectedQuantity](references/public_interfaces/ch19_job_shop/ProductionOrder.UpdateMaterialToIssueRejectedQuantity.md)
 - [ProductionOrderGroup.StartMultiMain](references/public_interfaces/ch19_job_shop/ProductionOrderGroup.StartMultiMain.md)
 - [ProductionOrderOperation.BackflushMaterialAndHours](references/public_interfaces/ch19_job_shop/ProductionOrderOperation.BackflushMaterialAndHours.md)
 - [ProductionOrderOperation.Block](references/public_interfaces/ch19_job_shop/ProductionOrderOperation.Block.md)
@@ -681,11 +696,13 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProductionPlanning.StartDetail](references/public_interfaces/ch19_job_shop/ProductionPlanning.StartDetail.md)
 - [ProductionPlanning.StartOverview](references/public_interfaces/ch19_job_shop/ProductionPlanning.StartOverview.md)
 - [StandardItemConfigurationsOptions.StartOverview](references/public_interfaces/ch19_job_shop/StandardItemConfigurationsOptions.StartOverview.md)
+- [SubcontractOperations.Subcontract](references/public_interfaces/ch19_job_shop/SubcontractOperations.Subcontract.md)
 - [SubcontractedOperations.StartDetail](references/public_interfaces/ch19_job_shop/SubcontractedOperations.StartDetail.md)
 - [SubcontractedOperations.StartOverview](references/public_interfaces/ch19_job_shop/SubcontractedOperations.StartOverview.md)
 - [UtilizationByWeek.StartOverview](references/public_interfaces/ch19_job_shop/UtilizationByWeek.StartOverview.md)
 - [WhereUsedJobShopListOfMaterial.StartOverview](references/public_interfaces/ch19_job_shop/WhereUsedJobShopListOfMaterial.StartOverview.md)
 - [WorkCenter.GetCalendar](references/public_interfaces/ch19_job_shop/WorkCenter.GetCalendar.md)
+- [WorkCenters.StartDetail](references/public_interfaces/ch19_job_shop/WorkCenters.StartDetail.md)
 - [WorkCenters.StartOverview](references/public_interfaces/ch19_job_shop/WorkCenters.StartOverview.md)
 
 ## Chapter 20: Subcontracting (7)
@@ -705,14 +722,16 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [WorkCell.ReportProduct](references/public_interfaces/ch21_repetitive_manufacturing/WorkCell.ReportProduct.md)
 - [WorkCell.SendToInventory](references/public_interfaces/ch21_repetitive_manufacturing/WorkCell.SendToInventory.md)
 
-## Chapter 22: Assembly (16)
+## Chapter 22: Assembly (18)
 
 - [Assembly.CalculatePartRequirements](references/public_interfaces/ch22_assembly/Assembly.CalculatePartRequirements.md)
 - [Assembly.GetSettings](references/public_interfaces/ch22_assembly/Assembly.GetSettings.md)
 - [Assembly.UpdateSegmentSchedules](references/public_interfaces/ch22_assembly/Assembly.UpdateSegmentSchedules.md)
+- [AssemblyLine.Remix](references/public_interfaces/ch22_assembly/AssemblyLine.Remix.md)
 - [AssemblyLineStationOrder.AllocateParts](references/public_interfaces/ch22_assembly/AssemblyLineStationOrder.AllocateParts.md)
 - [AssemblyLineStationOrder.ReportFinished](references/public_interfaces/ch22_assembly/AssemblyLineStationOrder.ReportFinished.md)
 - [AssemblyLineStationOrder.ReportFinishedV2](references/public_interfaces/ch22_assembly/AssemblyLineStationOrder.ReportFinishedV2.md)
+- [AssemblyLineStationVariant.UpdatePartSupplyData](references/public_interfaces/ch22_assembly/AssemblyLineStationVariant.UpdatePartSupplyData.md)
 - [AssemblyOrder.Create](references/public_interfaces/ch22_assembly/AssemblyOrder.Create.md)
 - [AssemblyOrder.CreateV2](references/public_interfaces/ch22_assembly/AssemblyOrder.CreateV2.md)
 - [AssemblyOrder.Delete](references/public_interfaces/ch22_assembly/AssemblyOrder.Delete.md)
@@ -750,7 +769,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProjectPCS.StartCopyCustomizedProductStructureToStandardStructure](references/public_interfaces/ch24_manufacturing_project/ProjectPCS.StartCopyCustomizedProductStructureToStandardStructure.md)
 - [ProjectPCS.StartGenerateStructureForProductVariant](references/public_interfaces/ch24_manufacturing_project/ProjectPCS.StartGenerateStructureForProductVariant.md)
 
-## Chapter 25: Warehousing (339)
+## Chapter 25: Warehousing (349)
 
 - [AdjustmentOrder.GenerateHandlingUnits](references/public_interfaces/ch25_warehousing/AdjustmentOrder.GenerateHandlingUnits.md)
 - [AdjustmentOrder.GenerateHandlingUnitsV2](references/public_interfaces/ch25_warehousing/AdjustmentOrder.GenerateHandlingUnitsV2.md)
@@ -769,10 +788,12 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [CrossDockOrder.UpdateSystemPriority](references/public_interfaces/ch25_warehousing/CrossDockOrder.UpdateSystemPriority.md)
 - [CrossDockOrderLines.Print](references/public_interfaces/ch25_warehousing/CrossDockOrderLines.Print.md)
 - [CycleCountingOrder.Generate](references/public_interfaces/ch25_warehousing/CycleCountingOrder.Generate.md)
+- [CycleCountingOrder.PrintList](references/public_interfaces/ch25_warehousing/CycleCountingOrder.PrintList.md)
 - [CycleCountingOrder.Process](references/public_interfaces/ch25_warehousing/CycleCountingOrder.Process.md)
 - [CycleCountingOrder.StartDetail](references/public_interfaces/ch25_warehousing/CycleCountingOrder.StartDetail.md)
 - [CycleCountingOrder.StartMultiMain](references/public_interfaces/ch25_warehousing/CycleCountingOrder.StartMultiMain.md)
 - [CycleCountingOrder.StartOverview](references/public_interfaces/ch25_warehousing/CycleCountingOrder.StartOverview.md)
+- [DefaultOrderTypes.GetData](references/public_interfaces/ch25_warehousing/DefaultOrderTypes.GetData.md)
 - [DeliveryNote.Print](references/public_interfaces/ch25_warehousing/DeliveryNote.Print.md)
 - [DeliveryNote.StartMultiMain](references/public_interfaces/ch25_warehousing/DeliveryNote.StartMultiMain.md)
 - [HandlingUnit.ApproveRemaining](references/public_interfaces/ch25_warehousing/HandlingUnit.ApproveRemaining.md)
@@ -790,6 +811,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [HandlingUnit.MoveToShipment](references/public_interfaces/ch25_warehousing/HandlingUnit.MoveToShipment.md)
 - [HandlingUnit.PrintLabelByPackageLabelBOD](references/public_interfaces/ch25_warehousing/HandlingUnit.PrintLabelByPackageLabelBOD.md)
 - [HandlingUnit.PrintLabels](references/public_interfaces/ch25_warehousing/HandlingUnit.PrintLabels.md)
+- [HandlingUnit.PrintLabelsV2](references/public_interfaces/ch25_warehousing/HandlingUnit.PrintLabelsV2.md)
 - [HandlingUnit.Receive](references/public_interfaces/ch25_warehousing/HandlingUnit.Receive.md)
 - [HandlingUnit.RejectRemaining](references/public_interfaces/ch25_warehousing/HandlingUnit.RejectRemaining.md)
 - [HandlingUnit.Remove](references/public_interfaces/ch25_warehousing/HandlingUnit.Remove.md)
@@ -817,6 +839,8 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [InboundAdvice.StartDetail](references/public_interfaces/ch25_warehousing/InboundAdvice.StartDetail.md)
 - [InboundAdvice.StartOverview](references/public_interfaces/ch25_warehousing/InboundAdvice.StartOverview.md)
 - [InboundInspection.StartAutomaticInboundProcessing](references/public_interfaces/ch25_warehousing/InboundInspection.StartAutomaticInboundProcessing.md)
+- [InboundInspection.UndoNotifyInboundProcess](references/public_interfaces/ch25_warehousing/InboundInspection.UndoNotifyInboundProcess.md)
+- [InboundOrderLine.GetMaskAndActivity](references/public_interfaces/ch25_warehousing/InboundOrderLine.GetMaskAndActivity.md)
 - [InboundOrderLine.PrintGoodsReceivedNote](references/public_interfaces/ch25_warehousing/InboundOrderLine.PrintGoodsReceivedNote.md)
 - [InboundOrderLine.Receive](references/public_interfaces/ch25_warehousing/InboundOrderLine.Receive.md)
 - [InboundOrderLine.StartAutomaticInboundProcessing](references/public_interfaces/ch25_warehousing/InboundOrderLine.StartAutomaticInboundProcessing.md)
@@ -897,6 +921,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [OutboundOrderLine.Cancel](references/public_interfaces/ch25_warehousing/OutboundOrderLine.Cancel.md)
 - [OutboundOrderLine.CreateAdvice](references/public_interfaces/ch25_warehousing/OutboundOrderLine.CreateAdvice.md)
 - [OutboundOrderLine.CreateAdviceV2](references/public_interfaces/ch25_warehousing/OutboundOrderLine.CreateAdviceV2.md)
+- [OutboundOrderLine.CreateProjectedShipmentLine](references/public_interfaces/ch25_warehousing/OutboundOrderLine.CreateProjectedShipmentLine.md)
 - [OutboundOrderLine.StartAutomaticOutboundProcessing](references/public_interfaces/ch25_warehousing/OutboundOrderLine.StartAutomaticOutboundProcessing.md)
 - [OutboundOrderLine.StatusOverviewStartDetail](references/public_interfaces/ch25_warehousing/OutboundOrderLine.StatusOverviewStartDetail.md)
 - [OutboundOrderLine.StatusOverviewStartOverview](references/public_interfaces/ch25_warehousing/OutboundOrderLine.StatusOverviewStartOverview.md)
@@ -988,6 +1013,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [SerializedItem.Convert](references/public_interfaces/ch25_warehousing/SerializedItem.Convert.md)
 - [SerialsByWarehouse.StartDetail](references/public_interfaces/ch25_warehousing/SerialsByWarehouse.StartDetail.md)
 - [SerialsByWarehouse.StartOverview](references/public_interfaces/ch25_warehousing/SerialsByWarehouse.StartOverview.md)
+- [Shipment.CalculateInvoiceAmount](references/public_interfaces/ch25_warehousing/Shipment.CalculateInvoiceAmount.md)
 - [Shipment.Confirm](references/public_interfaces/ch25_warehousing/Shipment.Confirm.md)
 - [Shipment.ConfirmASN](references/public_interfaces/ch25_warehousing/Shipment.ConfirmASN.md)
 - [Shipment.Freeze](references/public_interfaces/ch25_warehousing/Shipment.Freeze.md)
@@ -1017,6 +1043,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ShipmentLine.Split](references/public_interfaces/ch25_warehousing/ShipmentLine.Split.md)
 - [ShipmentLine.StartDetail](references/public_interfaces/ch25_warehousing/ShipmentLine.StartDetail.md)
 - [ShipmentLine.StartOverview](references/public_interfaces/ch25_warehousing/ShipmentLine.StartOverview.md)
+- [ShipmentLineStockPointDetails.GenerateSerials](references/public_interfaces/ch25_warehousing/ShipmentLineStockPointDetails.GenerateSerials.md)
 - [ShipmentLineStockPointDetails.StartOverview](references/public_interfaces/ch25_warehousing/ShipmentLineStockPointDetails.StartOverview.md)
 - [ShipmentNotice.GenerateHandlingUnit](references/public_interfaces/ch25_warehousing/ShipmentNotice.GenerateHandlingUnit.md)
 - [ShipmentNotice.ReceiveDirectDelivery](references/public_interfaces/ch25_warehousing/ShipmentNotice.ReceiveDirectDelivery.md)
@@ -1041,6 +1068,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [StockPointTransactions.StartOverview](references/public_interfaces/ch25_warehousing/StockPointTransactions.StartOverview.md)
 - [StorageList.SplitAdvice](references/public_interfaces/ch25_warehousing/StorageList.SplitAdvice.md)
 - [StorageList.StartAutomaticInboundProcessing](references/public_interfaces/ch25_warehousing/StorageList.StartAutomaticInboundProcessing.md)
+- [StorageList.UndoNotifyInboundProcess](references/public_interfaces/ch25_warehousing/StorageList.UndoNotifyInboundProcess.md)
 - [TimePhasedOrderPoint.GenerateOrders](references/public_interfaces/ch25_warehousing/TimePhasedOrderPoint.GenerateOrders.md)
 - [UnexpectedReceipt.Create](references/public_interfaces/ch25_warehousing/UnexpectedReceipt.Create.md)
 - [Warehouse.StartDetail](references/public_interfaces/ch25_warehousing/Warehouse.StartDetail.md)
@@ -1078,6 +1106,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [WarehouseOrderLine.Activate](references/public_interfaces/ch25_warehousing/WarehouseOrderLine.Activate.md)
 - [WarehouseOrderLine.ActivityIsApplicable](references/public_interfaces/ch25_warehousing/WarehouseOrderLine.ActivityIsApplicable.md)
 - [WarehouseOrderLine.ActivityIsMandatory](references/public_interfaces/ch25_warehousing/WarehouseOrderLine.ActivityIsMandatory.md)
+- [WarehouseOrderLine.Deactivate](references/public_interfaces/ch25_warehousing/WarehouseOrderLine.Deactivate.md)
 - [WarehouseOrderLine.UpdatePlannedDates](references/public_interfaces/ch25_warehousing/WarehouseOrderLine.UpdatePlannedDates.md)
 - [WarehouseReceipt.PrintReceipts](references/public_interfaces/ch25_warehousing/WarehouseReceipt.PrintReceipts.md)
 - [WarehouseReceipt.StartDetail](references/public_interfaces/ch25_warehousing/WarehouseReceipt.StartDetail.md)
@@ -1102,12 +1131,13 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [Load.ConfirmDelivery](references/public_interfaces/ch26_freight/Load.ConfirmDelivery.md)
 - [Shipment.ConfirmDelivery](references/public_interfaces/ch26_freight/Shipment.ConfirmDelivery.md)
 
-## Chapter 27: Service (130)
+## Chapter 27: Service (135)
 
 - [BlockingReason.Release](references/public_interfaces/ch27_service/BlockingReason.Release.md)
 - [Call.CreateInvoice](references/public_interfaces/ch27_service/Call.CreateInvoice.md)
 - [Call.GenerateSerializedItem](references/public_interfaces/ch27_service/Call.GenerateSerializedItem.md)
 - [Call.SetStatusToInProcess](references/public_interfaces/ch27_service/Call.SetStatusToInProcess.md)
+- [Call.Solve](references/public_interfaces/ch27_service/Call.Solve.md)
 - [Call.StartOverview](references/public_interfaces/ch27_service/Call.StartOverview.md)
 - [Call.TransferToCustomerClaim](references/public_interfaces/ch27_service/Call.TransferToCustomerClaim.md)
 - [Call.TransferToMaintenanceSalesOrderPartLine](references/public_interfaces/ch27_service/Call.TransferToMaintenanceSalesOrderPartLine.md)
@@ -1135,6 +1165,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [MaintenanceSalesOrder.StartMultiMain](references/public_interfaces/ch27_service/MaintenanceSalesOrder.StartMultiMain.md)
 - [MaintenanceSalesOrder.StartOverview](references/public_interfaces/ch27_service/MaintenanceSalesOrder.StartOverview.md)
 - [MaintenanceSalesOrderLine.Cancel](references/public_interfaces/ch27_service/MaintenanceSalesOrderLine.Cancel.md)
+- [MaintenanceSalesOrderLine.ConvertToPartReceipt](references/public_interfaces/ch27_service/MaintenanceSalesOrderLine.ConvertToPartReceipt.md)
 - [MaintenanceSalesOrderLine.Cost](references/public_interfaces/ch27_service/MaintenanceSalesOrderLine.Cost.md)
 - [MaintenanceSalesOrderLine.ItemReceipt](references/public_interfaces/ch27_service/MaintenanceSalesOrderLine.ItemReceipt.md)
 - [MaintenanceSalesOrderLine.Release](references/public_interfaces/ch27_service/MaintenanceSalesOrderLine.Release.md)
@@ -1168,6 +1199,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ServiceContract.ActivateV2](references/public_interfaces/ch27_service/ServiceContract.ActivateV2.md)
 - [ServiceContract.Create](references/public_interfaces/ch27_service/ServiceContract.Create.md)
 - [ServiceContract.GenerateConfigurationLines](references/public_interfaces/ch27_service/ServiceContract.GenerateConfigurationLines.md)
+- [ServiceContract.GetActivityPrice](references/public_interfaces/ch27_service/ServiceContract.GetActivityPrice.md)
 - [ServiceContract.GetTotalSalesAmount](references/public_interfaces/ch27_service/ServiceContract.GetTotalSalesAmount.md)
 - [ServiceContract.StartMultiMain](references/public_interfaces/ch27_service/ServiceContract.StartMultiMain.md)
 - [ServiceContract.UnpackObjectReference](references/public_interfaces/ch27_service/ServiceContract.UnpackObjectReference.md)
@@ -1215,6 +1247,8 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ServiceQuote.StartProcess](references/public_interfaces/ch27_service/ServiceQuote.StartProcess.md)
 - [SupplierClaim.GenerateSerializedItem](references/public_interfaces/ch27_service/SupplierClaim.GenerateSerializedItem.md)
 - [SupplierClaim.SetRMAReceived](references/public_interfaces/ch27_service/SupplierClaim.SetRMAReceived.md)
+- [SupplierClaim.StartMultiMain](references/public_interfaces/ch27_service/SupplierClaim.StartMultiMain.md)
+- [SupplierClaim.Submit](references/public_interfaces/ch27_service/SupplierClaim.Submit.md)
 - [SupplierClaimLine.Approve](references/public_interfaces/ch27_service/SupplierClaimLine.Approve.md)
 - [SupplierClaimLine.Reject](references/public_interfaces/ch27_service/SupplierClaimLine.Reject.md)
 - [SupplierClaimLine.Settle](references/public_interfaces/ch27_service/SupplierClaimLine.Settle.md)
@@ -1291,7 +1325,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [Tax.GetRate](references/public_interfaces/ch30_taxation/Tax.GetRate.md)
 - [Tax.ProcessTestScenario](references/public_interfaces/ch30_taxation/Tax.ProcessTestScenario.md)
 
-## Chapter 31: BOD BDE (37)
+## Chapter 31: BOD BDE (38)
 
 - [BDE.ExecuteMethod](references/public_interfaces/ch31_bod_bde/BDE.ExecuteMethod.md)
 - [BOD.ActionsAfterProcessingIncomingRequest](references/public_interfaces/ch31_bod_bde/BOD.ActionsAfterProcessingIncomingRequest.md)
@@ -1321,6 +1355,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [BOD.GetIdLocation](references/public_interfaces/ch31_bod_bde/BOD.GetIdLocation.md)
 - [BOD.GetIdLogicalID](references/public_interfaces/ch31_bod_bde/BOD.GetIdLogicalID.md)
 - [BOD.GetPublishingAllowed](references/public_interfaces/ch31_bod_bde/BOD.GetPublishingAllowed.md)
+- [BOD.GetSpecificValueFromNodeArray](references/public_interfaces/ch31_bod_bde/BOD.GetSpecificValueFromNodeArray.md)
 - [BOD.GetTextNumberFromNoteNode](references/public_interfaces/ch31_bod_bde/BOD.GetTextNumberFromNoteNode.md)
 - [BOD.GetValueFromNodeElement](references/public_interfaces/ch31_bod_bde/BOD.GetValueFromNodeElement.md)
 - [BOD.HandleStagingAfterProcessingIncomingRequest](references/public_interfaces/ch31_bod_bde/BOD.HandleStagingAfterProcessingIncomingRequest.md)
@@ -1339,7 +1374,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [FactoryTrackQuery.CreateRow](references/public_interfaces/ch32_factory_track/FactoryTrackQuery.CreateRow.md)
 - [FactoryTrackQuery.GetElement](references/public_interfaces/ch32_factory_track/FactoryTrackQuery.GetElement.md)
 
-## Chapter 33: Project (48)
+## Chapter 33: Project (51)
 
 - [PlannedPRPOrders.Generate](references/public_interfaces/ch33_project/PlannedPRPOrders.Generate.md)
 - [PlannedPRPOrders.StartGenerate](references/public_interfaces/ch33_project/PlannedPRPOrders.StartGenerate.md)
@@ -1364,9 +1399,11 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProjectActivityBudgetOverview.StartOverview](references/public_interfaces/ch33_project/ProjectActivityBudgetOverview.StartOverview.md)
 - [ProjectAdvanceInstallmentSettlementMapping.StartOverview](references/public_interfaces/ch33_project/ProjectAdvanceInstallmentSettlementMapping.StartOverview.md)
 - [ProjectAdvancePayments.StartOverview](references/public_interfaces/ch33_project/ProjectAdvancePayments.StartOverview.md)
+- [ProjectBid.Approve](references/public_interfaces/ch33_project/ProjectBid.Approve.md)
 - [ProjectBid.StartMultiMain](references/public_interfaces/ch33_project/ProjectBid.StartMultiMain.md)
 - [ProjectBudget.GenerateBudgetCostAnalysis](references/public_interfaces/ch33_project/ProjectBudget.GenerateBudgetCostAnalysis.md)
 - [ProjectBudget.GenerateControlData](references/public_interfaces/ch33_project/ProjectBudget.GenerateControlData.md)
+- [ProjectBudget.GenerateControlDataV2](references/public_interfaces/ch33_project/ProjectBudget.GenerateControlDataV2.md)
 - [ProjectBudget.GetTotalBudgetAmountOfProject](references/public_interfaces/ch33_project/ProjectBudget.GetTotalBudgetAmountOfProject.md)
 - [ProjectBudget.StartGenerateControlData](references/public_interfaces/ch33_project/ProjectBudget.StartGenerateControlData.md)
 - [ProjectContract.GetTotalAmountContractLines](references/public_interfaces/ch33_project/ProjectContract.GetTotalAmountContractLines.md)
@@ -1377,6 +1414,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProjectContractDeliverable.StartDetail](references/public_interfaces/ch33_project/ProjectContractDeliverable.StartDetail.md)
 - [ProjectContractDeliverable.StartMonitor](references/public_interfaces/ch33_project/ProjectContractDeliverable.StartMonitor.md)
 - [ProjectContractLines.StartOverview](references/public_interfaces/ch33_project/ProjectContractLines.StartOverview.md)
+- [ProjectControl.BuildActual](references/public_interfaces/ch33_project/ProjectControl.BuildActual.md)
 - [ProjectCostTransactions.StartOverview](references/public_interfaces/ch33_project/ProjectCostTransactions.StartOverview.md)
 - [ProjectCostingBreaksServiceActivities.StartOverview](references/public_interfaces/ch33_project/ProjectCostingBreaksServiceActivities.StartOverview.md)
 - [ProjectEstimate.GenerateStructuralElements](references/public_interfaces/ch33_project/ProjectEstimate.GenerateStructuralElements.md)
@@ -1395,7 +1433,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [DataAuthorization.DocumentActionAllowed](references/public_interfaces/ch34_authorization_and_security/DataAuthorization.DocumentActionAllowed.md)
 - [DataAuthorization.DocumentFilter](references/public_interfaces/ch34_authorization_and_security/DataAuthorization.DocumentFilter.md)
 
-## Chapter 35: Quality Management (28)
+## Chapter 35: Quality Management (29)
 
 - [ConformanceDocumentationRegister.StartMultiMain](references/public_interfaces/ch35_quality_management/ConformanceDocumentationRegister.StartMultiMain.md)
 - [CorrectiveActionPlan.SetStatus](references/public_interfaces/ch35_quality_management/CorrectiveActionPlan.SetStatus.md)
@@ -1408,6 +1446,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [InspectionOrder.PrintTestData](references/public_interfaces/ch35_quality_management/InspectionOrder.PrintTestData.md)
 - [InspectionOrder.StartMultiMain](references/public_interfaces/ch35_quality_management/InspectionOrder.StartMultiMain.md)
 - [InspectionOrderLine.Complete](references/public_interfaces/ch35_quality_management/InspectionOrderLine.Complete.md)
+- [NonConformanceReport.Create](references/public_interfaces/ch35_quality_management/NonConformanceReport.Create.md)
 - [NonConformanceReport.SetStatus](references/public_interfaces/ch35_quality_management/NonConformanceReport.SetStatus.md)
 - [NonConformanceReport.StartDetail](references/public_interfaces/ch35_quality_management/NonConformanceReport.StartDetail.md)
 - [NonConformanceReport.StartSplit](references/public_interfaces/ch35_quality_management/NonConformanceReport.StartSplit.md)
@@ -1585,9 +1624,11 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [Workflow.RecallByTypedObjectID](references/public_interfaces/ch44_object_configuration_management/Workflow.RecallByTypedObjectID.md)
 - [Workflow.Submit](references/public_interfaces/ch44_object_configuration_management/Workflow.Submit.md)
 
-## Chapter 45: Time Management (4)
+## Chapter 45: Time Management (6)
 
+- [Expense.Process](references/public_interfaces/ch45_time_management/Expense.Process.md)
 - [GeneralHours.StartOverview](references/public_interfaces/ch45_time_management/GeneralHours.StartOverview.md)
+- [Hours.Process](references/public_interfaces/ch45_time_management/Hours.Process.md)
 - [ProductionOrderHours.CloseActiveLine](references/public_interfaces/ch45_time_management/ProductionOrderHours.CloseActiveLine.md)
 - [ProductionOrderHours.InsertActiveLine](references/public_interfaces/ch45_time_management/ProductionOrderHours.InsertActiveLine.md)
 - [ProductionOrderHours.StartOverview](references/public_interfaces/ch45_time_management/ProductionOrderHours.StartOverview.md)
@@ -1644,13 +1685,14 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 
 - [Personalization.Copy](references/public_interfaces/ch54_application_personalization/Personalization.Copy.md)
 
-## Chapter 55: Process Extensions (363)
+## Chapter 55: Process Extensions (386)
 
 - [AccountsReceivable.GetEffectiveDateForAging](references/public_interfaces/ch55_process_extensions/AccountsReceivable.GetEffectiveDateForAging.md)
 - [AdvanceInstallment.SkipPrintZ5Reporting](references/public_interfaces/ch55_process_extensions/AdvanceInstallment.SkipPrintZ5Reporting.md)
 - [AssemblyOrder.SkipDelete](references/public_interfaces/ch55_process_extensions/AssemblyOrder.SkipDelete.md)
 - [AssemblyOrder.SkipGenerate](references/public_interfaces/ch55_process_extensions/AssemblyOrder.SkipGenerate.md)
 - [AssemblyPart.SkipBackflush](references/public_interfaces/ch55_process_extensions/AssemblyPart.SkipBackflush.md)
+- [AssemblyPart.SkipTransferSupplyMessage](references/public_interfaces/ch55_process_extensions/AssemblyPart.SkipTransferSupplyMessage.md)
 - [BOD.PublishCustomBOD](references/public_interfaces/ch55_process_extensions/BOD.PublishCustomBOD.md)
 - [BRA.BrazilianFiscalReceipt.Validate](references/public_interfaces/ch55_process_extensions/BRA.BrazilianFiscalReceipt.Validate.md)
 - [BRA.BrazilianInvoice.DirectProcessCriteria](references/public_interfaces/ch55_process_extensions/BRA.BrazilianInvoice.DirectProcessCriteria.md)
@@ -1692,6 +1734,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [HandlingUnitLabel.SkipPrint](references/public_interfaces/ch55_process_extensions/HandlingUnitLabel.SkipPrint.md)
 - [IND.EInvoice.GetCustomizedJSON](references/public_interfaces/ch55_process_extensions/IND.EInvoice.GetCustomizedJSON.md)
 - [InboundAdvice.SkipPutawayAdvice](references/public_interfaces/ch55_process_extensions/InboundAdvice.SkipPutawayAdvice.md)
+- [InboundInspection.OverruleRequired](references/public_interfaces/ch55_process_extensions/InboundInspection.OverruleRequired.md)
 - [IntegrationTransaction.GetMaxNumberOfDocumentLines](references/public_interfaces/ch55_process_extensions/IntegrationTransaction.GetMaxNumberOfDocumentLines.md)
 - [IntegrationTransaction.SetDocumentSeries](references/public_interfaces/ch55_process_extensions/IntegrationTransaction.SetDocumentSeries.md)
 - [IntegrationTransaction.SkipPrint](references/public_interfaces/ch55_process_extensions/IntegrationTransaction.SkipPrint.md)
@@ -1707,6 +1750,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [InventorySearchEngine.OverruleQuantityToAdvise](references/public_interfaces/ch55_process_extensions/InventorySearchEngine.OverruleQuantityToAdvise.md)
 - [Invoice.CombineAdvancesIsAllowed](references/public_interfaces/ch55_process_extensions/Invoice.CombineAdvancesIsAllowed.md)
 - [Invoice.CustomComposingCriteriaMet](references/public_interfaces/ch55_process_extensions/Invoice.CustomComposingCriteriaMet.md)
+- [Invoice.CustomGrouping](references/public_interfaces/ch55_process_extensions/Invoice.CustomGrouping.md)
 - [Invoice.CustomXMLInvoicing](references/public_interfaces/ch55_process_extensions/Invoice.CustomXMLInvoicing.md)
 - [Invoice.SkipAssignToFactor](references/public_interfaces/ch55_process_extensions/Invoice.SkipAssignToFactor.md)
 - [Invoice.SkipCreditNoteLinking](references/public_interfaces/ch55_process_extensions/Invoice.SkipCreditNoteLinking.md)
@@ -1716,6 +1760,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [Invoice.SkipSelectForPayment](references/public_interfaces/ch55_process_extensions/Invoice.SkipSelectForPayment.md)
 - [Invoice.SkipSelectInvoiceForReminding](references/public_interfaces/ch55_process_extensions/Invoice.SkipSelectInvoiceForReminding.md)
 - [Invoice.SplitRevenueByComponent](references/public_interfaces/ch55_process_extensions/Invoice.SplitRevenueByComponent.md)
+- [InvoiceBOD.CustomMapping](references/public_interfaces/ch55_process_extensions/InvoiceBOD.CustomMapping.md)
 - [InvoiceFromBP.SkipCalculateAgingAnalysis](references/public_interfaces/ch55_process_extensions/InvoiceFromBP.SkipCalculateAgingAnalysis.md)
 - [InvoiceFromBP.SkipPrintAgingAnalysis](references/public_interfaces/ch55_process_extensions/InvoiceFromBP.SkipPrintAgingAnalysis.md)
 - [InvoiceFromBP.SkipPrintOpenEntries](references/public_interfaces/ch55_process_extensions/InvoiceFromBP.SkipPrintOpenEntries.md)
@@ -1729,10 +1774,14 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ItemOrderPlan.CustomActions](references/public_interfaces/ch55_process_extensions/ItemOrderPlan.CustomActions.md)
 - [LoadBuilding.CustomBuildingConstraints](references/public_interfaces/ch55_process_extensions/LoadBuilding.CustomBuildingConstraints.md)
 - [LocationSearchEngine.CheckLocation](references/public_interfaces/ch55_process_extensions/LocationSearchEngine.CheckLocation.md)
+- [MCP.ServiceCategoryMapping](references/public_interfaces/ch55_process_extensions/MCP.ServiceCategoryMapping.md)
 - [MaterialSupplyLines.HandleCombining](references/public_interfaces/ch55_process_extensions/MaterialSupplyLines.HandleCombining.md)
 - [OCM.SkipObjectApproval](references/public_interfaces/ch55_process_extensions/OCM.SkipObjectApproval.md)
 - [OpenItem.SkipSelectForInterestInvoices](references/public_interfaces/ch55_process_extensions/OpenItem.SkipSelectForInterestInvoices.md)
 - [OrderPlanning.GetCustomRouting](references/public_interfaces/ch55_process_extensions/OrderPlanning.GetCustomRouting.md)
+- [OrderPlanning.SkipAlternateMaterialsHandling](references/public_interfaces/ch55_process_extensions/OrderPlanning.SkipAlternateMaterialsHandling.md)
+- [OrderPlanning.SkipDemandSupplyMatch](references/public_interfaces/ch55_process_extensions/OrderPlanning.SkipDemandSupplyMatch.md)
+- [OrderPlanning.SkipExceptionMessage](references/public_interfaces/ch55_process_extensions/OrderPlanning.SkipExceptionMessage.md)
 - [OutboundAdvice.AllowOverdelivery](references/public_interfaces/ch55_process_extensions/OutboundAdvice.AllowOverdelivery.md)
 - [OutboundAdvice.SkipGeneratePickingList](references/public_interfaces/ch55_process_extensions/OutboundAdvice.SkipGeneratePickingList.md)
 - [OutboundAdvice.SkipPrint](references/public_interfaces/ch55_process_extensions/OutboundAdvice.SkipPrint.md)
@@ -1770,8 +1819,10 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ProductionOrder.SkipClose](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipClose.md)
 - [ProductionOrder.SkipCreateOrderGroup](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipCreateOrderGroup.md)
 - [ProductionOrder.SkipGenerateSubcDocuments](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipGenerateSubcDocuments.md)
+- [ProductionOrder.SkipInitiateInventoryIssue](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipInitiateInventoryIssue.md)
 - [ProductionOrder.SkipMaterialLineAggregation](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipMaterialLineAggregation.md)
 - [ProductionOrder.SkipPrintMaterialShortage](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipPrintMaterialShortage.md)
+- [ProductionOrder.SkipRelease](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipRelease.md)
 - [ProductionOrder.SkipReportComplete](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipReportComplete.md)
 - [ProductionOrder.SkipWarehouseForMaterialShortage](references/public_interfaces/ch55_process_extensions/ProductionOrder.SkipWarehouseForMaterialShortage.md)
 - [ProjectBudget.SkipGenerateServiceOrders](references/public_interfaces/ch55_process_extensions/ProjectBudget.SkipGenerateServiceOrders.md)
@@ -1819,6 +1870,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ReservedCommissionsRebates.SkipReservationApproval](references/public_interfaces/ch55_process_extensions/ReservedCommissionsRebates.SkipReservationApproval.md)
 - [Sales.AdditionalCostAmountCalculationSkipLine](references/public_interfaces/ch55_process_extensions/Sales.AdditionalCostAmountCalculationSkipLine.md)
 - [Sales.DetermineAdditionalCostSet](references/public_interfaces/ch55_process_extensions/Sales.DetermineAdditionalCostSet.md)
+- [Sales.DetermineReportLanguage](references/public_interfaces/ch55_process_extensions/Sales.DetermineReportLanguage.md)
 - [Sales.SkipRetroBilledAdviceLineGeneration](references/public_interfaces/ch55_process_extensions/Sales.SkipRetroBilledAdviceLineGeneration.md)
 - [SalesCheckInventory.CustomSorting](references/public_interfaces/ch55_process_extensions/SalesCheckInventory.CustomSorting.md)
 - [SalesCheckInventory.DefaultInventoryShortageOption](references/public_interfaces/ch55_process_extensions/SalesCheckInventory.DefaultInventoryShortageOption.md)
@@ -1860,6 +1912,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [TargetPrices.SkipCalculateOrderLines](references/public_interfaces/ch55_process_extensions/TargetPrices.SkipCalculateOrderLines.md)
 - [Tax.ExternalTaxProviderHandling](references/public_interfaces/ch55_process_extensions/Tax.ExternalTaxProviderHandling.md)
 - [Tax.FlexibleFieldsVertex](references/public_interfaces/ch55_process_extensions/Tax.FlexibleFieldsVertex.md)
+- [Tax.Handling](references/public_interfaces/ch55_process_extensions/Tax.Handling.md)
 - [TaxDeclaration.GetXMLTextTagContent](references/public_interfaces/ch55_process_extensions/TaxDeclaration.GetXMLTextTagContent.md)
 - [Tools.SkipScrap](references/public_interfaces/ch55_process_extensions/Tools.SkipScrap.md)
 - [TransferOrderPlanning.CustomOrderSeries](references/public_interfaces/ch55_process_extensions/TransferOrderPlanning.CustomOrderSeries.md)
@@ -1881,6 +1934,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [ciext.sli0005.split.revenue.by.component](references/public_interfaces/ch55_process_extensions/ciext.sli0005.split.revenue.by.component.md)
 - [cpext.pat0001.get.customer.defined.transfer.sequence](references/public_interfaces/ch55_process_extensions/cpext.pat0001.get.customer.defined.transfer.sequence.md)
 - [cpext.pat0002.get.custom.defined.production.order.series](references/public_interfaces/ch55_process_extensions/cpext.pat0002.get.custom.defined.production.order.series.md)
+- [cpext.rao0001.skip.exception.message](references/public_interfaces/ch55_process_extensions/cpext.rao0001.skip.exception.message.md)
 - [cpext.rrp0001.get.customer.defined.routing](references/public_interfaces/ch55_process_extensions/cpext.rrp0001.get.customer.defined.routing.md)
 - [cpext.rrp0002.after.order.planning](references/public_interfaces/ch55_process_extensions/cpext.rrp0002.after.order.planning.md)
 - [cpext.rrp0002.after.phase.number](references/public_interfaces/ch55_process_extensions/cpext.rrp0002.after.phase.number.md)
@@ -1888,6 +1942,7 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [cpext.rrp0002.before.order.planning](references/public_interfaces/ch55_process_extensions/cpext.rrp0002.before.order.planning.md)
 - [cpext.rrp0002.before.phase.number](references/public_interfaces/ch55_process_extensions/cpext.rrp0002.before.phase.number.md)
 - [cpext.rrp0002.before.plan.item](references/public_interfaces/ch55_process_extensions/cpext.rrp0002.before.plan.item.md)
+- [cpext.rrp0003.order.planning.skip.demand.supply.match](references/public_interfaces/ch55_process_extensions/cpext.rrp0003.order.planning.skip.demand.supply.match.md)
 - [dataset.clear](references/public_interfaces/ch55_process_extensions/dataset.clear.md)
 - [dataset.collection.end](references/public_interfaces/ch55_process_extensions/dataset.collection.end.md)
 - [dataset.collection.new](references/public_interfaces/ch55_process_extensions/dataset.collection.new.md)
@@ -1912,11 +1967,13 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [tcext.bod0001.get.custom.bodnames](references/public_interfaces/ch55_process_extensions/tcext.bod0001.get.custom.bodnames.md)
 - [tcext.bod0001.get.initial.load.query](references/public_interfaces/ch55_process_extensions/tcext.bod0001.get.initial.load.query.md)
 - [tcext.bod0002.get.credittransferheader.forwardingagentparty.clearingsystemmemberid](references/public_interfaces/ch55_process_extensions/tcext.bod0002.get.credittransferheader.forwardingagentparty.clearingsystemmemberid.md)
+- [tcext.bod0003.get.invoiceline.documentreference.type.and.documentid](references/public_interfaces/ch55_process_extensions/tcext.bod0003.get.invoiceline.documentreference.type.and.documentid.md)
 - [tcext.mcs0001.get.customer.defined.purchase.type](references/public_interfaces/ch55_process_extensions/tcext.mcs0001.get.customer.defined.purchase.type.md)
 - [tcext.mcs0002.get.customer.defined.item.signal.information](references/public_interfaces/ch55_process_extensions/tcext.mcs0002.get.customer.defined.item.signal.information.md)
 - [tcext.tax0001.define.flexible.fields.node](references/public_interfaces/ch55_process_extensions/tcext.tax0001.define.flexible.fields.node.md)
 - [tcext.tax0002.after.external.tax.provider.call](references/public_interfaces/ch55_process_extensions/tcext.tax0002.after.external.tax.provider.call.md)
 - [tcext.tax0002.before.external.tax.provider.call](references/public_interfaces/ch55_process_extensions/tcext.tax0002.before.external.tax.provider.call.md)
+- [tcext.tax0003.set.ignore.terms.of.delivery](references/public_interfaces/ch55_process_extensions/tcext.tax0003.set.ignore.terms.of.delivery.md)
 - [tcext.uef0001.eff.units.are.interchng](references/public_interfaces/ch55_process_extensions/tcext.uef0001.eff.units.are.interchng.md)
 - [tdext.cms0001.commission.rebates.determine.tax.country](references/public_interfaces/ch55_process_extensions/tdext.cms0001.commission.rebates.determine.tax.country.md)
 - [tdext.pcg0001.get.customer.determined.price.and.discounts.for.service](references/public_interfaces/ch55_process_extensions/tdext.pcg0001.get.customer.determined.price.and.discounts.for.service.md)
@@ -1948,8 +2005,11 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [tdext.sls0007.sales.order.line.allow.save.in.case.of.insufficient.atp](references/public_interfaces/ch55_process_extensions/tdext.sls0007.sales.order.line.allow.save.in.case.of.insufficient.atp.md)
 - [tdext.sls0008.sales.order.line.allow.display.selected.contract](references/public_interfaces/ch55_process_extensions/tdext.sls0008.sales.order.line.allow.display.selected.contract.md)
 - [tdext.sls0009.determine.additional.cost.set](references/public_interfaces/ch55_process_extensions/tdext.sls0009.determine.additional.cost.set.md)
+- [tdext.sls0010.determine.language.for.print.sales.order](references/public_interfaces/ch55_process_extensions/tdext.sls0010.determine.language.for.print.sales.order.md)
+- [tdext.sls0010.determine.language.for.print.sales.quote](references/public_interfaces/ch55_process_extensions/tdext.sls0010.determine.language.for.print.sales.quote.md)
 - [tfext.acp0001.set.custom.composing.fields](references/public_interfaces/ch55_process_extensions/tfext.acp0001.set.custom.composing.fields.md)
 - [tfext.acr0001.get.effective.date.for.aging.analysis](references/public_interfaces/ch55_process_extensions/tfext.acr0001.get.effective.date.for.aging.analysis.md)
+- [tfext.acr0002.set.custom.grouping.fields](references/public_interfaces/ch55_process_extensions/tfext.acr0002.set.custom.grouping.fields.md)
 - [tfext.cmg0001.define.custom.payment.elements](references/public_interfaces/ch55_process_extensions/tfext.cmg0001.define.custom.payment.elements.md)
 - [tfext.cmg0001.define.custom.receipt.elements](references/public_interfaces/ch55_process_extensions/tfext.cmg0001.define.custom.receipt.elements.md)
 - [tfext.cmg0001.get.value.for.custom.payment.element](references/public_interfaces/ch55_process_extensions/tfext.cmg0001.get.value.for.custom.payment.element.md)
@@ -1978,6 +2038,9 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [tiext.sfc0001.register.custom.reports](references/public_interfaces/ch55_process_extensions/tiext.sfc0001.register.custom.reports.md)
 - [tiext.sfc0001.update.print.status](references/public_interfaces/ch55_process_extensions/tiext.sfc0001.update.print.status.md)
 - [tsext.soc0001.service.order.line.handle.actions.after.update.receipts](references/public_interfaces/ch55_process_extensions/tsext.soc0001.service.order.line.handle.actions.after.update.receipts.md)
+- [ttext.web0001.get.mcp.categories](references/public_interfaces/ch55_process_extensions/ttext.web0001.get.mcp.categories.md)
+- [ttext.web0001.get.mcp.category.prefixes](references/public_interfaces/ch55_process_extensions/ttext.web0001.get.mcp.category.prefixes.md)
+- [ttext.web0001.get.mcp.service.categories](references/public_interfaces/ch55_process_extensions/ttext.web0001.get.mcp.service.categories.md)
 - [whext.dll0001.check.stock.point](references/public_interfaces/ch55_process_extensions/whext.dll0001.check.stock.point.md)
 - [whext.dll0001.stock.point.selection](references/public_interfaces/ch55_process_extensions/whext.dll0001.stock.point.selection.md)
 - [whext.dll0002.check.handling.unit](references/public_interfaces/ch55_process_extensions/whext.dll0002.check.handling.unit.md)
@@ -2008,4 +2071,5 @@ Source PDF: Infor LN Public Interfaces & Process Extensions Reference Guide (Clo
 - [whext.dll0019.update.outbound.advice.handle.before.check](references/public_interfaces/ch55_process_extensions/whext.dll0019.update.outbound.advice.handle.before.check.md)
 - [whext.dll0020.receipt.handle.before.confirm](references/public_interfaces/ch55_process_extensions/whext.dll0020.receipt.handle.before.confirm.md)
 - [whext.dll0021.overrule.qty.to.advise](references/public_interfaces/ch55_process_extensions/whext.dll0021.overrule.qty.to.advise.md)
+- [whext.dll0022.inbound.inspection.overrule.required](references/public_interfaces/ch55_process_extensions/whext.dll0022.inbound.inspection.overrule.required.md)
 - [whext.wmd0001.custom.shipment.line](references/public_interfaces/ch55_process_extensions/whext.wmd0001.custom.shipment.line.md)

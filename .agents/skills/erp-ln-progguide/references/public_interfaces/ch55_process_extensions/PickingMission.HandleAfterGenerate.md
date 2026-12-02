@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PickingMission
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2127-2127
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2195-2195
 
 ```baan
 Allows to add functionality after the generation of a picking mission.

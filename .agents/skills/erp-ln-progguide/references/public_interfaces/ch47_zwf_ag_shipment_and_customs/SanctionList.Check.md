@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SanctionList
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1940-1941
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1994-1995
 
 ```baan
 DLL:   tzextzfcapi

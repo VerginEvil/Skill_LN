@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2085-2085
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2142-2143
 
 ```baan
 Skips selection of an invoice for reminding.

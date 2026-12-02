@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2259-2260
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2332-2333
 
 ```baan
 Skips Sales Order Line when Generating Project Structure.

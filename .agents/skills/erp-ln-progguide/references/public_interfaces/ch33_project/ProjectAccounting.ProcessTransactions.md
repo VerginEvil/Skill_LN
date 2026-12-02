@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectAccounting
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1731-1733
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1776-1778
 
 ```baan
 DLL:   tpextppcapi

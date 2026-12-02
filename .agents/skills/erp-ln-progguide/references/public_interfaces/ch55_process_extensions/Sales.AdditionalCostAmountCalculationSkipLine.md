@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Sales
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2229-2232
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2301-2304
 
 ```baan
 Skips lines when calculating total amounts and quantities during Additional Costs Line

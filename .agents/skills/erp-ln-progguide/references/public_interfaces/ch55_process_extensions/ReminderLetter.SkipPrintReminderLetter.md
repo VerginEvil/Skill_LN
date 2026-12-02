@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReminderLetter
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2224-2225
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2296-2297
 
 ```baan
 Skips printing of a reminding letter.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesQuoteLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2263-2264
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2337-2337
 
 ```baan
 Skips Sales Quote Lines when Printing Sales Quote.

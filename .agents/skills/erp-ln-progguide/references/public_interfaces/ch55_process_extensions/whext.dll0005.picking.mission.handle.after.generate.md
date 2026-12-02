@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PickingMission
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2127-2128
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2195-2196
 
 ```baan
 Syntax: long whext.dll0005.picking.mission.handle.after.generate(

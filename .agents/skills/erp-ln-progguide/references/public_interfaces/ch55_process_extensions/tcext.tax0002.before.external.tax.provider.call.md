@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Tax
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2294-2301
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2368-2374
 
 ```baan
 Syntax: long tcext.tax0002.before.external.tax.provider.call(

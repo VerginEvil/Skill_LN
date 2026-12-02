@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReceivedCustomerOrderProcess
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2222-2223
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2294-2295
 
 ```baan
 Syntax: long tdext.sls0005.validate.received.customer.order.during.processing(

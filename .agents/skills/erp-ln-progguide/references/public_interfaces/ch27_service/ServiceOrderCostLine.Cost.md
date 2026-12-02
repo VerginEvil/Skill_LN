@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceOrderCostLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1471-1474
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1508-1511
 
 ```baan
 DLL:   tsextsocapi

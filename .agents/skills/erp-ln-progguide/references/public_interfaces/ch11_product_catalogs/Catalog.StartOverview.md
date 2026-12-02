@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Catalog
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 394-395
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 400-401
 
 ```baan
 DLL:   tdextpctapi

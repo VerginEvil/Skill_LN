@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for InstallationGroup
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1354-1355
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1388-1389
 
 ```baan
 DLL:   tsextbscapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2174-2174
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2243-2244
 
 ```baan
 Syntax: long tiext.pcs0002.product.variant.skip.delete.or.expire.jsbom(

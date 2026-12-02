@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ExtendedTimeManagement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2028-2029
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2083-2084
 
 ```baan
 Syntax: long bpext.xtm0001.define.processing.instructions(

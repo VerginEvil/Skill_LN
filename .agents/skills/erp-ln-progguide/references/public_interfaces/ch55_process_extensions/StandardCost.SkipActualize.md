@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StandardCost
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2272-2272
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2345-2345
 
 ```baan
 Standard Cost Skip Actualization and Inventory Revaluation.

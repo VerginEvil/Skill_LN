@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ShiftsByWorkcell
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2268-2268
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2342-2342
 
 ```baan
 Skips shifts based on Workcell when completing Shifts.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectPCS
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2184-2184
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2254-2254
 
 ```baan
 Project PCS Skip Close of Project.

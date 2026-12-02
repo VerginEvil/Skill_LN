@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InvoiceFromBP
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2089-2090
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2148-2148
 
 ```baan
 Skips Invoice-from Business Partner when Printing Open Entries.

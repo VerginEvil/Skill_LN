@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectInvoicing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1750-1751
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1794-1796
 
 ```baan
 DLL:   tpextpinapi

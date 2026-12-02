@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2165-2166
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2235-2235
 
 ```baan
 Skips Production Orders when Reporting Orders as Complete.

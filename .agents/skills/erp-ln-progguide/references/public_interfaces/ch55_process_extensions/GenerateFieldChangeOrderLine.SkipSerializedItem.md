@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for GenerateFieldChangeOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2045-2045
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2100-2100
 
 ```baan
 Skips generating Field Change Order Line for Serialized Items.

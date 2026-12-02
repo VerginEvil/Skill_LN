@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for RequestForQuote
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 413-414
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 419-420
 
 ```baan
 DLL:   tdextpurapi

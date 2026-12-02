@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2257-2257
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2330-2330
 
 ```baan
 Determine whether the only one selected contract for the sales order line is allowed to be displayed.

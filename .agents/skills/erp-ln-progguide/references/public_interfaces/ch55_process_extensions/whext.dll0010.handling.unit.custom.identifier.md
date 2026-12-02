@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for HandlingUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2049-2050
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2104-2105
 
 ```baan
 Syntax: long whext.dll0010.handling.unit.custom.identifier(

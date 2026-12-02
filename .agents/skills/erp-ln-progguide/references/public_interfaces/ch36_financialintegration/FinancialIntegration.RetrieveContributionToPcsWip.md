@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for FinancialIntegration
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1806-1806
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1855-1855
 
 ```baan
 DLL:   tcextfinapi

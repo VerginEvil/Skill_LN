@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for QualityResourceAssignment
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1797-1798
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1845-1846
 
 ```baan
 DLL:   qmextptcapi

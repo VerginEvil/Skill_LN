@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CommissionAgreement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 392-393
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 398-399
 
 ```baan
 DLL:   tdextcmsapi

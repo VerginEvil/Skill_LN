@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Pricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2135-2135
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2203-2203
 
 ```baan
 Determine customer specific default Price Date Type.

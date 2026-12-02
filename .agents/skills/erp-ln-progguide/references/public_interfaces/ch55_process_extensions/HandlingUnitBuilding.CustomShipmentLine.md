@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for HandlingUnitBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2050-2050
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2105-2105
 
 ```baan
 Allows to perform additional structure updates after a handling unit is reused or filled up.

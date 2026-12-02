@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 563-564
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 573-574
 
 ```baan
 DLL:   cpextrrpapi

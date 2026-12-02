@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Inventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 940-942
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 964-966
 
 ```baan
 DLL:   whextinaapi

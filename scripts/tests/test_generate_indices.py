@@ -113,6 +113,11 @@ class MiniTreeTests(unittest.TestCase):
         _write(self.skill / "references/public_interfaces/ch03_common/Address.Create.md",
                "# Address.Create\n\n> Chapter: Chapter 3 Public Interfaces for Common\n")
         _write(self.skill / "references/public_interfaces/ch01_introduction.md", "# Introduction\n")
+        _write(self.skill / "references/public_interfaces/zz_onprem_108_availability.md", "# On-Prem\n")
+        _write(self.skill / "references/odata/ch01_about.md", "# OData About\n")
+        _write(self.skill / "references/integration/ch01_about.md", "# Integration About\n")
+        _write(self.skill / "references/ODATA_INDEX.md", "index\n")
+        _write(self.skill / "references/INTEGRATION_INDEX.md", "index\n")
         _write(self.skill / "references/FUNCTION_INDEX.md", "stale\n")
         (self.skill / "index").mkdir(parents=True, exist_ok=True)
 
@@ -122,9 +127,13 @@ class MiniTreeTests(unittest.TestCase):
 
     def test_index_tsv_excludes_index_files(self):
         tsv, n = generate_index_tsv(self.skill)
-        self.assertEqual(n, 5)
+        self.assertEqual(n, 8)
         self.assertNotIn("FUNCTION_INDEX", tsv)
+        self.assertNotIn("ODATA_INDEX", tsv)
+        self.assertNotIn("INTEGRATION_INDEX", tsv)
         self.assertIn("references/guide/progguide/functions_appl/appl.delete.md\tappl.delete()", tsv)
+        self.assertIn("references/odata/ch01_about.md\tOData About", tsv)
+        self.assertIn("references/integration/ch01_about.md\tIntegration About", tsv)
 
     def test_function_index(self):
         md, total = generate_function_index(self.skill)

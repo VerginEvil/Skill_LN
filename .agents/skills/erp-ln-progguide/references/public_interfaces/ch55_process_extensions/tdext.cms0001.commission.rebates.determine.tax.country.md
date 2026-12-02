@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CommissionsRebates
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2002-2004
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2058-2059
 
 ```baan
 Syntax: long tdext.cms0001.commission.rebates.determine.tax.country(

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for JobSession
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1954-1955
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2008-2009
 
 ```baan
 DLL:   ttextaadapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectPlannedPurchaseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2186-2187
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2256-2257
 
 ```baan
 Skips Planned Purchase Orders in Project for Material, Equipment and Subcontracting when

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for TimePhasedOrderPoint
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1300-1301
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1332-1334
 
 ```baan
 DLL:   whextinhapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BusinessObjectReference
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1319-1319
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1351-1352
 
 ```baan
 DLL:   whextinhapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntercompanyTradeOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2057-2057
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2113-2113
 
 ```baan
 Skips Release to Invoicing for Intercompany Trade.

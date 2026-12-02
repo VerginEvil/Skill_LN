@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseRequisition
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2212-2213
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2284-2285
 
 ```baan
 Skips Purchase Requisition when Converting.

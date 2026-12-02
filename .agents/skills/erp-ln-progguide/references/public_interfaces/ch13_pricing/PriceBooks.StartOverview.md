@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PriceBook
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 527-527
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 536-537
 
 ```baan
 DLL:   tdextpcgapi

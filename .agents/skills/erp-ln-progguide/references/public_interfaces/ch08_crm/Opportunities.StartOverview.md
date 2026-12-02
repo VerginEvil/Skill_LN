@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Opportunity
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 270-271
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 275-276
 
 ```baan
 DLL:   tdextsmiapi

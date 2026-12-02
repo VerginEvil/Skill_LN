@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2201-2202
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2271-2272
 
 ```baan
 Syntax: boolean

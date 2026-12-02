@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for EffectivityUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2025-2025
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2080-2080
 
 ```baan
 Check Interchangeability of Effectivity Units.

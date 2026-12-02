@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemSupplyingRelationship
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 229-230
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 234-235
 
 ```baan
 DLL:   cpextrpdapi
