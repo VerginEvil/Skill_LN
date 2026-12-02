@@ -40,7 +40,7 @@ The `erp-ln-progguide` skill converts official Infor documentation, Studio Build
 |---|---|---|
 | **Documentation Pages** | **5,700+** | UTF-8 Markdown converted from official Infor manuals & references |
 | **Authoritative Bshell Functions** | **2,266** | Complete Build 0640 catalog with Cloud Multi-Tenant Trust ratings |
-| **Public Interfaces & Extensions** | **1,833** | Cloud public interfaces, process extensions, and DLL APIs (`tdext*`, `whext*`) |
+| **Public Interfaces & Extensions** | **1,896** | Cloud public interfaces (`102026` through `2027.01`), On-Premises ES 10.8 matrix, and DLL APIs (`tdext*`, `whext*`, `ttext*`) |
 | **AFS Primitives** | **All `stpapi.*`** | Automated Function Server APIs with signatures and parameters |
 | **Development Tools Chapters** | **13** | Software components, Data Dictionaries, `crdd` table reconfiguration, SCM, PMC |
 | **Architectural Cookbooks** | **6** | Prescriptive guides covering DAL2, SoC, transactions, domains, MMT, caveats |
@@ -246,10 +246,11 @@ Located in [`references/DEV_TOOLS_INDEX.md`](references/DEV_TOOLS_INDEX.md), cov
 - Table Reconfiguration Procedures (`crdd`)
 - Software Component Administration & PMC Packaging
 
-### 3. Public Interfaces & Process Extensions (1,833 Interfaces)
+### 3. Public Interfaces & Process Extensions (1,896 Interfaces)
 Located in [`references/PUBLIC_INTERFACES_INDEX.md`](references/PUBLIC_INTERFACES_INDEX.md):
-- Core DLL libraries: `tdext`, `whext`, `tiext`, `tcext`, `tfext`
-- Standard business processes: `Address.Create`, `Item.GetData`, `SalesOrder.Create`, `Inventory.Adjust`
+- Core DLL libraries: `tdext`, `whext`, `tiext`, `tcext`, `tfext`, `ttext`
+- Standard business processes: `Address.Create`, `Item.GetData`, `SalesOrder.Create`, `Inventory.Adjust`, `MCP.ServiceCategoryMapping`
+- Release `2026.12` OData REST APIs (`ttadv2570m700`, `ODATA_INDEX.md`) and Studio Integration BII/BOD guides (`INTEGRATION_INDEX.md`)
 
 ### 4. Application Function Server (AFS `stpapi.*`)
 Located in [`references/AFS_INDEX.md`](references/AFS_INDEX.md):
@@ -325,16 +326,20 @@ erp-ln-progguide/
 ├── references/
 │   ├── FUNCTION_INDEX.md             # Grep-friendly single-line bshell function index
 │   ├── DEV_TOOLS_INDEX.md            # Master index for Infor LN Development Tools (13 ch)
-│   ├── EXTENSIONS_INDEX.md           # Extension Modeler reference index
-│   ├── PUBLIC_INTERFACES_INDEX.md    # 1,833 Public interfaces & process extensions index
+│   ├── EXTENSIONS_INDEX.md           # Extension Modeler reference index (Release 2026.12)
+│   ├── ODATA_INDEX.md                # OData REST API Development Guide (ttadv2570m700)
+│   ├── INTEGRATION_INDEX.md          # Studio Integration Guide (BII / 4GL Hooks / BOD / BDE)
+│   ├── PUBLIC_INTERFACES_INDEX.md    # 1,896 Public interfaces & process extensions index
 │   ├── AFS_INDEX.md                  # AFS stpapi.* primitives index
 │   ├── STUDIO_SYNTAX_COMPLETION.md   # Studio Build 0640 syntax dictionaries & sections
 │   ├── best_practices/               # 6 Prescriptive architectural cookbooks
 │   ├── dev_tools/                    # Development Tools chapters (ch01 - ch13)
 │   ├── guide/progguide/              # Core Programmer's Guide (~130 function groups)
 │   ├── sql/progguide/                # Baan SQL reference & SQLSTATE error codes
-│   ├── extensions/                   # Extension Modeler documentation
-│   ├── public_interfaces/            # Cloud Public Interfaces up to 25082026
+│   ├── extensions/                   # Extension Modeler documentation (Release 2026.12)
+│   ├── odata/                        # OData REST API & REST API Modeler chapters
+│   ├── integration/                  # Business Interface Implementation & BOD/BDE chapters
+│   ├── public_interfaces/            # Cloud Public Interfaces (102026) + On-Prem 10.8 matrix
 │   └── afs/                          # AFS Developer's Guide
 └── templates/                        # 9 Official LN Studio script templates
 ```

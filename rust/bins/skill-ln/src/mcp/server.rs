@@ -27,7 +27,7 @@ pub async fn handle_jsonrpc_request(request: JsonRpcRequest) -> Option<JsonRpcRe
                     },
                     "serverInfo": {
                         "name": "infor-ln-studio-mcp",
-                        "version": "1.0.1"
+                        "version": env!("CARGO_PKG_VERSION")
                     }
                 }),
             ))

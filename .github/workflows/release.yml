@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v2.0.0)"
         required: true
-        default: "v1.0.0"
+        default: "v2.0.0"
 
 jobs:
   build-and-release:
@@ -55,7 +55,7 @@ jobs:
             $ver = "${{ github.event.inputs.tag_name }}"
           }
           if (-not $ver) {
-            $ver = "v1.0.0"
+            $ver = "v2.0.0"
           }
           Write-Output "RELEASE_TAG=$ver" >> $env:GITHUB_ENV
           Write-Host "Resolved Release Tag: $ver"

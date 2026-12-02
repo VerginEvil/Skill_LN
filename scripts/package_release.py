@@ -145,7 +145,7 @@ def package_skill_ln_binary(
 
 def main():
     parser = argparse.ArgumentParser(description="Package Skill_LN release assets")
-    parser.add_argument("--version", default="v1.0.0", help="Release version tag (e.g. v1.0.0)")
+    parser.add_argument("--version", default="v2.0.0", help="Release version tag (e.g. v2.0.0)")
     parser.add_argument("--output-dir", default="dist", help="Output directory for archives")
     parser.add_argument(
         "--require-binary",

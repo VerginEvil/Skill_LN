@@ -335,6 +335,6 @@ Push-Location rust; cargo test --workspace; Pop-Location
 ln_studio_skill/
 ├── SKILL.md                          # AI agent skill definition (<= 80 lines)
 ├── README.md                         # Dedicated toolset & MCP documentation
-├── references/                       # CLI, MCP, Schema, XML, Studio Guide & UI Script docs
+├── references/                       # CLI, MCP, Schema, XML, Studio App/Admin (2026.12) & Report Designer docs
 └── templates/                        # Component YAML & XML authoring templates
 ```

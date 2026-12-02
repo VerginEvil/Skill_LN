@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "skill-ln",
     author = "Skill_LN Team",
-    version = "1.0.0",
+    version = env!("CARGO_PKG_VERSION"),
     about = "Unified 100% Native Infor LN Studio & Baan 4GL CLI / MCP Server"
 )]
 pub struct Cli {

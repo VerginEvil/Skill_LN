@@ -30,7 +30,7 @@ async fn test_mcp_initialize_and_ping() {
     assert_eq!(res.id, Some(json!(1)));
     let result = res.result.expect("result must be present");
     assert_eq!(result["serverInfo"]["name"], "infor-ln-studio-mcp");
-    assert_eq!(result["serverInfo"]["version"], "1.0.1");
+    assert_eq!(result["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
 
     let ping_req = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),

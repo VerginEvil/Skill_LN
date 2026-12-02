@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-12-02
+
+### Added
+- **Infor LN Release 2026.12 Knowledge Base Expansion & Reusable TOC-Driven PDF ETL (ADR 0029)**:
+  - **Public Interfaces & Process Extensions (`102026`)**: Upgraded Cloud Public Interfaces from `25082026` (`1,833`) to **`1,896` interfaces** (through release `2027.01`, including `MCP.ServiceCategoryMapping` and `ttext.web0001.get.mcp.*`), plus a deduplicated On-Premises Enterprise Server 10.8 Availability Matrix (`zz_onprem_108_availability.md`, 27 entries).
+  - **Extensions (`2026.12`) & Standalone OData REST API Guide (`23-11-2026`)**: Updated Extension Modeler documentation (`Validate Query Extensions` `ttext1400m100`) and added dedicated OData REST API modeling docs (`ODATA_INDEX.md`, `ttadv2570m700`, REST API Modeler, `Expose to AI`, pre-commit testing).
+  - **Studio Integration (`2026.12`), Report Designer (`2026.12`), Studio App Dev (`2026.12`) & Studio Admin (`2026.12`)**: Added `INTEGRATION_INDEX.md` (BII, 4GL integration hooks, BDE events/web services, OAGIS BODs), official Report Designer chapters under `REPORT_DESIGNER_GUIDE.md`, refreshed `studio_guide/` (`ch01`–`ch13`), and added `studio_admin/` under `STUDIO_INDEX.md`.
+  - **Reusable TOC-Driven PDF ETL (`scripts/developer/kb_pipeline/convert_pdf_manual.py`)**: Added reusable TOC-based PDF-to-Markdown converter with hermetic `unittest` coverage (`scripts/tests/test_convert_pdf_manual.py`) and 6/8-digit edition detection in `update_pipeline.py`.
+- **100% Native Rust Single Source of Truth (`skill-ln` `v2.0.0`, ADR 0021 & ADR 0028)**:
+  - Single standalone Windows x64 binary (`skill-ln.exe`) with Zero-JAR / Zero-JDK runtime (`ln-jca`, `ln-eclipse-compat`), 28 `schemars`-typed Stdio MCP tools (`export-mcp-schema` Rust-to-Doc parity), unified `doc-search --skill progguide|studio|all`, Pure-Rust Golden Fixture test suite, and 4-pillar Rust-Core CI quality gate.
+- **Home Repo `.agents/` Layout, Hardening & LNUI Report Designer Personalization (ADR 0022–0027)**:
+  - Canonical `.agents/skills/` & `.agents/rules/` layout, Single-Line TDE XML & `<LabelVariant>` context parity, post-End-Activity `sync-activity`, 3-Tier Safety Gate, Two-Step OOB OAuth2, local `import-dd-txt` importer, `CAV005` extern-by-ref audit rule, and `skill-ln report-pers` (`inspect`/`validate`/`pack`/`unpack`, `RPD001`–`RPD011`).
+
+### Changed
+- Synchronized Rust workspace (`rust/Cargo.toml`), CLI `--version`, and MCP `serverInfo.version` to `2.0.0` via `CARGO_PKG_VERSION`.
+- Updated `01_extension_hooks_cookbook.md`, `docs/glossary/GLOSSARY.md` (`Pinned Build Identity` -> Release 2026.12), `EXTENSIONS_INDEX.md`, `REPORT_DESIGNER_GUIDE.md`, `STUDIO_INDEX.md`, and repository READMEs.
+
+### Removed
+- Retired legacy runtime Python tools under `.agents/skills/` in favor of `skill-ln.exe` (ADR 0028).
+- Retired obsolete `extensions/odata_rest_api_extension_point.md` in favor of `ODATA_INDEX.md` (`ttadv2570m700`, ADR 0029).
+
 ## [1.0.3] - 2026-11-11
 
 ### Added
