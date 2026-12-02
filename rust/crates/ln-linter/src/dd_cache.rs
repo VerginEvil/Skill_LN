@@ -576,7 +576,7 @@ impl DataDictionaryCache {
             if in_index_section {
                 if let Some(c) = re_idx_row.captures(line) {
                     let idx_num = c[1].to_string();
-                    let mid_tokens: Vec<&str> = c[2].trim().split_whitespace().collect();
+                    let mid_tokens: Vec<&str> = c[2].split_whitespace().collect();
                     let mut parts_rev: Vec<String> = Vec::new();
                     for tok in mid_tokens.iter().rev() {
                         let t_low = tok.to_lowercase();
@@ -651,7 +651,7 @@ impl DataDictionaryCache {
         let mut files: Vec<PathBuf> = fs::read_dir(dir)?
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()).map_or(false, |e| e.eq_ignore_ascii_case("txt")))
+            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("txt")))
             .collect();
         files.sort_by_key(|p| {
             let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();

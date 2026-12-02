@@ -20,21 +20,17 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-DEFAULT_STUDIO_PATH = Path(r"d:\LN Studio\April-2026\InforLNStudio_10_8_0_build0640-x86_64")
-
-
 def find_studio_path(cli_path: Optional[str] = None) -> Path:
     if cli_path:
         p = Path(cli_path)
         if p.exists():
             return p
-    env_p = os.environ.get("LN_STUDIO_PATH")
-    if env_p and Path(env_p).exists():
-        return Path(env_p)
-    if DEFAULT_STUDIO_PATH.exists():
-        return DEFAULT_STUDIO_PATH
+    for env_key in ("LN_STUDIO_HOME", "LN_STUDIO_PATH"):
+        env_p = os.environ.get(env_key)
+        if env_p and Path(env_p).exists():
+            return Path(env_p)
     raise FileNotFoundError(
-        f"LN Studio installation path not found. Please provide --studio-path. Checked: {DEFAULT_STUDIO_PATH}"
+        "LN Studio installation path not found. Provide --studio-path or set LN_STUDIO_HOME."
     )
 
 
@@ -559,7 +555,7 @@ def generate_enriched_function_index(functions_db: Dict[str, Any], skill_path: P
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extract LN Studio build 0640 knowledge into erp-ln-progguide.")
-    parser.add_argument("--studio-path", default=str(DEFAULT_STUDIO_PATH), help="Path to LN Studio root")
+    parser.add_argument("--studio-path", default=None, help="Path to LN Studio root (or set LN_STUDIO_HOME)")
     parser.add_argument("--skill-path", default=".agents/skills/erp-ln-progguide", help="Path to erp-ln-progguide skill root")
     parser.add_argument("--skip-java", action="store_true", help="Skip Java reflection and use existing extracted json")
     args = parser.parse_args()

@@ -481,7 +481,7 @@ fn parse_images_manifest(raw: &[u8]) -> Result<Vec<ReportImageInfo>, String> {
     Ok(out)
 }
 
-fn extract_pers_context<'a>(pers_root: &'a XmlNode) -> Result<(String, Option<&'a XmlNode>), String> {
+fn extract_pers_context(pers_root: &XmlNode) -> Result<(String, Option<&XmlNode>), String> {
     if pers_root.tag != "reportPersonalizations" {
         return Err(format!(
             "Expected <reportPersonalizations> root, got <{}>",

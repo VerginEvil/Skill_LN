@@ -17,13 +17,9 @@ pub fn lookup_function(name: &str) -> Option<&'static FunctionEntry> {
     }
 
     // Linear fallback for any special casing or alias
-    for entry in ALL_FUNCTIONS.iter() {
-        if entry.name.eq_ignore_ascii_case(name.trim()) {
-            return Some(entry);
-        }
-    }
-
-    None
+    ALL_FUNCTIONS
+        .iter()
+        .find(|entry| entry.name.eq_ignore_ascii_case(name.trim()))
 }
 
 /// Fast search across all 2,266 functions by name, syntax, or description.

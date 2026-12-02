@@ -16,6 +16,7 @@ pub enum BdeExecutionMode {
 }
 
 impl BdeExecutionMode {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s.trim().to_uppercase().as_str() {
             "LIST" | "0" => Self::List,
@@ -62,6 +63,7 @@ impl<'a> JcaBdeManager<'a> {
     }
 
     /// Builds the ControlArea XML payload for a given BDE method call.
+    #[allow(clippy::too_many_arguments)]
     pub fn build_control_area(
         &self,
         method_name: &str,

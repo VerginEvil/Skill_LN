@@ -1,6 +1,6 @@
 # Infor LN Studio MCP Tools Reference (`skill-ln mcp-stdio`)
 
-Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 28 total tools: 4 consolidated high-efficiency + 24 detailed backward-compatible).
+Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 28 total tools: 4 consolidated high-efficiency + 24 detailed backward-compatible). All 28 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -10,10 +10,10 @@ Designed for low-context token consumption while providing full project, code in
 
 | Tool Name | Supported Actions / Parameters | Guardrail & Description |
 |---|---|---|
-| `ln_project_activity` | `action`: `project_info`, `list_activities`, `new_activity`, `open_activity`, `clean_activity`, `move_components`, `clean_components`<br>Parameters: `project`, `activity_name`, `task_desc`, `components` | Remote project and activity lifecycle management with Single-XML TDE Layout bootstrapping. |
-| `ln_code_intelligence`| `action`: `search_server`, `call_hierarchy`, `open_declaration`, `generate_report_server`<br>Parameters: `pattern`, `package`, `source_file`, `function_name`, `table_name`, `report_code` | Remote code intelligence via `FglStudio` (search, callers/callees, jump to definition, report generation wizard). |
-| `ln_version_diff` | `action`: `list_revisions`, `get_revision`, `diff_component`<br>Parameters: `comp_type`, `comp_name`, `revision`, `activity_name` | Server revision history and structural XML + 4GL script diff against committed server versions. |
-| `ln_adhoc_compile` | Parameters: `package_code`, `source_code`, `flags`, `activity_name` | Ad-hoc server compilation via `FglStudio.compileSource` without requiring check-out or commit. |
+| `ln_project_activity` | `action`: `project_info`, `list_activities`, `new_activity`, `open_activity`, `clean_activity`, `move_components`, `clean_components`<br>Parameters: `project`, `task`, `description`, `activity`, `components`, `workspace` | Remote project and activity lifecycle management with Single-XML TDE Layout bootstrapping. |
+| `ln_code_intelligence`| `action`: `search_server`, `call_hierarchy`, `open_declaration`, `compile_source`, `related_components`, `generate_report_server`<br>Parameters: `pattern`, `package_code`, `source_file`, `function_name`, `comp_type`, `comp_code`, `report_name`, `table_name` | Remote code intelligence via `FglStudio` (search, callers/callees, jump to definition, report generation wizard). |
+| `ln_version_diff` | `action`: `list_revisions`, `get_revision`, `diff_component`<br>Parameters: `comp_type`, `comp_name`, `version_id`, `rev_number`, `activity` | Server revision history and structural XML + 4GL script diff against committed server versions. |
+| `ln_adhoc_compile` | Parameters: `package_code`, `source_code`, `flags`, `activity`, `project`, `workspace` | Ad-hoc server compilation via `FglStudio.compileSource` without requiring check-out or commit. |
 
 ---
 
@@ -24,29 +24,29 @@ Legacy granular tools supported across all MCP clients:
 | Tool Name | Parameters | Safety Guardrail & Purpose |
 |---|---|---|
 | `ln_list_environments` | `workspace_root` (optional) | **Read-only**: Lists workspaces, cloud configurations, active dev/runtime endpoints. |
-| `ln_login` | `workspace`, `ionapi_file`, `check_only`, `register_protocol_only`, `no_browser`, `wait_seconds`, `code`, `redirect_url`, `exchange_pending` | **Production**: Multi-channel SSO login, two-step `oob://` capture/exchange, and HKCU protocol registration. |
-| `ln_connect` | `ionapi_file`, `workspace`, `manual_auth` | **Idempotent**: Imports `.ionapi` credentials, sets up `cloudenv.prefs` & `connectivity.prefs`. |
-| `ln_explore_projects` | `app_code`, `project_name` | **Read-only**: Browses remote Applications and Software Projects via JCA. |
-| `ln_explore_activities`| `project_name` | **Read-only**: Lists remote Activities under a Software Project. |
-| `ln_explore_components`| `comp_type`, `filter_pattern` | **Read-only**: Browses server components across all 12 types with wildcard filters. |
-| `ln_create_activity` | `project_name`, `task_id`, `description`, `user_id` | **Production**: Creates remote Activity and bootstraps local `.project`, `.admin`, `.settings`. |
-| `ln_clean_activity` | `project_name`, `task_id` | **Recovery**: Recovers stuck workarea lock on LN Server. |
-| `ln_get_component` | `comp_type`, `comp_name`, `activity_name`, `inspect_only`, `export_script` | **Read-only**: Fetches component from server (in-memory or read-only download). |
-| `ln_sync_reference` | `comp_type`, `filter_pattern`, `workspace` | **Read-only**: Syncs read-only reference components into `.reference/` and indexes DD cache. |
-| `ln_checkout_component`| `comp_type`, `comp_name`, `activity_name` | **ADR 0006 Guardrail**: Checks out component on server. Strictly rejects `tx*` extensions. |
+| `ln_login` | `workspace`, `ionapi_file`, `check_only`, `register_protocol_only`, `no_browser`, `wait_seconds`, `code`, `redirect_url`, `exchange_pending`, `mock` | **Production**: Multi-channel SSO login, two-step `oob://` capture/exchange, and HKCU protocol registration. |
+| `ln_connect` | `ionapi_file`, `workspace`, `mock` | **Idempotent**: Imports `.ionapi` credentials, sets up `cloudenv.prefs` & `connectivity.prefs`. |
+| `ln_explore_projects` | `application`, `workspace` | **Read-only**: Browses remote Applications and Software Projects via JCA. |
+| `ln_explore_activities`| `project`, `workspace` | **Read-only**: Lists remote Activities under a Software Project. |
+| `ln_explore_components`| `type`, `filter`, `project`, `activity`, `workspace` | **Read-only**: Browses server components across all 12 types with wildcard filters. |
+| `ln_create_activity` | `project`, `activity_id`, `description`, `assigned_to`, `workspace`, `bootstrap_local` | **Production**: Creates remote Activity and bootstraps local `.project`, `.admin`, `.settings`. |
+| `ln_clean_activity` | `project`, `activity_id`, `workspace` | **Recovery**: Recovers stuck workarea lock on LN Server. |
+| `ln_get_component` | `type`, `name`, `activity`, `inspect_only`, `reference_only`, `project`, `workspace` | **Read-only**: Fetches component from server (in-memory, read-only download, or `.reference/`). |
+| `ln_sync_reference` | `type`, `name`, `workspace_dir`, `dd_cache_path`, `project`, `workspace` | **Read-only**: Syncs read-only reference components into `.reference/` and indexes DD cache. |
+| `ln_checkout_component`| `type`, `name`, `activity`, `project`, `workspace`, `comment` | **ADR 0006 Guardrail**: Checks out component on server. Strictly rejects `tx*` extensions. |
 | `ln_uncheckout_component`| `type`, `name`, `activity`, `project`, `workspace` | **Safe Revert**: Reverts component check-out on server and restores read-only copy. |
 | `ln_put_component` | `type`, `name`, `activity`, `project`, `workspace` | **Safe Upload**: Uploads modified XML to server workarea (`DR_*.Put`) preserving `CheckedOut` state. |
 | `ln_compile_component` | `type`, `name`, `activity`, `project`, `workspace`, `is_checked_out` | **Safe Compile**: Compiles component on LN server without checking in. |
 | `ln_checkin_component` | `type`, `name`, `activity`, `project`, `workspace`, `comment` | **Safe Check-In**: Puts component to server and checks in for LN UI Cloud testing. |
-| `ln_checkout_activity` | `activity_name`, `project_name` | **Bulk SCM**: Checks out all components within an activity. |
-| `ln_checkin_activity` | `activity_name`, `project_name`, `comment` | **Bulk SCM**: Checks in all components within an activity. |
-| `ln_create_component` | `type`, `code`, `description`, `activity`, `spec`, `dry_run` | **Generation**: Generates any of the 12 Single-XML TDE components (`table`..`businessobject`) and registers in `.admin`. |
-| `ln_clone_component` | `source_type`, `source_name`, `target_name`, `activity_name` | **Renaming**: Clones standard/custom component into renamed custom activity component. |
-| `ln_validate_activity` | `activity`, `workspace`, `strict`, `fix`, `online`, `filter`, `files` | **Read-only / Safe Fix**: 4-layer activity validation (`.admin`, XML, cross-refs, 4GL; `--online` probes labels, domains & `isCreated` components). |
+| `ln_checkout_activity` | `activity`, `project`, `workspace` | **Bulk SCM**: Checks out all components within an activity. |
+| `ln_checkin_activity` | `activity`, `project`, `workspace`, `comment` | **Bulk SCM**: Checks in all components within an activity. |
+| `ln_create_component` | `type`, `code`, `description`, `activity`, `project`, `spec`, `dry_run` | **Generation**: Generates any of the 12 Single-XML TDE components (`table`..`businessobject`) and registers in `.admin`. |
+| `ln_clone_component` | `source_type`, `source_name`, `target_name`, `activity`, `target_desc`, `project`, `workspace` | **Renaming**: Clones standard/custom component into renamed custom activity component. |
+| `ln_validate_activity` | `activity`, `workspace`, `strict`, `fix`, `auto_fix`, `online`, `filter`, `files` | **Read-only / Safe Fix**: 4-layer activity validation (`.admin`, XML, cross-refs, 4GL; `--online` probes labels, domains & `isCreated` components). |
 | `ln_deploy_test` | `type`, `name`, `activity`, `mode`, `dry_run`, `no_checkin`, `project`, `workspace`, `comment` | **Cloud Testing**: Composite pipeline: Put -> Compile -> CRDD -> CreateTables -> VSC -> CheckIn (skipped if `no_checkin`). |
 | `ln_prepare_end_activity`| `activity`, `project`, `workspace`, `skip_vsc` | **ADR 0007 Human Gate**: Pre-commit verification gate (`ValidateDevelopmentActivity` + `VSC.executeVSC`) before handing delivery off to engineer. |
 | `ln_sync_activity` | `activity`, `project`, `workspace` | **VRC Sync**: Refreshes server-committed components (Read-Only + compact XML + `.admin` transition) preserving local Dirty/CheckedOut edits. |
-| `ln_end_activity` | `task_id`, `project_name` | **Hard-blocked Pre-Commit Gate**: Raises `PreCommitBoundaryError` (human final delivery only). |
+| `ln_end_activity` | `activity`, `project` | **Hard-blocked Pre-Commit Gate**: Raises `PreCommitBoundaryError` (human final delivery only). |
 
 ---
 

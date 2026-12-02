@@ -50,17 +50,17 @@ pub fn resolve_extension_component_name(comp_name: &str, comp_type: &str) -> Ext
     let clean = comp_name.trim().to_lowercase();
     let ctype = comp_type.trim().to_lowercase();
 
-    if clean.starts_with("txest") {
+    if let Some(rest) = clean.strip_prefix("txest") {
         return ExtensionResolution {
             library_name: clean.clone(),
             ext_type: "est".to_string(),
-            target_code: if clean.len() > 5 { clean[5..].to_string() } else { String::new() },
+            target_code: rest.to_string(),
             component_type: "table".to_string(),
             is_extension: true,
         };
     }
-    if clean.starts_with("txess") {
-        let mod_code = if clean.len() > 5 { clean[5..].to_string() } else { String::new() };
+    if let Some(rest) = clean.strip_prefix("txess") {
+        let mod_code = rest.to_string();
         return ExtensionResolution {
             library_name: clean,
             ext_type: "ess".to_string(),
@@ -224,7 +224,7 @@ pub async fn browse_components(
         }
     };
 
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
     let mut components = Vec::new();
 
     let candidates = if let Some(da) = tree.find_first("DataArea") {
@@ -822,6 +822,7 @@ pub async fn inspect_component(
 
 /// Fetches component XML from server, writes it to activity directory in Native Single-XML TDE Layout,
 /// enforces OS Read-Only flag when appropriate, registers it in `.admin` via `after_get`, and updates `.ln_dd_cache.json`.
+#[allow(clippy::too_many_arguments)]
 pub async fn get_component(
     client: &HttpClient,
     comp_type: &str,
@@ -870,7 +871,7 @@ pub async fn get_component(
     ).await?;
 
     let rel_path = if is_ext {
-        PathBuf::from(format!("tx/library/{}/{}", ext_info.ext_type, format!("{eff_name}.lib")))
+        PathBuf::from(format!("tx/library/{}/{eff_name}.lib", ext_info.ext_type))
     } else {
         ln_model::path_resolver::resolve_tde_relative_path(eff_type, eff_name, ext)
             .map_err(|e| JcaError::Protocol(format!("TDE path error: {e}")))?
@@ -883,6 +884,7 @@ pub async fn get_component(
 
     if target_file.exists() {
         if let Ok(mut perms) = std::fs::metadata(&target_file).map(|m| m.permissions()) {
+            #[allow(clippy::permissions_set_readonly_false)]
             perms.set_readonly(false);
             let _ = std::fs::set_permissions(&target_file, perms);
         }
@@ -989,7 +991,7 @@ pub async fn sync_reference(
         let glob_re = regex::Regex::new(&format!("(?i){pat_regex}")).ok();
 
         for b in browsed {
-            if glob_re.as_ref().map_or(true, |re| re.is_match(&b.name)) {
+            if glob_re.as_ref().is_none_or(|re| re.is_match(&b.name)) {
                 target_names.push(b.name);
             }
         }
@@ -1022,6 +1024,7 @@ pub async fn sync_reference(
         let out_file = ref_dir.join(format!("{eff_name}{this_ext}"));
         if out_file.exists() {
             if let Ok(mut perms) = std::fs::metadata(&out_file).map(|m| m.permissions()) {
+                #[allow(clippy::permissions_set_readonly_false)]
                 perms.set_readonly(false);
                 let _ = std::fs::set_permissions(&out_file, perms);
             }
@@ -1058,6 +1061,7 @@ pub async fn sync_reference(
 /// writing to activity in Single-XML TDE layout, registering in `.admin` via `after_create`,
 /// and invoking `DR_Create` on the server sending raw `<DR_*>` root XML directly.
 /// Strictly blocks Extension Modeler components per ADR 0006.
+#[allow(clippy::too_many_arguments)]
 pub async fn clone_component(
     client: &HttpClient,
     comp_type: &str,
@@ -1132,6 +1136,7 @@ pub async fn clone_component(
 
     if target_file.exists() {
         if let Ok(mut perms) = std::fs::metadata(&target_file).map(|m| m.permissions()) {
+            #[allow(clippy::permissions_set_readonly_false)]
             perms.set_readonly(false);
             let _ = std::fs::set_permissions(&target_file, perms);
         }

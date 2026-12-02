@@ -291,7 +291,7 @@ pub async fn list_component_revisions(
         }
     }
 
-    revisions.sort_by(|a, b| b.number.cmp(&a.number));
+    revisions.sort_by_key(|r| std::cmp::Reverse(r.number));
 
     Ok(ComponentRevisionsResult {
         component_name: comp_name.to_string(),
@@ -491,6 +491,7 @@ pub async fn diff_component(
 
 /// Invokes Server Report Wizard via `DR_Report.Generate` in BDE mode (2).
 /// Generates standard report layout and script, saves `.rpt` locally, and updates `.admin`.
+#[allow(clippy::too_many_arguments)]
 pub async fn generate_report_on_server(
     client: &HttpClient,
     report_name: &str,

@@ -2,7 +2,6 @@ use ln_eclipse_compat::{
     MarkersFile, ProblemMarker, MarkerSeverity, AttributeValue,
 };
 use std::collections::HashMap;
-use std::process::Command;
 use tempfile::tempdir;
 
 #[test]
@@ -41,17 +40,7 @@ fn test_markers_basic_roundtrip() {
 }
 
 #[test]
-fn test_python_markers_differential_roundtrip() {
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let repo_root = std::path::Path::new(manifest_dir)
-        .parent().unwrap()
-        .parent().unwrap();
-    let py_script = repo_root.join(".agents").join("skills").join("ln_studio_skill").join("tools").join("ln_error_reader.py");
-    if !py_script.exists() {
-        eprintln!("[SKIP] ln_error_reader.py not found at {:?}", py_script);
-        return;
-    }
-
+fn test_markers_golden_binary_codec_roundtrip() {
     let dir = tempdir().unwrap();
     let markers_path = dir.path().join(".markers");
 
@@ -76,36 +65,24 @@ fn test_python_markers_differential_roundtrip() {
     });
     markers_file.save_to_path(&markers_path).unwrap();
 
-    let py_code = format!(
-        r#"
-import sys
-from pathlib import Path
-sys.path.insert(0, r"{}")
-from ln_error_reader import parse_eclipse_markers_file
+    let raw = std::fs::read(&markers_path).unwrap();
+    // Eclipse MarkerReader_3 v3 header: big-endian u32 version == 3
+    assert_eq!(&raw[0..4], &[0x00, 0x00, 0x00, 0x03]);
+    assert!(raw.windows(b"Syntax error at line 15".len()).any(|w| w == b"Syntax error at line 15"));
+    assert!(raw.windows(b"com.infor.ln.studio.problemmarker".len()).any(|w| w == b"com.infor.ln.studio.problemmarker"));
 
-markers = parse_eclipse_markers_file(Path(r"{}"))
-print("PY_COUNT:" + str(len(markers)))
-if markers:
-    m = markers[0]
-    print("PY_LINE:" + str(m.get("line")))
-    print("PY_MSG:" + str(m.get("message")))
-    print("PY_SEV:" + str(m.get("severity")))
-"#,
-        py_script.parent().unwrap().display(),
-        markers_path.display()
-    );
+    let loaded = MarkersFile::load_from_path(&markers_path).unwrap();
+    assert_eq!(loaded.version, 3);
+    assert_eq!(loaded.markers.len(), 1);
+    let m = &loaded.markers[0];
+    assert_eq!(m.id, 9999);
+    assert_eq!(m.line_number, 15);
+    assert_eq!(m.severity, MarkerSeverity::Error);
+    assert_eq!(m.message, "Syntax error at line 15");
+    assert_eq!(m.file, "tx/session/cmg/txcmg0101m000.ses");
+    assert!(m.is_script_problem);
 
-    let output = Command::new("python")
-        .args(["-c", &py_code])
-        .output();
-
-    if let Ok(res) = output {
-        if res.status.success() {
-            let stdout = String::from_utf8_lossy(&res.stdout);
-            assert!(stdout.contains("PY_COUNT:1"));
-            assert!(stdout.contains("PY_LINE:15"));
-            assert!(stdout.contains("PY_MSG:Syntax error at line 15"));
-            assert!(stdout.contains("PY_SEV:ERROR"));
-        }
-    }
+    let reserialized = loaded.serialize().unwrap();
+    let reloaded_again = MarkersFile::deserialize(&reserialized).unwrap();
+    assert_eq!(reloaded_again, loaded);
 }

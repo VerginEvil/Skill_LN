@@ -573,6 +573,7 @@ pub async fn execute_vsc(
 /// - `mode="compile-only"` (default safe mode): `Put -> Compile -> executeVSC -> CheckIn`
 /// - `mode="schema-crdd"`: `Put -> Compile -> ConvertToRuntime -> CreateTables -> executeVSC -> CheckIn`
 ///   with a pre-check table lock warning and `--dry-run` support.
+#[allow(clippy::too_many_arguments)]
 pub async fn deploy_test(
     client: &HttpClient,
     comp_type: &str,
@@ -822,7 +823,7 @@ pub async fn prepare_end_activity(
     if !skip_vsc {
         for rel in &comp_paths {
             let p = activity_dir.join(rel);
-            if crate::scm_engine::is_extension_component(&rel) {
+            if crate::scm_engine::is_extension_component(rel) {
                 continue;
             }
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

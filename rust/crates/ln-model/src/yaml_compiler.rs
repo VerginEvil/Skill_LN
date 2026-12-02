@@ -314,12 +314,12 @@ pub fn compile_schema_to_tde(
                 let (col_name, sort) = match c {
                     serde_yaml::Value::String(s) => (s.clone(), "asc".to_string()),
                     serde_yaml::Value::Mapping(m) => {
-                        let c_name = m.get(&serde_yaml::Value::String("column".to_string()))
-                            .or_else(|| m.get(&serde_yaml::Value::String("name".to_string())))
+                        let c_name = m.get(serde_yaml::Value::String("column".to_string()))
+                            .or_else(|| m.get(serde_yaml::Value::String("name".to_string())))
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        let s_ord = m.get(&serde_yaml::Value::String("sorting_order".to_string()))
+                        let s_ord = m.get(serde_yaml::Value::String("sorting_order".to_string()))
                             .and_then(|v| v.as_str())
                             .unwrap_or("asc")
                             .to_string();

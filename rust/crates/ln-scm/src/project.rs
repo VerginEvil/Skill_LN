@@ -112,7 +112,7 @@ pub async fn list_applications(client: &HttpClient) -> Result<Vec<ApplicationSum
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
 
     let mut apps = Vec::new();
     for app_elem in tree.find_all("Application") {
@@ -157,7 +157,7 @@ pub async fn show_application(client: &HttpClient, app_name: &str) -> Result<App
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
 
     let app_elem = tree.find_first("Application").unwrap_or(&tree);
     let name = app_elem.child_text("name").unwrap_or(app_name).to_string();
@@ -208,7 +208,7 @@ pub async fn list_software_projects(client: &HttpClient) -> Result<Vec<SoftwareP
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
 
     let mut projects = Vec::new();
     for p_elem in tree.find_all("SoftwareProject") {
@@ -303,7 +303,7 @@ pub async fn get_software_project_details(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let tree = parse_xml_to_tree(&resp_xml).map_err(|e| JcaError::Protocol(e))?;
+    let tree = parse_xml_to_tree(&resp_xml).map_err(JcaError::Protocol)?;
 
     let name = tree.find_text("projectName")
         .or_else(|| tree.find_text("name"))

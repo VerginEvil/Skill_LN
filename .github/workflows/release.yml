@@ -28,6 +28,20 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> C:/Temp/skill_ln_target"
+
+      - name: Build Native skill-ln Release Binary
+        working-directory: rust
+        run: cargo build --release --bin skill-ln
+
       - name: Verify Quality Gate
         run: |
           python scripts/run_checks.py
@@ -49,7 +63,7 @@ jobs:
       - name: Package Release Assets
         shell: pwsh
         run: |
-          python scripts/package_release.py --version $env:RELEASE_TAG --output-dir dist
+          python scripts/package_release.py --version $env:RELEASE_TAG --output-dir dist --require-binary
 
       - name: Extract Release Notes from CHANGELOG.md
         id: changelog_reader
@@ -90,3 +104,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist/*.zip
+            dist/skill-ln.exe

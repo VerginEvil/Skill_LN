@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><description>Billing Batch Header</description><versionID>B61O_a_ext</versionID><type>table</type><name>txcmg011</name><Version><ObjectID/><classID/><checkInLabel/><documentation/><isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut><modificationDateTime>2026-12-01T09:49:33Z</modificationDateTime><modifiedBy>agent</modifiedBy><creationDateTime>2026-12-01T09:49:33Z</creationDateTime><createdBy>agent</createdBy></Version><descriptionReference>txcmg011</descriptionReference><Attachment><type>relnotes</type><name>txcmg011</name></Attachment><Attachment><type>techdoc</type><name>txcmg011</name></Attachment><Attachment><type>relnotes</type><name>txcmg011.btno</name></Attachment><Attachment><type>techdoc</type><name>txcmg011.btno</name></Attachment><Index><descriptionReference>txcmg011.idx1</descriptionReference><description>Primary Index</description><IndexColumn><sortingOrder>asc</sortingOrder><column>btno</column><position>1</position></IndexColumn><isActive>true</isActive><isPrimaryKey>true</isPrimaryKey><isUnique>true</isUnique><name>1</name></Index><Column><descriptionReference>txcmg011.btno</descriptionReference><description>Batch Number</description><additionalInstructions>columnDepth:0</additionalInstructions><isNullable>false</isNullable><isActive>true</isActive><isMandatory>true</isMandatory><position>1</position><datatype><nativeDatatype>3</nativeDatatype><name>tcmcs.long</name></datatype><type>simple</type><name>btno</name></Column><documentation/><DR_Module><description>Billing Batch Header</description><versionID>B61O_a_ext</versionID><type>library</type><name>txcmg011</name><Version><ObjectID/><classID/><checkInLabel/><documentation/><isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut><modificationDateTime>2026-12-01T09:49:33Z</modificationDateTime><modifiedBy>agent</modifiedBy><creationDateTime>2026-12-01T09:49:33Z</creationDateTime><createdBy>agent</createdBy></Version><Source><sourceVersion><ObjectID/><classID/><checkInLabel/><documentation/><isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut><modificationDateTime>2026-12-01T09:49:33Z</modificationDateTime><modifiedBy>agent</modifiedBy><creationDateTime>2026-12-01T09:49:33Z</creationDateTime><createdBy>agent</createdBy></sourceVersion><sourceVersionID>B61O_a_ext</sourceVersionID><sourceObjectID>1</sourceObjectID><expression>|*******************************************************************************
+|* txcmg011  B61O_a_ext
+|* Billing Batch Header
+|* Script Type: DAL
+|*******************************************************************************
+
+#include &lt;bic_dal2&gt;
+
+table ttxcmg011
+
+function extern boolean method.is.allowed(long i.method)
+{
+	on case i.method
+	case DAL_NEW:
+		break
+	case DAL_UPDATE:
+		break
+	case DAL_DESTROY:
+		break
+	endcase
+	return(true)
+}
+</expression><expressionLanguageType>Baan4C</expressionLanguageType><sourceType>2</sourceType><sourceDescription>Billing Batch Header</sourceDescription><sourceName>txcmg011</sourceName></Source><documentation/><Attachment><type>techdoc</type><name>txcmg011</name></Attachment><application>EXTce01107</application></DR_Module><application>EXTce01107</application></DR_Table>

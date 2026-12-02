@@ -7,7 +7,7 @@ Comprehensive catalog of subcommands provided by the native Rust `skill-ln` bina
 ## 1. Subcommands by Lifecycle Stage
 
 ### 1.1 Environment & Authentication
-Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted before or after subcommand) and `--fallback-mode <auto|strict|off>`.
+Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted before or after subcommand) and `--fallback-mode <strict|off>`.
 
 | Command | Options / Arguments | Description |
 |---|---|---|
@@ -92,12 +92,13 @@ Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted 
 | `extract` | `--source <f.tbl> --output <f.dal>` | Extract 4GL script from Single-XML `<expression>` |
 | `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (28 tools) |
 | `mcp-setup` | `[--client claude\|cursor\|antigravity\|generic] [--apply]` | Register Stdio MCP Server (`skill-ln mcp-stdio`) in client configuration |
+| `export-mcp-schema` | _(no arguments)_ | Export canonical JSON Schema (`schemars`) manifest for all 28 MCP tools (`{"tool_count": 28, "tools": [...]}`) |
 | `verify-studio-build` | `--studio-home <path>` | Verify Studio Build 0640 plugin JARs vs pure-Rust crate coverage |
 | `audit-4gl` | `<file> [--mode auto\|general\|dal2\|uedll] [--cloud] [--strict] [--dd-cache <p>] [--dd-dir <dir>] [--json]` | Run offline 4GL/DAL/Extension static code audit (`--strict` also blocks warnings) |
 | `report-pers` | `inspect\|validate\|pack\|unpack <target> [--layout <id>] [--active-only] [--rpt <f.rpt>] [--out <p>] [--skip-validate] [--strict] [--json]` | Inspect, validate (`RPD001`–`RPD011`), pack (root-level `.zip`), and unpack LNUI Report Designer bundles |
 | `import-dd-txt` | `<dir> [--out .ln_dd_cache.json] [--json]` | Parse `ttadv4420m000` `*.txt` & `*-cdf.txt` reports into `.ln_dd_cache.json` |
 | `fn-search` | `<term> [--cloud-only]` | Search bshell API function index |
-| `doc-search` | `<query> [--limit N]` | Full-text search across ERP LN documentation |
+| `doc-search` | `<query> [--skill progguide\|studio\|all] [--dir <subpath>] [--group <name>] [--limit N]` | Full-text search across ERP LN (`erp-ln-progguide`) and LN Studio (`ln_studio_skill`) documentation |
 
 ---
 

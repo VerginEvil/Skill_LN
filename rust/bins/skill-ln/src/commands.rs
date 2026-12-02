@@ -301,7 +301,7 @@ pub async fn check_and_refresh_env_auth(
         let ionapi_opt = ionapi.map(ToString::to_string);
         let cfg = resolve_ionapi_for_login(&ws_owned, ionapi_opt.as_deref(), discovered_ctx.as_ref(), home_override);
         if let Ok(Some(_tok)) = tok_mgr.get_valid_token(&ws_owned, cfg.as_ref()).await {
-            if let (Some(ctx), Some(ref c)) = (discovered_ctx.as_ref(), cfg.as_ref()) {
+            if let (Some(ctx), Some(c)) = (discovered_ctx.as_ref(), cfg.as_ref()) {
                 sync_prefs_after_token(Some(ctx), &ws_owned, c);
             }
             rep = ln_auth::check_auth_status(&ws_owned, Some(tok_dir), None);
@@ -363,7 +363,7 @@ pub(crate) fn register_oob_protocol_handler() -> bool {
             std::process::Command::new("reg")
                 .args(args)
                 .status()
-                .map_or(false, |s| s.success())
+                .is_ok_and(|s| s.success())
         };
         run_reg(&["add", r"HKCU\Software\Classes\oob", "/ve", "/d", "URL:oob Protocol", "/f"])
             && run_reg(&["add", r"HKCU\Software\Classes\oob", "/v", "URL Protocol", "/d", "", "/f"])
@@ -1803,7 +1803,7 @@ pub async fn execute_command_with_workspace(
         Commands::Extract { source, output } => {
             let xml = std::fs::read_to_string(&source)?;
             let script = ln_model::extract_script(&xml)
-                .ok_or_else(|| "No <expression> script found in XML")?;
+                .ok_or("No <expression> script found in XML")?;
             std::fs::write(&output, script)?;
             println!("[SUCCESS] Extracted 4GL script from '{}' into '{}'.", source, output);
         }
@@ -2027,6 +2027,15 @@ pub async fn execute_command_with_workspace(
             crate::mcp::run_stdio_server().await?;
         }
 
+        Commands::ExportMcpSchema => {
+            let tools = crate::mcp::list_registered_tools();
+            let manifest = serde_json::json!({
+                "tool_count": tools.len(),
+                "tools": tools,
+            });
+            println!("{}", serde_json::to_string_pretty(&manifest)?);
+        }
+
         Commands::Audit4gl { path, mode, cloud, rule, strict, json: is_json, dd_cache, dd_dir } => {
             let p = PathBuf::from(&path);
             let effective_mode = mode.as_deref().or_else(|| {
@@ -2107,8 +2116,19 @@ pub async fn execute_command_with_workspace(
             }
         }
 
-        Commands::DocSearch { query, limit, json: is_json } => {
-            let (results, body_or_warn) = ln_kb::search_docs(&query, None, None, limit);
+        Commands::DocSearch { query, skill, dir, group, limit, json: is_json } => {
+            let scope = match skill.as_deref() {
+                Some(s) => ln_kb::DocSkillScope::from_str(s).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?,
+                None if dir.as_deref() == Some("studio_guide") => ln_kb::DocSkillScope::Studio,
+                None => ln_kb::DocSkillScope::Progguide,
+            };
+            let (results, body_or_warn) = ln_kb::search_docs_scoped(
+                &query,
+                scope,
+                dir.as_deref(),
+                group.as_deref(),
+                limit,
+            );
             if results.is_empty() && body_or_warn.starts_with("[WARN]") {
                 eprintln!("{body_or_warn}");
             }

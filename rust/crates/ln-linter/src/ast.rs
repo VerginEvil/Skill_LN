@@ -80,7 +80,7 @@ impl ASTParser4GL {
             // 1. Directives (#context_on / #context_off)
             if tok.kind == TokenKind::Directive {
                 if tok.value.starts_with("#context_on:") {
-                    let ctx_name = tok.value.splitn(2, ':').nth(1).unwrap_or("unknown");
+                    let ctx_name = tok.value.split_once(':').map_or("unknown", |x| x.1);
                     if let Some((parent_type, parent_line)) = context_stack.last() {
                         self.diagnostics.push(Diagnostic::new(
                             &self.file_path,

@@ -11,6 +11,21 @@ async fn test_cli_fn_search_and_doc_search() {
     let doc_cli = Cli::parse_from(["skill-ln", "doc-search", "dal2", "--limit", "3", "--json"]);
     let res_doc = execute_command(doc_cli.command).await;
     assert!(res_doc.is_ok(), "doc-search must succeed");
+
+    let doc_studio_cli = Cli::parse_from([
+        "skill-ln", "doc-search", "connectivity", "--skill", "studio", "--dir", "studio_guide", "--limit", "3", "--json",
+    ]);
+    assert!(execute_command(doc_studio_cli.command).await.is_ok(), "doc-search --skill studio must succeed");
+
+    let doc_all_cli = Cli::parse_from([
+        "skill-ln", "doc-search", "SCM", "--skill", "all", "--limit", "5", "--json",
+    ]);
+    assert!(execute_command(doc_all_cli.command).await.is_ok(), "doc-search --skill all must succeed");
+
+    let doc_dir_only = Cli::parse_from([
+        "skill-ln", "doc-search", "breakpoints", "--dir", "studio_guide", "--limit", "3",
+    ]);
+    assert!(execute_command(doc_dir_only.command).await.is_ok(), "doc-search --dir studio_guide must infer studio scope");
 }
 
 #[tokio::test]
@@ -171,6 +186,7 @@ async fn test_cli_inject_enforces_readonly_guardrail() {
     assert!(err.to_string().contains("ReadOnlyComponentError"), "Got: {err}");
 
     let mut perms_rw = std::fs::metadata(&target).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
     perms_rw.set_readonly(false);
     std::fs::set_permissions(&target, perms_rw).unwrap();
 }

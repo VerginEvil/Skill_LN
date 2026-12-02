@@ -187,6 +187,15 @@ Consistent vocabulary for developing, extending, and structuring Infor ERP LN de
 - **Dual-Layer Sort Parity (`DR_Report` vs `reportPersonalizations`)**: Consistency requirement aligning base `DR_Report` (`.rpt`) `<InputField>` sorting (0-based `sortSequence`, numeric `sortMode` `1`/`2`, controlling `repgen` `r.sort()`) with `reportPersonalizations` `<inputfield>` sorting (1-based `sortSequence`, string `sortMode` `none`/`ascending`/`sorted`).
 - **Zero-Row Base Layout Trap**: Failure mode where base `.rpt` `<Layout>` definitions have `<rows>0</rows>`, delegating 100% of rendering to `g.pers.obj.id`; compiling `.rpt` after importing the `.zip` or diverging on sort order renders detail/footer layouts blank, requiring the strict **Close Studio Tab -> Put & Compile `.rpt` -> Import `.zip` (Overwrite)** sequence.
 
+### Rust Single Source of Truth & Python Parity Retirement (ADR 0028)
+- **Rust Single Source of Truth (`Rust SSOT`)**: Architectural standard establishing `skill-ln` (`skill-ln.exe`) as the sole runtime implementation for all Infor LN CLI subcommands, Stdio MCP tools, 4GL static auditing (`audit-4gl`), multi-skill knowledge search (`fn-search`, `doc-search`), and LNUI Report Designer personalization (`report-pers`), permanently retiring Python/Rust runtime parity.
+- **Schema-Driven MCP Registry (`schemars`)**: Typed Rust MCP tool parameter architecture deriving both `serde::Deserialize` and JSON Schema (`JsonSchema`) from a single input struct per tool, exported via `skill-ln export-mcp-schema` and checked directly against `MCP_TOOLS_REFERENCE.md`.
+- **Pure-Rust Golden Fixture Suite**: Hermetic, deterministic test snapshots embedded inside the Rust workspace replacing Python and Java differential test harnesses so `cargo test --workspace` runs with zero external `python` or `java` subprocesses.
+- **Dev/Oracle Java Bridge Reference (`scripts/developer/java_bridge/`)**: Non-runtime developer archival location holding `LNStudioJcaBridge.java` and `AdminSyncHelper.java` for protocol debugging or specialized on-prem `JCAAdapter4ERPln` JAR comparisons while keeping `skill-ln.exe` 100% Zero-JAR / Zero-JDK at runtime.
+- **Offline KB ETL Pipeline (`scripts/developer/kb_pipeline/`)**: Developer-only Python documentation ingestion scripts (CHM/PDF/TXT converters and index generators) separated from runtime skill assets under `.agents/skills/`.
+- **4-Pillar Rust-Core Quality Gate**: Modernized Unified Checks Gateway and GitHub Actions CI pipeline enforcing (1) Rust Core (`clippy -D warnings`, hermetic `cargo test`, anti-stub guard, `skill-ln.exe` smoke checks), (2) Rust-to-Doc MCP Parity, (3) Self-Contained Single-XML Layout + Skill/Rule Lint + Tracked Hygiene, and (4) Dev/CI Python tests strictly under `scripts/tests/`.
+- **Global Skill Cache Pruning (`--sync-skill`)**: Cleanup step during global skill synchronization that removes retired runtime directories (`tools/`, `scripts/`, `tests/`) from `~/.gemini/config/skills/` so agents never encounter obsolete Python scripts.
+
 
 
 

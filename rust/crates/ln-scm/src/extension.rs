@@ -329,21 +329,21 @@ pub fn infer_extension_metadata(source_path: &Path, raw_text: &str) -> (String, 
         ext_type = "table".to_string();
     }
 
-    if stem.starts_with("txest") {
+    if let Some(rest) = stem.strip_prefix("txest") {
         ext_type = "table".to_string();
-        target = stem[5..].to_string();
-    } else if stem.starts_with("txess") {
+        target = rest.to_string();
+    } else if let Some(rest) = stem.strip_prefix("txess") {
         ext_type = "session".to_string();
-        target = stem[5..].to_string();
+        target = rest.to_string();
     } else if source_path.iter().any(|part| part == "est") {
         ext_type = "table".to_string();
-        if stem.starts_with("tx") {
-            target = stem[2..].to_string();
+        if let Some(rest) = stem.strip_prefix("tx") {
+            target = rest.to_string();
         }
     } else if source_path.iter().any(|part| part == "ess") {
         ext_type = "session".to_string();
-        if stem.starts_with("tx") {
-            target = stem[2..].to_string();
+        if let Some(rest) = stem.strip_prefix("tx") {
+            target = rest.to_string();
         }
     }
 
@@ -419,7 +419,7 @@ pub fn format_guide_and_paste_protocol(file_path: &Path) -> Result<String, ScmEr
     lines.push("# Agent Guide-and-Paste Protocol (Infor LN Extension Modeler)".to_string());
     lines.push("Per ADR 0006, Extension Modeler scripts are segregated from LN Studio BDE SCM.".to_string());
     lines.push("Follow these instructions to apply hooks directly in Infor LN UI:\n".to_string());
-    lines.push(format!("- **Target Session**: `ttext1500m000` (Extension Modeler)"));
+    lines.push("- **Target Session**: `ttext1500m000` (Extension Modeler)".to_string());
     lines.push(format!("- **Extension Component**: `{comp_name}`"));
     lines.push(format!("- **Total Hook Blocks**: {}", hooks.len()));
     lines.push(format!("- **Source File**: `{}`\n", file_path.to_string_lossy()));

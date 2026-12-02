@@ -7,9 +7,9 @@
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20%7C%20Baan%204GL-0052CC?style=flat)](https://www.infor.com)
 [![Docs](https://img.shields.io/badge/Docs-5%2C700%2B%20Pages-4CAF50?style=flat)](#knowledge-base-contents)
 [![Bshell API](https://img.shields.io/badge/Bshell%20API-2%2C266%20Functions-FF9800?style=flat)](#1-authoritative-bshell-functions-database-functions_dbjson)
-[![Static Auditor](https://img.shields.io/badge/Auditor-Python%20CLI-9C27B0?style=flat)](#standalone-4gl--dal-audit-engine-audit_4glpy)
+[![Static Auditor](https://img.shields.io/badge/Auditor-Rust%20CLI-9C27B0?style=flat)](#standalone-4gl--dal-audit-engine-skill-ln-audit-4gl)
 
-> **Comprehensive developer reference, runtime API dictionary, architectural cookbook suite, and static verification engine for Infor ERP LN, Baan 4GL/3GL, DAL 2, Extension Modeler, and Infor Cloud Multi-Tenant governance.**
+> **Comprehensive developer reference, runtime API dictionary, architectural cookbook suite, and native Rust static verification engine for Infor ERP LN, Baan 4GL/3GL, DAL 2, Extension Modeler, and Infor Cloud Multi-Tenant governance.**
 
 ---
 
@@ -17,8 +17,8 @@
 
 - [Overview & Key Metrics](#overview--key-metrics)
 - [Workflow Architecture](#workflow-architecture)
-- [Standalone 4GL & DAL Audit Engine (`audit_4gl.py`)](#standalone-4gl--dal-audit-engine-audit_4glpy)
-  - [Industry-Standard Linter Rule Matrix (14 Rules)](#industry-standard-linter-rule-matrix)
+- [Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)](#standalone-4gl--dal-audit-engine-skill-ln-audit-4gl)
+  - [Industry-Standard Linter Rule Matrix (25 Rules)](#industry-standard-linter-rule-matrix)
   - [CI/CD Exit Code Behavior](#cicd-exit-code-behavior)
   - [Before & After 4GL Code Showcase](#before--after-4gl-code-showcase)
   - [CLI Syntax & Examples](#cli-syntax--examples)
@@ -26,7 +26,7 @@
 - [Why Single-Line Index? (AI Context Token Optimization)](#why-single-line-index-ai-context-token-optimization)
 - [Knowledge Base Contents](#knowledge-base-contents)
 - [Coding Standards & Architectural Guardrails](#coding-standards--architectural-guardrails)
-- [Fast Search CLI Tool (`search.py`)](#fast-search-cli-tool-searchpy)
+- [Fast Search CLI Tools (`skill-ln fn-search` & `doc-search`)](#fast-search-cli-tools-skill-ln-fn-search--doc-search)
 - [Automated Test Suite](#automated-test-suite)
 - [Directory Layout](#directory-layout)
 
@@ -45,7 +45,7 @@ The `erp-ln-progguide` skill converts official Infor documentation, Studio Build
 | **Development Tools Chapters** | **13** | Software components, Data Dictionaries, `crdd` table reconfiguration, SCM, PMC |
 | **Architectural Cookbooks** | **6** | Prescriptive guides covering DAL2, SoC, transactions, domains, MMT, caveats |
 | **Official Script Templates** | **9** | Studio templates (`DalTwo.dal`, `UIDatabase.cln`, `UserExitDLL.ue`, etc.) |
-| **Audit Engine Rules** | **14** | Zero-dependency static analyzer checking syntax, DAL contracts, cloud trust |
+| **Audit Engine Rules** | **25** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, DAL contracts, extensions, SQL & cloud trust |
 
 ---
 
@@ -63,15 +63,15 @@ flowchart TD
         FDB["functions_db.json\n2,266 Bshell Functions + Cloud Trust"]
         COOKBOOKS["6 Best Practice Cookbooks\nDAL2, SQL, Domains, MMT, Caveats"]
         DEVTOOLS["13 Development Tools Chapters\nData Dictionaries, crdd, SCM, PMC"]
-        SEARCH["search.py\nWeighted Search Engine"]
+        SEARCH["skill-ln fn-search / doc-search\nNative Rust Knowledge Search"]
     end
 
-    subgraph AuditEngine["Standalone Audit Engine (audit_4gl.py)"]
+    subgraph AuditEngine["Native Rust Audit Engine (skill-ln audit-4gl)"]
         SYN["SYN001-002: Syntax & Block Balance"]
-        DAL["DAL001-004: DAL Contracts & SoC Violation"]
+        DAL["DAL001-007: DAL Contracts, Old Values & SoC"]
+        EXT["EXT001-004: Extension Modeler Guardrails"]
         CLD["CLD001-002: Cloud Multi-Tenant Governance"]
-        INC["INC001: Missing Header Includes"]
-        CAV["CAV001-003: Float Equality & Nested Tx"]
+        SQL["SQL008-011 / CAV001-005: SQL & Precision"]
     end
 
     subgraph Output["Verified Enterprise Code"]
@@ -88,9 +88,9 @@ flowchart TD
     SRC --> AuditEngine
     SYN --> REPORT
     DAL --> REPORT
+    EXT --> REPORT
     CLD --> REPORT
-    INC --> REPORT
-    CAV --> REPORT
+    SQL --> REPORT
     REPORT --> DEPLOY
 
     classDef blue fill:#e3f2fd,stroke:#1e88e5,stroke-width:2px;
@@ -103,13 +103,13 @@ flowchart TD
 
 ---
 
-## Standalone 4GL & DAL Audit Engine (`audit_4gl.py`)
+## Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)
 
-A high-performance, **zero-dependency** Python static analyzer located at [`scripts/audit_4gl.py`](scripts/audit_4gl.py). Runs in milliseconds on any environment with Python 3.8+ installed (no Eclipse GUI or Java required).
+A high-performance, **zero-dependency** native Rust static analyzer powered by [`ln-linter`](../../../rust/crates/ln-linter/) and invoked via `skill-ln audit-4gl`. Runs in milliseconds offline (no Python, Eclipse GUI, or Java required).
 
 ### Industry-Standard Linter Rule Matrix
 
-Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `audit_4gl.py` categorizes rules with clear severities, cloud impacts, and remediation actions:
+Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **25 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1):
 
 | Rule ID | Category | Severity & Exit Code | Cloud Multi-Tenant Impact | Description & Recommended Action |
 |---|---|---|---|---|
@@ -194,13 +194,13 @@ Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `audit_4gl.py` ca
 
 ```bash
 # 1. Audit a single DAL2 script
-python .agents/skills/erp-ln-progguide/scripts/audit_4gl.py path/to/txcmg011.dal --mode dal2
+skill-ln audit-4gl path/to/txcmg011.dal --mode dal2
 
-# 2. Audit in strict Cloud Multi-Tenant governance mode
-python .agents/skills/erp-ln-progguide/scripts/audit_4gl.py path/to/txcmg0110m100.cln --cloud --strict
+# 2. Audit in strict Cloud Multi-Tenant governance mode with Data Dictionary folder
+skill-ln audit-4gl path/to/txcmg0110m100.cln --cloud --strict --dd-dir "Table Definitions"
 
-# 3. Audit entire directory and output machine-readable JSON for CI/CD
-python .agents/skills/erp-ln-progguide/scripts/audit_4gl.py src/ --format json --output audit_report.json
+# 3. Audit and output machine-readable JSON for CI/CD
+skill-ln audit-4gl path/to/txcmg011.dal --json
 ```
 
 ---
@@ -280,42 +280,44 @@ Located in [`templates/`](templates/):
 
 ---
 
-## Fast Search CLI Tool (`search.py`)
+## Fast Search CLI Tools (`skill-ln fn-search` & `doc-search`)
 
 ```bash
-# Search by topic keywords
-python .agents/skills/erp-ln-progguide/scripts/search.py "before.save.object" --dir best_practices
+# Search by topic keywords across erp-ln-progguide best practices
+skill-ln doc-search "before.save.object" --dir best_practices --limit 5
 
-# Search bshell functions with regex
-python .agents/skills/erp-ln-progguide/scripts/search.py "Json\." --dir guide --max 10
+# Search bshell functions with optional cloud filter
+skill-ln fn-search "Json." --cloud-only
 
-# List all available topic documentation groups
-python .agents/skills/erp-ln-progguide/scripts/search.py --list-groups
+# Search across both erp-ln-progguide and ln_studio_skill documentation
+skill-ln doc-search "extension" --skill all --limit 10
 ```
 
 ---
 
 ## Automated Test Suite
 
-Run unit tests for the Standalone Audit Engine:
+Run unit tests for the native Rust 4GL audit engine & knowledge base crates:
 
 ```bash
-python -m unittest discover -s .agents/skills/erp-ln-progguide/tests
+cargo test -p ln-linter -p ln-kb
 ```
 
-Validate documentation integrity & links:
+Validate repository checks, documentation links & global skill sync:
 
 ```bash
-python .agents/skills/ln_studio_skill/tools/validate_skill.py --skill-dir .agents/skills/erp-ln-progguide
+python scripts/run_checks.py
 ```
 
 ---
 
 ## Directory Layout
 
+`erp-ln-progguide/` is a pure-data knowledge skill (runtime audit & search are executed by `skill-ln` under `rust/crates/ln-linter` and `rust/crates/ln-kb`):
+
 ```text
 erp-ln-progguide/
-├── SKILL.md                          # AI agent skill definition & instructions
+├── SKILL.md                          # AI agent skill definition & instructions (<= 80 lines)
 ├── README.md                         # Static Linter & Knowledge Base documentation
 ├── index/
 │   ├── functions_db.json             # 2,266 bshell functions machine-readable database
@@ -334,10 +336,5 @@ erp-ln-progguide/
 │   ├── extensions/                   # Extension Modeler documentation
 │   ├── public_interfaces/            # Cloud Public Interfaces up to 25082026
 │   └── afs/                          # AFS Developer's Guide
-├── templates/                        # 9 Official LN Studio script templates
-├── scripts/
-│   ├── audit_4gl.py                  # Zero-dependency 4GL/DAL static audit engine
-│   └── search.py                     # Fast CLI search engine
-└── tests/
-    └── test_audit_4gl.py             # Unit tests for audit engine rules
+└── templates/                        # 9 Official LN Studio script templates
 ```

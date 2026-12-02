@@ -1089,7 +1089,7 @@ bank [ 1 ] Bank Code No No No Yes String tc mcs.str20m No Yes Yes Manual
         Some("2")
     );
     assert_eq!(cache.get_index_columns("cisli220", "1"), Some(vec!["sfcp".to_string(), "msid".to_string()]));
-    assert!(cache.get_domain("tcsli.srtp").and_then(|d| d.constants.as_ref()).map_or(false, |c| c.contains_key("sales.order")));
+    assert!(cache.get_domain("tcsli.srtp").and_then(|d| d.constants.as_ref()).is_some_and(|c| c.contains_key("sales.order")));
     assert_eq!(cache.get_domain("tcorno").and_then(|d| d.length), Some(9));
     assert_eq!(
         cache.get_field("cisli220", "rate").and_then(|f| f.max_length.as_ref()).and_then(|v| v.as_str()),

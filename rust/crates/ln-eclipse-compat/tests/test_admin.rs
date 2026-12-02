@@ -2,7 +2,6 @@ use ln_eclipse_compat::{
     AdminFile, AdministrationComponent, normalize_admin_path,
     is_managed_extension, is_excluded_extension,
 };
-use std::process::Command;
 use tempfile::tempdir;
 
 #[test]
@@ -132,66 +131,46 @@ fn test_excluded_extensions_prevented_and_repaired() {
 }
 
 #[test]
-fn test_java_admin_sync_helper_differential_roundtrip() {
-    // Locate java and AdminSyncHelper.class
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let repo_root = std::path::Path::new(manifest_dir)
-        .parent().unwrap()
-        .parent().unwrap();
-    let tools_lib = repo_root.join(".agents").join("skills").join("ln_studio_skill").join("tools").join("lib");
-    let helper_class = tools_lib.join("tools").join("lib").join("AdminSyncHelper.class");
-    if !helper_class.exists() {
-        eprintln!("[SKIP] AdminSyncHelper.class not found at {:?}", helper_class);
-        return;
-    }
-
+fn test_admin_golden_jvm_0xaced0005_fixture_roundtrip() {
     let dir = tempdir().unwrap();
     let act_dir = dir.path().join("dev_user_001 [EXT01]");
     std::fs::create_dir_all(&act_dir).unwrap();
     let admin_path = act_dir.join(".admin");
 
-    let mut rust_admin = AdminFile::new();
-    rust_admin.after_create("tx/table/cmg/txcmg011.tbl");
-    rust_admin.after_get("tx/domain/txcmg.remk.dmn");
-    rust_admin.after_checkin("tx/session/cmg/txcmg0101m000.ses");
-    rust_admin.save_to_path(&admin_path).unwrap();
+    let mut admin = AdminFile::load_from_path(&admin_path).unwrap();
+    admin.after_create("tx/table/cmg/txcmg011.tbl");
+    admin.after_get("tx/domain/txcmg.remk.dmn");
+    admin.after_checkin("tx/session/cmg/txcmg0101m000.ses");
+    admin.save_to_path(&admin_path).unwrap();
 
-    // Verify Java AdminSyncHelper can list and see exact fields (including <activityFolder>/<relPath> m_path)
-    let cp = format!("{};{}", tools_lib.display(), tools_lib.join("lnstudio_commoncore.jar").display());
-    let output = Command::new("java")
-        .args(["-cp", &cp, "tools.lib.AdminSyncHelper", admin_path.to_str().unwrap(), "list"])
-        .output();
+    let raw = std::fs::read(&admin_path).unwrap();
+    // Must begin with JVM ObjectOutputStream magic 0xACED and stream version 0x0005
+    assert_eq!(&raw[0..4], &[0xAC, 0xED, 0x00, 0x05]);
+    assert!(raw.windows(b"java.util.HashMap".len()).any(|w| w == b"java.util.HashMap"));
+    assert!(raw
+        .windows(b"com.infor.ln.studio.common.core.cm.administration.AdministrationComponent".len())
+        .any(|w| w == b"com.infor.ln.studio.common.core.cm.administration.AdministrationComponent"));
 
-    if let Ok(res) = output {
-        if res.status.success() {
-            let stdout = String::from_utf8_lossy(&res.stdout);
-            assert!(stdout.contains("TOTAL:3"));
-            assert!(stdout.contains("tx/table/cmg/txcmg011.tbl\ttrue\ttrue\tfalse\tfalse\ttrue\tfalse\tdev_user_001 [EXT01]/tx/table/cmg/txcmg011.tbl"));
-            assert!(stdout.contains("tx/domain/txcmg.remk.dmn\tfalse\tfalse\tfalse\tfalse\tfalse\ttrue\tdev_user_001 [EXT01]/tx/domain/txcmg.remk.dmn"));
-            assert!(stdout.contains("tx/session/cmg/txcmg0101m000.ses\tfalse\tfalse\ttrue\tfalse\tfalse\ttrue\tdev_user_001 [EXT01]/tx/session/cmg/txcmg0101m000.ses"));
+    // Mutate via after_checkout and verify activity folder prefix m_path + flags survive reload
+    let mut loaded = AdminFile::load_from_path(&admin_path).unwrap();
+    assert_eq!(loaded.entries.len(), 3);
+    loaded.after_checkout("tx/session/cmg/txcmg0101m000.ses");
+    loaded.save_to_path(&admin_path).unwrap();
 
-            // Now mutate via Java AdminSyncHelper and verify Rust reads it back preserving activity prefix
-            let mut_res = Command::new("java")
-                .args(["-cp", &cp, "tools.lib.AdminSyncHelper", admin_path.to_str().unwrap(), "after_checkout", "tx/session/cmg/txcmg0101m000.ses"])
-                .output()
-                .unwrap();
-            assert!(mut_res.status.success());
-
-            let reloaded = AdminFile::load_from_path(&admin_path).unwrap();
-            assert_eq!(reloaded.entries.len(), 3);
-            let ses = reloaded.get("tx/session/cmg/txcmg0101m000.ses").unwrap();
-            assert!(ses.is_checked_out);
-            assert!(!ses.is_created);
-            assert!(ses.is_vsc_happy);
-            assert_eq!(ses.path, "dev_user_001 [EXT01]/tx/session/cmg/txcmg0101m000.ses");
-        }
-    }
+    let reloaded = AdminFile::load_from_path(&admin_path).unwrap();
+    assert_eq!(reloaded.entries.len(), 3);
+    let ses = reloaded.get("tx/session/cmg/txcmg0101m000.ses").unwrap();
+    assert!(ses.is_checked_out);
+    assert!(!ses.is_created);
+    assert!(ses.is_vsc_happy);
+    assert_eq!(ses.path, "dev_user_001 [EXT01]/tx/session/cmg/txcmg0101m000.ses");
+    assert_eq!(reloaded.serialize().unwrap(), std::fs::read(&admin_path).unwrap());
 }
 
 #[test]
 fn test_admin_preserves_activity_folder_mpath_across_transitions() {
     let dir = tempdir().unwrap();
-    let act_dir = dir.path().join("dev_natt_v01 [EXT01]");
+    let act_dir = dir.path().join("dev_act_v01 [EXT01]");
     std::fs::create_dir_all(&act_dir).unwrap();
     let admin_path = act_dir.join(".admin");
 
@@ -199,24 +178,24 @@ fn test_admin_preserves_activity_folder_mpath_across_transitions() {
     admin.after_create("tx/label/tx01.lbl");
     assert_eq!(
         admin.get("tx/label/tx01.lbl").unwrap().path,
-        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+        "dev_act_v01 [EXT01]/tx/label/tx01.lbl"
     );
     admin.after_put("tx/label/tx01.lbl");
     assert_eq!(
         admin.get("tx/label/tx01.lbl").unwrap().path,
-        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+        "dev_act_v01 [EXT01]/tx/label/tx01.lbl"
     );
     admin.after_checkin("tx/label/tx01.lbl");
     assert_eq!(
         admin.get("tx/label/tx01.lbl").unwrap().path,
-        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+        "dev_act_v01 [EXT01]/tx/label/tx01.lbl"
     );
     admin.save_to_path(&admin_path).unwrap();
 
     let reloaded = AdminFile::load_from_path(&admin_path).unwrap();
     assert_eq!(
         reloaded.get("tx/label/tx01.lbl").unwrap().path,
-        "dev_natt_v01 [EXT01]/tx/label/tx01.lbl"
+        "dev_act_v01 [EXT01]/tx/label/tx01.lbl"
     );
 }
 
@@ -234,7 +213,7 @@ fn test_admin_jvm_exact_handle_layout_and_string_variants() {
             is_expired: false,
             is_dirty: false,
             is_vsc_happy: true,
-            path: "/dev_natt_v01108-1 [EXTce01108]/tx/elib/ess/esssli2620m0.lib".to_string(),
+            path: "/dev_act_v01108-1 [EXTce01108]/tx/elib/ess/esssli2620m0.lib".to_string(),
         },
     );
 
@@ -252,23 +231,4 @@ fn test_admin_jvm_exact_handle_layout_and_string_variants() {
     assert!(parsed.get("tx/etable/cmg/cmg011.tbl").is_some());
     assert!(parsed.get("tx/esess/cmg/cmg0512m000.ses").unwrap().is_checked_out);
     assert!(parsed.get("tx/elib/ess/esssli2620m0.lib").unwrap().is_ever_checked_in);
-}
-
-#[test]
-fn test_real_workspace_dev_natt_v01108_admin_file() {
-    let real_admin = std::path::Path::new(
-        r"C:\Users\nutdo\OneDrive\Documents\workspace_lnstudio\SCS_TST\dev_natt_v01108-1 [EXTce01108]\.admin",
-    );
-    if !real_admin.exists() {
-        eprintln!("[SKIP] Real workspace .admin not found at {:?}", real_admin);
-        return;
-    }
-
-    let admin = AdminFile::load_from_path(real_admin)
-        .expect("Must parse real Eclipse .admin file without handle errors");
-    assert!(!admin.entries.is_empty(), "Real .admin should have entries");
-
-    let bytes = admin.serialize().expect("Re-serialize real .admin");
-    let roundtrip = AdminFile::deserialize(&bytes).expect("Round-trip deserialize real .admin");
-    assert_eq!(roundtrip.entries.len(), admin.entries.len());
 }

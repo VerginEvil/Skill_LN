@@ -48,11 +48,9 @@ async fn test_compile_diagnostics_and_mock_server() {
                 assert!(req.contains("<name>ttadv999</name>"));
                 assert!(req.contains("<isCheckedOut>yes</isCheckedOut>"));
                 "<DR_TableShowResponse><DataArea><compileResult><error line=\"42\" source=\"ttadv999.4gl\">Undefined identifier 'foo'</error><warning line=\"15\" source=\"ttadv999.4gl\" level=\"W1\">Variable 'bar' is unused</warning><bicCommand>bic6.2 -w -u ttadv999</bicCommand><summary totalErrors=\"1\" totalWarnings=\"1\"/></compileResult></DataArea></DR_TableShowResponse>"
-            } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=ConvertToRuntime") {
-                assert!(req.contains("executionMethod"));
-                assert!(req.contains("synchronous"));
-                "<DR_TableResponse><DataArea><ok/></DataArea></DR_TableResponse>"
-            } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=CreateTables") {
+            } else if req.contains("bdename=DR_Table")
+                && (req.contains("bdemethod=ConvertToRuntime") || req.contains("bdemethod=CreateTables"))
+            {
                 assert!(req.contains("executionMethod"));
                 assert!(req.contains("synchronous"));
                 "<DR_TableResponse><DataArea><ok/></DataArea></DR_TableResponse>"

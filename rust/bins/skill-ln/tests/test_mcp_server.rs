@@ -507,3 +507,55 @@ fn test_mcp_stdio_child_process_roundtrip() {
     assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 28);
     assert_eq!(lines[2]["result"]["isError"], false);
 }
+
+#[test]
+fn test_export_mcp_schema_matches_tools_list_and_typed_schemas() {
+    let out = Command::new(env!("CARGO_BIN_EXE_skill-ln"))
+        .arg("export-mcp-schema")
+        .output()
+        .expect("Failed to execute skill-ln export-mcp-schema");
+    assert!(
+        out.status.success(),
+        "export-mcp-schema failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("export-mcp-schema must emit valid JSON");
+    assert_eq!(manifest["tool_count"], 28);
+    let exported_tools = manifest["tools"].as_array().expect("tools must be array");
+    assert_eq!(exported_tools.len(), 28);
+
+    let in_proc_tools = list_registered_tools();
+    assert_eq!(exported_tools, &in_proc_tools);
+
+    for tool in exported_tools {
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["type"], "object", "Tool {} schema must be object", tool["name"]);
+        assert!(schema["properties"].is_object(), "Tool {} schema missing properties", tool["name"]);
+        assert!(schema.get("$schema").is_none(), "Tool {} should not embed $schema", tool["name"]);
+    }
+}
+
+#[tokio::test]
+async fn test_mcp_typed_schemars_validation_rejects_invalid_payloads() {
+    // 1. Missing required field `project` on ln_explore_activities
+    let missing_req = execute_tool("ln_explore_activities", &json!({})).await;
+    assert_eq!(missing_req["isError"], true);
+    let msg = missing_req["content"][0]["text"].as_str().unwrap();
+    assert!(msg.contains("Invalid arguments"), "Got: {msg}");
+
+    // 2. Wrong field type (`mock` as string instead of bool)
+    let wrong_type = execute_tool("ln_explore_projects", &json!({"mock": "not-a-bool"})).await;
+    assert_eq!(wrong_type["isError"], true);
+    assert!(wrong_type["content"][0]["text"].as_str().unwrap().contains("Invalid arguments"));
+
+    // 3. Invalid enum variant (`mode` on ln_deploy_test)
+    let bad_enum = execute_tool(
+        "ln_deploy_test",
+        &json!({"type": "table", "name": "txcmg001", "activity": ".", "mode": "invalid-mode"}),
+    )
+    .await;
+    assert_eq!(bad_enum["isError"], true);
+    assert!(bad_enum["content"][0]["text"].as_str().unwrap().contains("Invalid arguments"));
+}

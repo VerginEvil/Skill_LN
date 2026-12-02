@@ -190,37 +190,27 @@ pub fn inspect_unknown_nodes_with_log_path(
                 }
 
                 // Check attributes of tag
-                for attr_res in e.attributes() {
-                    if let Ok(attr) = attr_res {
-                        let attr_name = String::from_utf8_lossy(attr.key.as_ref()).to_string();
-                        let clean_attr = attr_name.rsplit(':').next().unwrap_or(&attr_name);
+                for attr in e.attributes().flatten() {
+                    let attr_name = String::from_utf8_lossy(attr.key.as_ref()).to_string();
+                    let clean_attr = attr_name.rsplit(':').next().unwrap_or(&attr_name);
 
-                        if !is_standard_attribute(&attr_name) {
-                            let is_known_field = if let Some(ref cur_cls) = matched_class {
-                                if let Some(c_meta) = lookup_class(cur_cls) {
-                                    c_meta.has_field(clean_attr)
-                                } else {
-                                    false
-                                }
-                            } else if let Some(ref p_cls) = parent_class {
-                                if let Some(p_meta) = lookup_class(p_cls) {
-                                    p_meta.has_field(clean_attr)
-                                } else {
-                                    false
-                                }
-                            } else {
-                                false
-                            };
+                    if !is_standard_attribute(&attr_name) {
+                        let is_known_field = if let Some(ref cur_cls) = matched_class {
+                            lookup_class(cur_cls).is_some_and(|c_meta| c_meta.has_field(clean_attr))
+                        } else if let Some(ref p_cls) = parent_class {
+                            lookup_class(p_cls).is_some_and(|p_meta| p_meta.has_field(clean_attr))
+                        } else {
+                            false
+                        };
 
-                            if !is_known_field {
-                                unmapped.push(UnmappedPacket {
-                                    timestamp: timestamp.clone(),
-                                    component: component_name.to_string(),
-                                    xml_path: format!("{}/@{}", current_path, clean_attr),
-                                    unknown_tag: format!("@{}", clean_attr),
-                                    parent_class: matched_class.clone().or_else(|| parent_class.clone()).unwrap_or_else(|| "ROOT".into()),
-                                });
-                            }
+                        if !is_known_field {
+                            unmapped.push(UnmappedPacket {
+                                timestamp: timestamp.clone(),
+                                component: component_name.to_string(),
+                                xml_path: format!("{}/@{}", current_path, clean_attr),
+                                unknown_tag: format!("@{}", clean_attr),
+                                parent_class: matched_class.clone().or_else(|| parent_class.clone()).unwrap_or_else(|| "ROOT".into()),
+                            });
                         }
                     }
                 }
@@ -264,37 +254,27 @@ pub fn inspect_unknown_nodes_with_log_path(
                 }
 
                 // Check attributes of empty tag
-                for attr_res in e.attributes() {
-                    if let Ok(attr) = attr_res {
-                        let attr_name = String::from_utf8_lossy(attr.key.as_ref()).to_string();
-                        let clean_attr = attr_name.rsplit(':').next().unwrap_or(&attr_name);
+                for attr in e.attributes().flatten() {
+                    let attr_name = String::from_utf8_lossy(attr.key.as_ref()).to_string();
+                    let clean_attr = attr_name.rsplit(':').next().unwrap_or(&attr_name);
 
-                        if !is_standard_attribute(&attr_name) {
-                            let is_known_field = if let Some(ref cur_cls) = matched_class {
-                                if let Some(c_meta) = lookup_class(cur_cls) {
-                                    c_meta.has_field(clean_attr)
-                                } else {
-                                    false
-                                }
-                            } else if let Some(ref p_cls) = parent_class {
-                                if let Some(p_meta) = lookup_class(p_cls) {
-                                    p_meta.has_field(clean_attr)
-                                } else {
-                                    false
-                                }
-                            } else {
-                                false
-                            };
+                    if !is_standard_attribute(&attr_name) {
+                        let is_known_field = if let Some(ref cur_cls) = matched_class {
+                            lookup_class(cur_cls).is_some_and(|c_meta| c_meta.has_field(clean_attr))
+                        } else if let Some(ref p_cls) = parent_class {
+                            lookup_class(p_cls).is_some_and(|p_meta| p_meta.has_field(clean_attr))
+                        } else {
+                            false
+                        };
 
-                            if !is_known_field {
-                                unmapped.push(UnmappedPacket {
-                                    timestamp: timestamp.clone(),
-                                    component: component_name.to_string(),
-                                    xml_path: format!("{}/@{}", current_path, clean_attr),
-                                    unknown_tag: format!("@{}", clean_attr),
-                                    parent_class: matched_class.clone().or_else(|| parent_class.clone()).unwrap_or_else(|| "ROOT".into()),
-                                });
-                            }
+                        if !is_known_field {
+                            unmapped.push(UnmappedPacket {
+                                timestamp: timestamp.clone(),
+                                component: component_name.to_string(),
+                                xml_path: format!("{}/@{}", current_path, clean_attr),
+                                unknown_tag: format!("@{}", clean_attr),
+                                parent_class: matched_class.clone().or_else(|| parent_class.clone()).unwrap_or_else(|| "ROOT".into()),
+                            });
                         }
                     }
                 }
@@ -336,11 +316,7 @@ fn resolve_tag_class(tag_name: &str, parent_class: Option<&str>) -> Option<Strin
     }
 
     // 2. Try prefix "DR_" or strip "DR_"
-    let alt_name = if tag_name.starts_with("DR_") {
-        &tag_name[3..]
-    } else {
-        tag_name
-    };
+    let alt_name = tag_name.strip_prefix("DR_").unwrap_or(tag_name);
     if schema.classes.contains_key(alt_name) {
         return Some(alt_name.to_string());
     }

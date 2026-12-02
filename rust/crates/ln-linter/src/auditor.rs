@@ -313,7 +313,7 @@ impl Auditor4GL {
             "amnt", "qana", "wght", "amt", "docn", "lino", "pono", "sqnb",
             "year", "peri", "date", "dat", "time", "yesno", "bool", "trec", "stdd",
         ];
-        let leaf = dmn_lower.split('.').last().unwrap_or("");
+        let leaf = dmn_lower.split('.').next_back().unwrap_or("");
         if non_string_suffixes.contains(&leaf)
             || non_string_suffixes.iter().any(|s| dmn_lower.ends_with(&format!(".{s}")) || dmn_lower.ends_with(&format!("_{s}")))
         {
@@ -669,6 +669,17 @@ impl Auditor4GL {
         let re_call = Regex::new(r"\b([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)\s*\(").unwrap();
         let re_table_super = Regex::new(r"(?i)\btable\.super\s*\(").unwrap();
         let re_get_arg = Regex::new(r"(?i)\bget\.(?:long|double|string)\.arg\s*\(").unwrap();
+        let re_arr002_var = Regex::new(r"\b([a-zA-Z_][a-zA-Z0-9_.]*)\s*\(([^)]+)\)").unwrap();
+        let re_tbl_st = Regex::new(r"^\s*table\s+[a-zA-Z0-9_]+").unwrap();
+        let re_fn_st = Regex::new(r"^\s*(?:function\s+)?(?:extern\s+)?(?:[a-zA-Z0-9_.]+\s+)?[a-zA-Z0-9_.]+\s*\(").unwrap();
+        let re_var_st = Regex::new(r"^(?:extern\s+|global\s+)?(?:domain\s+[a-zA-Z0-9_.]+|long|string|double|boolean)\s+").unwrap();
+        let re_long_param = Regex::new(r"\blong\s+[a-zA-Z0-9_.]+\b").unwrap();
+        let re_imode = Regex::new(r"\blong\s+i\.mode\b").unwrap();
+        let re_changed = Regex::new(r"\blong\s+has_changed\b").unwrap();
+        let re_utc = Regex::new(r"\b(date\.to\.utc|utc\.num)\s*\(").unwrap();
+        let re_zero = Regex::new(r"^0\s*;").unwrap();
+        let re_slice1 = Regex::new(r"\(1\s*;\s*16\)").unwrap();
+        let re_slice2 = Regex::new(r"\[1\s*:\s*16\]").unwrap();
 
         for (line_idx, raw_line) in lines.iter().enumerate() {
             let line_no = line_idx + 1;
@@ -765,9 +776,8 @@ impl Auditor4GL {
                 if let Some(m_inc) = re_ext_inc.captures(raw_line) {
                     let inc_raw = m_inc.get(1).unwrap().as_str();
                     let inc_clean = inc_raw.trim_matches(|c| c == '<' || c == '>' || c == '"' || c == '\'').trim_end_matches(".h").to_lowercase();
-                    if current_context.as_deref() == Some("declarations") {
-                        declarations_includes.insert(inc_clean);
-                    } else if (in_additional_declarations && (STD_EXTENSION_INCLUDES.contains(&inc_clean.as_str()) || inc_clean.starts_with("bic_")))
+                    if current_context.as_deref() == Some("declarations")
+                        || (in_additional_declarations && (STD_EXTENSION_INCLUDES.contains(&inc_clean.as_str()) || inc_clean.starts_with("bic_")))
                         || matches!(
                             inc_clean.as_str(),
                             "bic_interface" | "bic_sessionext" | "bic_tableext" | "bic_reportext"
@@ -872,8 +882,7 @@ impl Auditor4GL {
                 let d_name = m_arr.get(1).unwrap().as_str();
                 if self.is_string_domain(d_name, active_dd) {
                     let vars_chunk = m_arr.get(2).unwrap().as_str();
-                    let re_var = Regex::new(r"\b([a-zA-Z_][a-zA-Z0-9_.]*)\s*\(([^)]+)\)").unwrap();
-                    for m_v in re_var.captures_iter(vars_chunk) {
+                    for m_v in re_arr002_var.captures_iter(vars_chunk) {
                         let v_name = m_v.get(1).unwrap().as_str();
                         let dim_expr = m_v.get(2).unwrap().as_str().trim();
                         if !dim_expr.contains(',') {
@@ -909,18 +918,19 @@ impl Auditor4GL {
                 let col_pos = m_ref.get(1).unwrap().start() + 1;
 
                 // Rule TBL001: Check table declaration in `declaration:` (excluding component's main table)
-                if Some(&tbl_code) != effective_main_table.as_ref() && !declared_tables.contains(&tbl_code) {
-                    if reported_tbl001.insert((tbl_code.clone(), line_no)) {
-                        diagnostics.push(Diagnostic::new(
-                            file_path,
-                            line_no,
-                            col_pos,
-                            Severity::Error,
-                            "TBL001",
-                            format!("Table '{tbl_code}' referenced via '{tbl_code}.{fld_code}' is missing 'table t{tbl_code}' in declaration: section."),
-                            *raw_line,
-                        ));
-                    }
+                if Some(&tbl_code) != effective_main_table.as_ref()
+                    && !declared_tables.contains(&tbl_code)
+                    && reported_tbl001.insert((tbl_code.clone(), line_no))
+                {
+                    diagnostics.push(Diagnostic::new(
+                        file_path,
+                        line_no,
+                        col_pos,
+                        Severity::Error,
+                        "TBL001",
+                        format!("Table '{tbl_code}' referenced via '{tbl_code}.{fld_code}' is missing 'table t{tbl_code}' in declaration: section."),
+                        *raw_line,
+                    ));
                 }
 
                 // Rule TBL002: Validate field existence against `.ln_dd_cache.json`
@@ -953,37 +963,36 @@ impl Auditor4GL {
 
             // 3. Function & DAL Hook Signatures (DAL002, DAL003)
             // EXT003: Non-context statements & declarations check
-            if is_extension && current_context.is_none() && current_func_name.is_none() {
-                if !code_line_stripped.is_empty() && !code_line_stripped.starts_with('#') {
-                    let re_tbl_st = Regex::new(r"^\s*table\s+[a-zA-Z0-9_]+").unwrap();
-                    let re_fn_st = Regex::new(r"^\s*(?:function\s+)?(?:extern\s+)?(?:[a-zA-Z0-9_.]+\s+)?[a-zA-Z0-9_.]+\s*\(").unwrap();
-                    let re_var_st = Regex::new(r"^(?:extern\s+|global\s+)?(?:domain\s+[a-zA-Z0-9_.]+|long|string|double|boolean)\s+").unwrap();
-
-                    if in_additional_declarations && (re_tbl_st.is_match(code_line_stripped) || re_var_st.is_match(code_line_stripped)) {
-                        // Permitted in additional declarations
-                    } else if re_fn_st.is_match(code_line_stripped) {
-                        // Function start
-                    } else if re_var_st.is_match(code_line_stripped) {
-                        diagnostics.push(Diagnostic::new(
-                            file_path,
-                            line_no,
-                            1,
-                            Severity::Error,
-                            "EXT003",
-                            "EXT003: Custom declaration placed outside '#context' block; custom declarations must reside inside '#context_on \"declarations\"'.",
-                            *raw_line,
-                        ));
-                    } else if !re_tbl_st.is_match(code_line_stripped) {
-                        diagnostics.push(Diagnostic::new(
-                            file_path,
-                            line_no,
-                            1,
-                            Severity::Error,
-                            "EXT003",
-                            "EXT003: Executable statement placed outside '#context' block; custom logic must reside inside '#context_on' blocks.",
-                            *raw_line,
-                        ));
-                    }
+            if is_extension
+                && current_context.is_none()
+                && current_func_name.is_none()
+                && !code_line_stripped.is_empty()
+                && !code_line_stripped.starts_with('#')
+            {
+                if in_additional_declarations && (re_tbl_st.is_match(code_line_stripped) || re_var_st.is_match(code_line_stripped)) {
+                    // Permitted in additional declarations
+                } else if re_fn_st.is_match(code_line_stripped) {
+                    // Function start
+                } else if re_var_st.is_match(code_line_stripped) {
+                    diagnostics.push(Diagnostic::new(
+                        file_path,
+                        line_no,
+                        1,
+                        Severity::Error,
+                        "EXT003",
+                        "EXT003: Custom declaration placed outside '#context' block; custom declarations must reside inside '#context_on \"declarations\"'.",
+                        *raw_line,
+                    ));
+                } else if !re_tbl_st.is_match(code_line_stripped) {
+                    diagnostics.push(Diagnostic::new(
+                        file_path,
+                        line_no,
+                        1,
+                        Severity::Error,
+                        "EXT003",
+                        "EXT003: Executable statement placed outside '#context' block; custom logic must reside inside '#context_on' blocks.",
+                        *raw_line,
+                    ));
                 }
             }
 
@@ -1153,8 +1162,7 @@ impl Auditor4GL {
                                 *raw_line,
                             ));
                         }
-                        let re_mode = Regex::new(r"\blong\s+[a-zA-Z0-9_.]+\b").unwrap();
-                        if !re_mode.is_match(params) {
+                        if !re_long_param.is_match(params) {
                             diagnostics.push(Diagnostic::new(
                                 file_path,
                                 line_no,
@@ -1213,8 +1221,7 @@ impl Auditor4GL {
                                 *raw_line,
                             ));
                         }
-                        let re_method = Regex::new(r"\blong\s+[a-zA-Z0-9_.]+\b").unwrap();
-                        if !re_method.is_match(params) {
+                        if !re_long_param.is_match(params) {
                             diagnostics.push(Diagnostic::new(
                                 file_path,
                                 line_no,
@@ -1255,27 +1262,29 @@ impl Auditor4GL {
                                 *raw_line,
                             ));
                         }
-                    } else if func_name.starts_with("function.") && (func_name.ends_with(".before.command") || func_name.ends_with(".after.command")) {
-                        if !ret_type.is_empty() && ret_type != "void" && ret_type != "long" {
-                            diagnostics.push(Diagnostic::new(
-                                file_path,
-                                line_no,
-                                1,
-                                Severity::Error,
-                                "DAL002",
-                                format!(
-                                    "Command hook '{func_name}' must return 'void' or 'long'. Found: '{ret_type}'. Form Command execution hooks in Extension Modeler have a 'void' prototype."
-                                ),
-                                *raw_line,
-                            ));
-                        }
+                    } else if func_name.starts_with("function.")
+                        && (func_name.ends_with(".before.command") || func_name.ends_with(".after.command"))
+                        && !ret_type.is_empty()
+                        && ret_type != "void"
+                        && ret_type != "long"
+                    {
+                        diagnostics.push(Diagnostic::new(
+                            file_path,
+                            line_no,
+                            1,
+                            Severity::Error,
+                            "DAL002",
+                            format!(
+                                "Command hook '{func_name}' must return 'void' or 'long'. Found: '{ret_type}'. Form Command execution hooks in Extension Modeler have a 'void' prototype."
+                            ),
+                            *raw_line,
+                        ));
                     }
 
                     // Field hook suffixes like .update, .check, .set.defaults
                     if func_name.ends_with(".update") {
                         current_func_hook_suffix = Some(".update".to_string());
                         current_func_is_void = true;
-                        let re_imode = Regex::new(r"\blong\s+i\.mode\b").unwrap();
                         if !re_imode.is_match(params) {
                             diagnostics.push(Diagnostic::new(
                                 file_path,
@@ -1289,7 +1298,6 @@ impl Auditor4GL {
                         }
                     } else if func_name.ends_with(".check") {
                         current_func_hook_suffix = Some(".check".to_string());
-                        let re_changed = Regex::new(r"\blong\s+has_changed\b").unwrap();
                         if !re_changed.is_match(params) {
                             diagnostics.push(Diagnostic::new(
                                 file_path,
@@ -1303,7 +1311,6 @@ impl Auditor4GL {
                         }
                     } else if func_name.ends_with(".set.defaults") {
                         current_func_hook_suffix = Some(".set.defaults".to_string());
-                        let re_changed = Regex::new(r"\blong\s+has_changed\b").unwrap();
                         if !re_changed.is_match(params) {
                             diagnostics.push(Diagnostic::new(
                                 file_path,
@@ -1603,20 +1610,20 @@ impl Auditor4GL {
                             "docd", "dued", "date", "datt", "odat", "idat", "pdat", "rdat",
                             "fdat", "tdat", "sdat", "edat", "bdat", "ldat", "vdat",
                         ];
-                        if date_leaves.contains(&var_leaf)
+                        if (date_leaves.contains(&var_leaf)
                             || var_leaf.ends_with("_docd")
                             || var_leaf.ends_with("_dued")
-                            || var_leaf.ends_with("_date")
+                            || var_leaf.ends_with("_date"))
+                            && !target_var.contains("utc")
+                            && !target_var.contains("clld")
+                            && !target_var.contains("time")
                         {
-                            if !target_var.contains("utc") && !target_var.contains("clld") && !target_var.contains("time") {
-                                is_target_date = true;
-                            }
+                            is_target_date = true;
                         }
                     }
 
                     // DMN002 Check
                     if is_target_date {
-                        let re_utc = Regex::new(r"\b(date\.to\.utc|utc\.num)\s*\(").unwrap();
                         if let Some(m_utc) = re_utc.captures(rhs_raw) {
                             let called_utc_fn = m_utc.get(1).unwrap().as_str().to_lowercase();
                             diagnostics.push(Diagnostic::new(
@@ -1634,7 +1641,6 @@ impl Auditor4GL {
                     // TBL003 Check: Mandatory numeric field assigned 0
                     if let Some(fi) = fld_info {
                         if fi.is_mandatory == Some(true) {
-                            let re_zero = Regex::new(r"^0\s*;").unwrap();
                             let is_assigning_zero = rhs_raw == "0"
                                 || re_zero.is_match(rhs_raw)
                                 || rhs_raw.eq_ignore_ascii_case("tfacr500.line")
@@ -1658,8 +1664,6 @@ impl Auditor4GL {
                         let is_user_field = target_var.ends_with(".user")
                             || fld_name == "user"
                             || fld_info.and_then(|fi| fi.domain.as_deref()).map(|d| d.eq_ignore_ascii_case("tfgld.user")).unwrap_or(false);
-                        let re_slice1 = Regex::new(r"\(1\s*;\s*16\)").unwrap();
-                        let re_slice2 = Regex::new(r"\[1\s*:\s*16\]").unwrap();
                         let has_slice = re_slice1.is_match(rhs_raw) || re_slice2.is_match(rhs_raw);
 
                         if is_user_field && !has_slice {
@@ -1885,19 +1889,21 @@ impl Auditor4GL {
         }
 
         // EXT001: Missing #include <bic_dam> or <bic_dal2> in declarations context
-        if is_extension && !dal_call_lines.is_empty() {
-            if !declarations_includes.contains("bic_dam") && !declarations_includes.contains("bic_dal2") {
-                let (first_line, ref first_raw) = dal_call_lines[0];
-                diagnostics.push(Diagnostic::new(
-                    file_path,
-                    first_line,
-                    1,
-                    Severity::Error,
-                    "EXT001",
-                    "Missing '#include <bic_dam>' (or '<bic_dal2>') inside '#context_on \"declarations\"'; Extension Modeler compiler will fail with unresolved reference to function 'dal.*'.",
-                    first_raw,
-                ));
-            }
+        if is_extension
+            && !dal_call_lines.is_empty()
+            && !declarations_includes.contains("bic_dam")
+            && !declarations_includes.contains("bic_dal2")
+        {
+            let (first_line, ref first_raw) = dal_call_lines[0];
+            diagnostics.push(Diagnostic::new(
+                file_path,
+                first_line,
+                1,
+                Severity::Error,
+                "EXT001",
+                "Missing '#include <bic_dam>' (or '<bic_dal2>') inside '#context_on \"declarations\"'; Extension Modeler compiler will fail with unresolved reference to function 'dal.*'.",
+                first_raw,
+            ));
         }
 
         // 11. Intra-File Call Graph Nested Transaction Detection (CAV003)
@@ -2133,7 +2139,7 @@ impl Auditor4GL {
         );
 
         // DMN001 Missing DD Cache Notice (INFO)
-        let dd_has_data = active_dd.map_or(false, |c| c.has_data());
+        let dd_has_data = active_dd.is_some_and(|c| c.has_data());
         if !dd_has_data {
             if let Some((d_line, d_col, d_name, d_raw)) = first_domain_decl {
                 diagnostics.push(Diagnostic::new(
@@ -2175,10 +2181,10 @@ impl Auditor4GL {
                     let bytes = c_line.as_bytes();
                     let mut depth = 0isize;
                     let mut end_pos = None;
-                    for pos in open_pos..bytes.len() {
-                        if bytes[pos] == b'(' {
+                    for (pos, &b) in bytes.iter().enumerate().skip(open_pos) {
+                        if b == b'(' {
                             depth += 1;
-                        } else if bytes[pos] == b')' {
+                        } else if b == b')' {
                             depth -= 1;
                             if depth == 0 {
                                 end_pos = Some(pos);
@@ -2214,7 +2220,7 @@ impl Auditor4GL {
                     for (a_idx, raw_arg) in args_list.iter().enumerate() {
                         let cand_var = if let Some(m_er) = re_explicit_ref.captures(raw_arg) {
                             Some(m_er[1].to_string())
-                        } else if ref_idxs.map_or(false, |s| s.contains(&a_idx)) {
+                        } else if ref_idxs.is_some_and(|s| s.contains(&a_idx)) {
                             re_plain_ident.captures(raw_arg).map(|m_pi| m_pi[1].to_string())
                         } else {
                             None
@@ -2645,11 +2651,11 @@ fn levenshtein(s1: &str, s2: &str) -> usize {
     let n = v2.len();
     let mut dp = vec![vec![0; n + 1]; m + 1];
 
-    for i in 0..=m {
-        dp[i][0] = i;
+    for (i, row) in dp.iter_mut().enumerate().take(m + 1) {
+        row[0] = i;
     }
-    for j in 0..=n {
-        dp[0][j] = j;
+    for (j, cell) in dp[0].iter_mut().enumerate().take(n + 1) {
+        *cell = j;
     }
 
     for i in 1..=m {

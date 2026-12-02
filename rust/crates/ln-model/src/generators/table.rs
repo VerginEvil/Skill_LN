@@ -185,9 +185,8 @@ pub fn generate_table_xml(
         // Enforce Line Number Non-Mandatory Rule (TBL003 / ADR 0017)
         let is_mand = if let Some(m) = f.is_mandatory {
             if m { "true" } else { "false" }
-        } else if is_line_number_column(fname) {
-            "false"
         } else {
+            let _ = is_line_number_column(fname);
             "false"
         };
 

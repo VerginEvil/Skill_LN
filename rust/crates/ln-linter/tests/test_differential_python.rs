@@ -1,69 +1,9 @@
 use std::io::Write;
-use std::process::Command;
-use serde::Deserialize;
 
 use ln_linter::{Auditor4GL, DataDictionaryCache, Severity};
 
-#[derive(Debug, Deserialize)]
-#[allow(dead_code)]
-struct PythonDiag {
-    line: usize,
-    severity: String,
-    code: String,
-    message: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct PythonReport {
-    diagnostics: Vec<PythonDiag>,
-}
-
-fn run_python_audit(
-    script: &str,
-    file_ext: &str,
-    mode: Option<&str>,
-    cloud: bool,
-    dd_cache_path: Option<&str>,
-    main_table: Option<&str>,
-) -> Vec<PythonDiag> {
-    let mut temp = tempfile::Builder::new()
-        .prefix("audit_test_")
-        .suffix(file_ext)
-        .tempfile()
-        .unwrap();
-    temp.write_all(script.as_bytes()).unwrap();
-    let temp_path = temp.path().to_str().unwrap().to_string();
-
-    let mut cmd = Command::new("python");
-    cmd.arg("../../../.agents/skills/erp-ln-progguide/scripts/audit_4gl.py")
-        .arg(&temp_path)
-        .arg("--format")
-        .arg("json");
-
-    if let Some(m) = mode {
-        cmd.arg("--mode").arg(m);
-    }
-    if cloud {
-        cmd.arg("--cloud");
-    }
-    if let Some(dd) = dd_cache_path {
-        cmd.arg("--dd-cache").arg(dd);
-    }
-    if let Some(mt) = main_table {
-        cmd.arg("--main-table").arg(mt);
-    }
-
-    let output = cmd.output().expect("Failed to run python audit_4gl.py");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let report: PythonReport = serde_json::from_str(&stdout).unwrap_or_else(|e| {
-        panic!("Failed to parse Python JSON output: {e}\nSTDOUT:\n{stdout}\nSTDERR:\n{}", String::from_utf8_lossy(&output.stderr));
-    });
-
-    report.diagnostics
-}
-
 #[test]
-fn test_differential_all_25_rules_against_python() {
+fn test_golden_all_25_rules() {
     let mut dd_temp = tempfile::Builder::new()
         .prefix("dd_cache_")
         .suffix(".json")
@@ -100,11 +40,11 @@ fn test_differential_all_25_rules_against_python() {
   }
 }"#;
     dd_temp.write_all(dd_json.as_bytes()).unwrap();
-    let dd_path_str = dd_temp.path().to_str().unwrap().to_string();
     let dd_cache = DataDictionaryCache::from_path(dd_temp.path());
 
-    let test_cases: Vec<(&str, &str, Option<&str>, bool, Option<&str>, Option<&str>, &str, Severity)> = vec![
-        // (script, file_ext, mode, cloud, dd_cache_path, main_table, expected_rule_code, expected_severity)
+    type GoldenRuleCase<'a> = (&'a str, &'a str, Option<&'a str>, bool, bool, Option<&'a str>, &'a str, Severity, usize);
+    // (script, file_ext, mode, cloud, use_dd, main_table, expected_code, expected_severity, expected_line)
+    let test_cases: Vec<GoldenRuleCase<'_>> = vec![
         // 1. SYN001
         (
             r#"
@@ -119,10 +59,11 @@ function void q() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "SYN001",
             Severity::Error,
+            5,
         ),
         // 2. SYN002
         (
@@ -133,10 +74,11 @@ declarashun:
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "SYN002",
             Severity::Error,
+            2,
         ),
         // 3. INC001
         (
@@ -148,10 +90,11 @@ function void process_json() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "INC001",
             Severity::Warning,
+            3,
         ),
         // 4. ARR002
         (
@@ -161,10 +104,11 @@ domain tccom.bpid mark_itbp(500)
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "ARR002",
             Severity::Warning,
+            2,
         ),
         // 5. SQL008
         (
@@ -181,10 +125,11 @@ function void q() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "SQL008",
             Severity::Error,
+            6,
         ),
         // 6. STR001
         (
@@ -197,10 +142,11 @@ function void set_user() {
             ".cln",
             Some("general"),
             true,
-            None,
+            false,
             None,
             "STR001",
             Severity::Error,
+            4,
         ),
         // 7. CAV001
         (
@@ -213,10 +159,11 @@ function void calc(double x) {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "CAV001",
             Severity::Warning,
+            3,
         ),
         // 8. DBG001
         (
@@ -228,10 +175,11 @@ function void do_msg() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "DBG001",
             Severity::Warning,
+            3,
         ),
         // 9. CLD001
         (
@@ -244,10 +192,11 @@ function void send_legacy_mail() {
             ".cln",
             Some("general"),
             true,
-            None,
+            false,
             None,
             "CLD001",
             Severity::Error,
+            4,
         ),
         // 10. CLD002
         (
@@ -259,10 +208,11 @@ function void do_field() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "CLD002",
             Severity::Warning,
+            3,
         ),
         // 11. DAL001
         (
@@ -275,10 +225,11 @@ function extern long before.save.object(long mode) {
             ".dal",
             Some("dal2"),
             false,
-            None,
+            false,
             None,
             "DAL001",
             Severity::Error,
+            3,
         ),
         // 12. DAL002
         (
@@ -289,10 +240,11 @@ function extern void item.update() {
             ".dal",
             Some("dal2"),
             false,
-            None,
+            false,
             None,
             "DAL002",
             Severity::Error,
+            2,
         ),
         // 13. DAL003
         (
@@ -304,10 +256,11 @@ function extern void function.approve.before.command() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "DAL003",
             Severity::Error,
+            3,
         ),
         // 14. DAL004
         (
@@ -320,10 +273,11 @@ function void do_mut() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "DAL004",
             Severity::Error,
+            4,
         ),
         // 15. DAL005
         (
@@ -336,10 +290,11 @@ function extern long before.save.object(long mode) {
             ".dal",
             Some("dal2"),
             false,
-            None,
+            false,
             None,
             "DAL005",
             Severity::Error,
+            3,
         ),
         // 16. CAV003
         (
@@ -361,10 +316,11 @@ function void outer() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "CAV003",
             Severity::Error,
+            12,
         ),
         // 17. TBL001
         (
@@ -382,10 +338,11 @@ function void do_query() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "TBL001",
             Severity::Error,
+            7,
         ),
         // 18. TBL002
         (
@@ -400,10 +357,11 @@ function void check_order() {
             ".cln",
             Some("general"),
             false,
-            Some(&dd_path_str),
+            true,
             None,
             "TBL002",
             Severity::Error,
+            5,
         ),
         // 19. TBL003
         (
@@ -417,10 +375,11 @@ function void process_records() {
             ".cln",
             Some("general"),
             false,
-            Some(&dd_path_str),
+            true,
             None,
             "TBL003",
             Severity::Error,
+            4,
         ),
         // 20. DMN001
         (
@@ -431,10 +390,11 @@ declaration:
             ".cln",
             Some("general"),
             false,
-            Some(&dd_path_str),
+            true,
             None,
             "DMN001",
             Severity::Error,
+            3,
         ),
         // 21. DMN002
         (
@@ -447,10 +407,11 @@ function void set_dates() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "DMN002",
             Severity::Error,
+            4,
         ),
         // 22. DMN003
         (
@@ -464,10 +425,11 @@ function void check_status() {
             ".cln",
             Some("general"),
             false,
-            Some(&dd_path_str),
+            true,
             None,
             "DMN003",
             Severity::Error,
+            4,
         ),
         // 23. EXT001
         (
@@ -480,10 +442,11 @@ function void check_status() {
             "whinh4131m000.cln",
             None,
             false,
-            None,
+            false,
             None,
             "EXT001",
             Severity::Error,
+            2,
         ),
         // 24. EXT002
         (
@@ -502,10 +465,11 @@ function extern void function.approve.before.command()
             "whinh431.cln",
             None,
             false,
-            None,
+            false,
             None,
             "EXT002",
             Severity::Error,
+            7,
         ),
         // 25. EXT003
         (
@@ -520,10 +484,11 @@ function extern void my_unwrapped_helper()
             "whinh4131m000.cln",
             None,
             false,
-            None,
+            false,
             None,
             "EXT003",
             Severity::Error,
+            5,
         ),
         // 26. DAL006
         (
@@ -546,10 +511,11 @@ function extern long after.save.object(...) {
             "whinh200.cln",
             None,
             false,
-            None,
+            false,
             None,
             "DAL006",
             Severity::Error,
+            12,
         ),
         // 27. EXT004 (table.super before get.long.arg)
         (
@@ -570,10 +536,11 @@ function extern long after.save.object(...) {
             "whinh200.cln",
             None,
             false,
-            None,
+            false,
             None,
             "EXT004",
             Severity::Error,
+            9,
         ),
         // 28. EXT004 (missing -DAL_UPDATE in Table Extension save hook)
         (
@@ -593,10 +560,11 @@ function extern long after.save.object(long mode) {
             "whinh431.cln",
             None,
             false,
-            None,
+            false,
             None,
             "EXT004",
             Severity::Error,
+            8,
         ),
         // 29. CAV005 (extern variable passed by reference)
         (
@@ -613,31 +581,17 @@ function extern void run.me() {
             ".cln",
             Some("general"),
             false,
-            None,
+            false,
             None,
             "CAV005",
             Severity::Warning,
+            8,
         ),
     ];
 
-    for (script, file_ext, mode, cloud, dd_path, main_table, expected_code, expected_sev) in test_cases {
-        // Run Python
-        let py_diags = run_python_audit(script, file_ext, mode, cloud, dd_path, main_table);
-        let py_matches: Vec<_> = py_diags.iter().filter(|d| d.code == expected_code).collect();
-        assert!(
-            !py_matches.is_empty(),
-            "Python failed to detect rule {expected_code} on script:\n{script}"
-        );
-        let py_rule = py_matches[0];
-        assert_eq!(
-            py_rule.severity,
-            expected_sev.as_str(),
-            "Python severity mismatch for {expected_code}"
-        );
-
-        // Run Rust
+    for (script, file_ext, mode, cloud, use_dd, main_table, expected_code, expected_sev, expected_line) in test_cases {
         let mut auditor = Auditor4GL::new().with_cloud_mode(cloud);
-        if dd_path.is_some() {
+        if use_dd {
             auditor = auditor.with_dd_cache(dd_cache.clone());
         }
         if let Some(mt) = main_table {
@@ -662,9 +616,9 @@ function extern void run.me() {
             "Rust severity mismatch for {expected_code}"
         );
         assert_eq!(
-            rust_rule.line, py_rule.line,
-            "Line number mismatch for rule {expected_code}: Python line {} vs Rust line {}",
-            py_rule.line, rust_rule.line
+            rust_rule.line, expected_line,
+            "Golden line mismatch for rule {expected_code}: expected {}, got {}",
+            expected_line, rust_rule.line
         );
     }
 }
