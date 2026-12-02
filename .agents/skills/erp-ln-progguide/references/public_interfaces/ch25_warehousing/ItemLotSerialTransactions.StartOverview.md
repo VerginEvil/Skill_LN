@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemLotSerialTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1130-1132
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1159-1161
 
 ```baan
 DLL:   whextltcapi

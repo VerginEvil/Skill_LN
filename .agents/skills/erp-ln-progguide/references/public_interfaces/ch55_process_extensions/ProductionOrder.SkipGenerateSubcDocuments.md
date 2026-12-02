@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2163-2164
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2232-2232
 
 ```baan
 Skips generation of Subcontracting Purchase Documents for Production Order Operations.

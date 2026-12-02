@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Pricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2141-2141
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2209-2209
 
 ```baan
 Determine customer specific Price and Discounts.

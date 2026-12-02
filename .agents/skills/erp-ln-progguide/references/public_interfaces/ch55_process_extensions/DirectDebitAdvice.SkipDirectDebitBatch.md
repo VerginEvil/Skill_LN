@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for DirectDebitAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2024-2024
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2079-2079
 
 ```baan
 Skips processing of a direct debit batch.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2071-2071
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2127-2128
 
 ```baan
 Determines whether billable line should be composed in the current invoice number or not.

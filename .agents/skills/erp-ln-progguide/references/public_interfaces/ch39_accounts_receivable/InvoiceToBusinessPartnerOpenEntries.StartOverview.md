@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for InvoiceToBusinessPartnerOpenEntries
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1824-1826
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1873-1875
 
 ```baan
 DLL:   tfextacrapi

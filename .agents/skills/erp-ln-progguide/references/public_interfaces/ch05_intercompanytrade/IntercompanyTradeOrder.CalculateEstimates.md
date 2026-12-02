@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for IntercompanyTradeOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 159-161
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 163-165
 
 ```baan
 DLL:   tcextitrapi

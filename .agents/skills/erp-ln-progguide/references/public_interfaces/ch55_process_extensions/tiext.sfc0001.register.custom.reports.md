@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2159-2160
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2227-2228
 
 ```baan
 Syntax: long tiext.sfc0001.register.custom.reports(

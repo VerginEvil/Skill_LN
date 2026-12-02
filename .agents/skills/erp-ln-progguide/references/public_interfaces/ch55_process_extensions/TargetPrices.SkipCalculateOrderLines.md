@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TargetPrices
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2286-2288
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2359-2361
 
 ```baan
 Skips Purchase Order Lines when Calculating Target Prices.

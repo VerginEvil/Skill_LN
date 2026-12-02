@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ComposeShippingStructure
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2011-2012
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2066-2067
 
 ```baan
 Syntax: long whext.dll0007.compose.shipping.structure.on.execute.command(

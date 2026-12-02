@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectNetworkPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2182-2182
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2252-2252
 
 ```baan
 Skips Projects when Generating Network Planning in Project.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductionItemBySite
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 633-634
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 643-644
 
 ```baan
 DLL:   tiextmfcapi

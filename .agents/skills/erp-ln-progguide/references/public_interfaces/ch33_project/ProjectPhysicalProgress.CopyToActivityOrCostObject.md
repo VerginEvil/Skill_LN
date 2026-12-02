@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectPhysicalProgress
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1760-1760
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1805-1805
 
 ```baan
 DLL:   tpextppcapi

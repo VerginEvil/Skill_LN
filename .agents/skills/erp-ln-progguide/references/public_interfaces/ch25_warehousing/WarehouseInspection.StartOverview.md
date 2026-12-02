@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WarehouseInspection
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1278-1280
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1310-1312
 
 ```baan
 DLL:   whextinhapi

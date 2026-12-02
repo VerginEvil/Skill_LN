@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for UnexpectedReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1291-1293
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1323-1325
 
 ```baan
 DLL:   whextinhapi

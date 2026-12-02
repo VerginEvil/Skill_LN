@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2086-2087
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2143-2145
 
 ```baan
 Syntax: long ciext.sli0005.split.revenue.by.component(

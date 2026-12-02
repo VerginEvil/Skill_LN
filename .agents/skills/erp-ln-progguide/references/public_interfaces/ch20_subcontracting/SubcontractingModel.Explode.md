@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SubcontractingModel
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 842-843
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 862-863
 
 ```baan
 DLL:   tiextsubapi

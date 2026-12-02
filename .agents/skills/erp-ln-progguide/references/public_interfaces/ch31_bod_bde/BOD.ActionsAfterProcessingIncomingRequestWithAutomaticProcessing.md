@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BOD
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1651-1651
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1692-1692
 
 ```baan
 DLL:   tcextbodapi

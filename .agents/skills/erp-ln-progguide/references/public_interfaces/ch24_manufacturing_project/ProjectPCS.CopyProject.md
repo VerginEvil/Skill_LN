@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectPCS
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 893-894
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 916-917
 
 ```baan
 DLL:   tiextpcsapi

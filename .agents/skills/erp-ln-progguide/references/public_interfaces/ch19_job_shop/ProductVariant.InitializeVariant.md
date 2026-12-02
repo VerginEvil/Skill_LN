@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 682-683
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 694-694
 
 ```baan
 DLL:   tiextpcfapi

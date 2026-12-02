@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2192-2193
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2262-2263
 
 ```baan
 Syntax: long tdext.pur0008.handle.additional.actions.after.printing.purchase.order(

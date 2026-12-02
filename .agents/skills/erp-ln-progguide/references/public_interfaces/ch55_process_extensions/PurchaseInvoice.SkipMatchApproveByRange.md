@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2190-2191
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2260-2261
 
 ```baan
 Skips Purchase Invoice for Matching or Approval.

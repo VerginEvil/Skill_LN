@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Sales
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2232-2234
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2304-2306
 
 ```baan
 Syntax: long tdext.sls0009.determine.additional.cost.set(

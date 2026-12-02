@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseSelfBilledInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2214-2214
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2286-2286
 
 ```baan
 Define a custom composing order for Purchase Self-Billing.

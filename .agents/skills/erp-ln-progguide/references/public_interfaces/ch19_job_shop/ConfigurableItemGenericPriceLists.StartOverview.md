@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableItemGenericPriceLists
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 695-696
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 707-708
 
 ```baan
 DLL:   tiextpcfapi

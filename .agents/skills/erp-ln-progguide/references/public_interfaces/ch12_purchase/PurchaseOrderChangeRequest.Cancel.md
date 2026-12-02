@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseOrderChangeRequest
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 481-481
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 488-489
 
 ```baan
 DLL:   tdextpurapi

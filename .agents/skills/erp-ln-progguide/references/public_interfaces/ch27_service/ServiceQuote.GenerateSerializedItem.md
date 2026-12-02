@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceQuote
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1475-1477
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1513-1514
 
 ```baan
 DLL:   tsexteppapi

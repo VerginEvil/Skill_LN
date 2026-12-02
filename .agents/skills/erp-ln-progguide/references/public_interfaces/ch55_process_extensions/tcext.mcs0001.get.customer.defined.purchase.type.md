@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Common
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2006-2007
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2061-2062
 
 ```baan
 Syntax: long tcext.mcs0001.get.customer.defined.purchase.type(

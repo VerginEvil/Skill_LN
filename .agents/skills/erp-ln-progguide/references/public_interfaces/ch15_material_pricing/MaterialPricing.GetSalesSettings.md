@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for MaterialPricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 536-538
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 546-548
 
 ```baan
 DLL:   tcextmprapi

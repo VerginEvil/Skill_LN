@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventorySearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2068-2069
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2125-2125
 
 ```baan
 Overrule quantity to advise during outbound advice generation.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Tax
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2288-2289
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2362-2362
 
 ```baan
 Several methods to custom the interface to External Tax Provider.

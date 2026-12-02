@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InterestInvoiceAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2057-2058
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2114-2114
 
 ```baan
 Skips printing of an Interest Advice.

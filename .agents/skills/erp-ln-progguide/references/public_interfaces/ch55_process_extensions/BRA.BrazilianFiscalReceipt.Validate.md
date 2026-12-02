@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.BrazilianFiscalReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1985-1985
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2040-2040
 
 ```baan
 Modify the error checking of Brazilian fiscal receipts.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1439-1440
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1476-1477
 
 ```baan
 DLL:   tsextsocapi

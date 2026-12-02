@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2198-2199
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2268-2269
 
 ```baan
 Customize the logic with regards to combining new purchase order lines to existing purchase orders.

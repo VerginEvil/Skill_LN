@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CrossDockOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1315-1317
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1348-1350
 
 ```baan
 DLL:   whextinhapi

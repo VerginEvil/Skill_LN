@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectOrderLineBalance
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1762-1764
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1808-1810
 
 ```baan
 DLL:   tpextpssapi

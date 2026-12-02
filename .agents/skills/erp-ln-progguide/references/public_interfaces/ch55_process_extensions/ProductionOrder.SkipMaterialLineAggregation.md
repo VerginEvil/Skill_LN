@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2164-2165
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2233-2234
 
 ```baan
 Skip the aggregation of Estimated Material Lines.

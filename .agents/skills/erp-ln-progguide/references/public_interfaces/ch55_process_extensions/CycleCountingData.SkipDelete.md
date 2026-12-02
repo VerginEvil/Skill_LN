@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CycleCountingData
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2015-2016
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2071-2071
 
 ```baan
 Skips deleting unused cycle counting data.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2245-2247
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2319-2321
 
 ```baan
 Skips Additional Cost Sets when retrieving Additional Cost Set.

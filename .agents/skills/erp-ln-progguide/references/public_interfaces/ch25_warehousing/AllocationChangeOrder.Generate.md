@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AllocationChangeOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1109-1112
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1138-1141
 
 ```baan
 DLL:   whextinhapi

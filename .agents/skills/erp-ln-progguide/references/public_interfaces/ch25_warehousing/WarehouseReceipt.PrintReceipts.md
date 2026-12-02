@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WarehouseReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 982-984
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1006-1008
 
 ```baan
 DLL:   whextinhapi

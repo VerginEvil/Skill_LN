@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Pricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2140-2141
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2208-2209
 
 ```baan
 Syntax: long tdext.pcg0003.get.customer.determined.quantity.from.extension(

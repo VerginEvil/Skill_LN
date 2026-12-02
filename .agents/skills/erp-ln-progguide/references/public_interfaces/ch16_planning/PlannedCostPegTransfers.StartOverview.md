@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedCostPegTransfers
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 587-588
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 597-598
 
 ```baan
 DLL:   cpextrrpapi

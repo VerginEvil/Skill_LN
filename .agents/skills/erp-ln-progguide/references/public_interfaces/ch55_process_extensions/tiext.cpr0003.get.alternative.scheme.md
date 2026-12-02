@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StandardCost
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2277-2278
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2351-2351
 
 ```baan
 Syntax: long tiext.cpr0003.get.alternative.scheme(

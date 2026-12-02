@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectCostTransactions
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1735-1737
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1780-1782
 
 ```baan
 DLL:   tpextppcapi

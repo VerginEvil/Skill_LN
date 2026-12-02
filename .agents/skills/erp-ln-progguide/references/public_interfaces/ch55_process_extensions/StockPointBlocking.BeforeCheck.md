@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StockPointBlocking
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2280-2280
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2353-2353
 
 ```baan
 Allows to add functionality before checking of stock point blocking.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ComposeShippingStructure
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2012-2012
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2067-2067
 
 ```baan
 Support execution custom commands.

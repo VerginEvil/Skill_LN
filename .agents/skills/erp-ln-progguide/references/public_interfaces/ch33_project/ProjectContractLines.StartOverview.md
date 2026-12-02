@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectContractLines
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1702-1703
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1745-1746
 
 ```baan
 DLL:   tpextctmapi

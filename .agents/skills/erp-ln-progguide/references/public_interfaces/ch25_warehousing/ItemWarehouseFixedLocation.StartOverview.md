@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemWarehouseFixedLocation
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 922-923
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 946-947
 
 ```baan
 DLL:   whextwmdapi

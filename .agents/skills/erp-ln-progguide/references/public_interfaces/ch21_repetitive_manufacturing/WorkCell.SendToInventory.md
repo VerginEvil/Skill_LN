@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WorkCell
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 852-852
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 872-872
 
 ```baan
 DLL:   tiextrptapi

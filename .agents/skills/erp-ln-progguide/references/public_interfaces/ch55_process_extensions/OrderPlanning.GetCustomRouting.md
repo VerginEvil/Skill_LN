@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OrderPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2111-2111
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2175-2175
 
 ```baan
 Define a custom routing for Generate Order Planning.

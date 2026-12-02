@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CommissionsAndRebates
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 374-375
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 380-381
 
 ```baan
 DLL:   tdextcmsapi

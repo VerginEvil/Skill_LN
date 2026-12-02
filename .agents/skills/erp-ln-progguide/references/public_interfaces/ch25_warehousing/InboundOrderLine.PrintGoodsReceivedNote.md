@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for InboundOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1088-1091
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1117-1120
 
 ```baan
 DLL:   whextinhapi

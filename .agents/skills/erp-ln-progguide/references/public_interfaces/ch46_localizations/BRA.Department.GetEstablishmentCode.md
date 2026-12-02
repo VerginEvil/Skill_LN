@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BRA.Department
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1938-1938
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1992-1992
 
 ```baan
 DLL:   lpextbraapi

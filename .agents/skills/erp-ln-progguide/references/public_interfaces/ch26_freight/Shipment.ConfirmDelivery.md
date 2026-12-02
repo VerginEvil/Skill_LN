@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Shipment
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1336-1337
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1370-1371
 
 ```baan
 DLL:   fmextlbdapi

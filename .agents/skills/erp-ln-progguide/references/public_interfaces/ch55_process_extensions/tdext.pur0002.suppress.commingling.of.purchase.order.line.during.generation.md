@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2207-2208
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2279-2280
 
 ```baan
 Syntax: boolean tdext.pur0002.suppress.commingling.of.purchase.order.line.during.generation(

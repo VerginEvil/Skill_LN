@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Tool
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 876-877
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 899-900
 
 ```baan
 DLL:   tiexttrpapi

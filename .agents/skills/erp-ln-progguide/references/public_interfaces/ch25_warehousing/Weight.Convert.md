@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Weight
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1291-1291
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1322-1323
 
 ```baan
 DLL:   whextwmdapi

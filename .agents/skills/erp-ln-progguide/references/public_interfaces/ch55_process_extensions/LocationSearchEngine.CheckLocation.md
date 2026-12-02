@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for LocationSearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2102-2102
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2161-2161
 
 ```baan
 Allows to skip or replace a location advised by standard LN search engine.

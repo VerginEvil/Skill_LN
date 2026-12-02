@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BRA.WarehouseReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1936-1937
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1990-1991
 
 ```baan
 DLL:   lpextbraapi

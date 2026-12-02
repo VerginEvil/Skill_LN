@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Dataset
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2023-2023
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2078-2078
 
 ```baan
 Syntax: long dataset.row.new(

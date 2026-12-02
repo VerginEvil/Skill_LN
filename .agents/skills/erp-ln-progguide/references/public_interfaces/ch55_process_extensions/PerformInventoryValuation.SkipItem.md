@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PerformInventoryValuation
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2126-2126
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2194-2194
 
 ```baan
 Skips Items during Perform Inventory Valuation.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2166-2166
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2236-2236
 
 ```baan
 Skips Warehouses when Calculating Shortage.

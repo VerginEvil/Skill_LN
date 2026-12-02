@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 456-458
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 462-464
 
 ```baan
 DLL:   tdextpurapi

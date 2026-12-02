@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedSubcontractingOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 591-592
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 601-602
 
 ```baan
 DLL:   cpextrrpapi

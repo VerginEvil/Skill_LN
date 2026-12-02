@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WorkCenter
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 809-809
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 821-822
 
 ```baan
 DLL:   tiextrouapi

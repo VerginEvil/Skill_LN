@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for StorageList
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1265-1267
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1296-1298
 
 ```baan
 DLL:   whextinhapi

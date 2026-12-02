@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for MaintenanceNotification
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1373-1373
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1407-1407
 
 ```baan
 DLL:   tsextcfgapi

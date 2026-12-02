@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SerializedItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1355-1356
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1389-1390
 
 ```baan
 DLL:   tsextcfgapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TransferOrderPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2309-2310
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2384-2384
 
 ```baan
 Define a custom Order Series for transfer of Planned Orders.

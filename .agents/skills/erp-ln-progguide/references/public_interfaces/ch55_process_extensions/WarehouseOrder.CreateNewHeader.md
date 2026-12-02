@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for WarehouseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2313-2314
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2388-2388
 
 ```baan
 Allows to invoke a new order header during warehouse order creation.

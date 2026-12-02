@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for StandardTestProcedure
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1791-1791
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1837-1837
 
 ```baan
 DLL:   qmextptcapi

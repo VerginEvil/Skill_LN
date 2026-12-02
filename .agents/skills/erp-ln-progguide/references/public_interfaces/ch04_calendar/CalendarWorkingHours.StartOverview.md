@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CalendarWorkingHour
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 156-157
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 160-161
 
 ```baan
 DLL:   tcextccpapi

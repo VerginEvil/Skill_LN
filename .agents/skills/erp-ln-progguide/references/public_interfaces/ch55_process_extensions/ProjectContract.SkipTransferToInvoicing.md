@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectContract
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2179-2181
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2249-2251
 
 ```baan
 Skips Project Contract Invoice Transactions to Invoicing.

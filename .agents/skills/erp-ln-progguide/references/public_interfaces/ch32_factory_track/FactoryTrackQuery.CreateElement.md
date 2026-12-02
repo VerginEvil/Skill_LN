@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for FactoryTrackQuery
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1685-1686
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1728-1729
 
 ```baan
 DLL:   brextqryapi

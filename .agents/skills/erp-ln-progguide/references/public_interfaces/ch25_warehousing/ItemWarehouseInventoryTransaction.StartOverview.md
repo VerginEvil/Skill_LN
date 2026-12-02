@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemWarehouseInventoryTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 924-926
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 949-951
 
 ```baan
 DLL:   whextinrapi

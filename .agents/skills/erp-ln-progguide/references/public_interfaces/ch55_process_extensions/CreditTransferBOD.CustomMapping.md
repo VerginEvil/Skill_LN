@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CreditTransferBOD
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2014-2014
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2069-2070
 
 ```baan
 Define custom mapping for CreditTransferBOD elements.

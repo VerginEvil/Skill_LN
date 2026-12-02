@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for MaintenanceSalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1496-1498
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1536-1537
 
 ```baan
 DLL:   tsextmscapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for EffectivityUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2025-2026
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2080-2081
 
 ```baan
 Syntax: long tcext.uef0001.eff.units.are.interchng(

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Calendar
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 150-151
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 154-155
 
 ```baan
 DLL:   tcextccpapi

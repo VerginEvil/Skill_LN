@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for FreightLoadBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2041-2042
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2096-2097
 
 ```baan
 Allows to perform additional load building constraints during generate plan.

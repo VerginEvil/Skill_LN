@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ExceptionMessages
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 594-595
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 604-605
 
 ```baan
 DLL:   cpextraoapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BillableLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1974-1975
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2030-2030
 
 ```baan
 Skip Billable Line when composing.

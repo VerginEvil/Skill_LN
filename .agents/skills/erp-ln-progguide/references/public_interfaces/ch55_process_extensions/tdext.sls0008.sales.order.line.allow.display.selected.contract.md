@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2257-2258
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2331-2331
 
 ```baan
 Syntax: long tdext.sls0008.sales.order.line.allow.display.selected.contract(

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OrderRelation
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1553-1554
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1594-1595
 
 ```baan
 DLL:   tsextmdmapi

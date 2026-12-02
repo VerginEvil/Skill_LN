@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for DeliveryNote
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2023-2023
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2078-2078
 
 ```baan
 Skips Printing of Delivery Note.

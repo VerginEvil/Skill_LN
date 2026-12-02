@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CrossValidationRule
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1833-1834
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1882-1883
 
 ```baan
 DLL:   tfextgldapi

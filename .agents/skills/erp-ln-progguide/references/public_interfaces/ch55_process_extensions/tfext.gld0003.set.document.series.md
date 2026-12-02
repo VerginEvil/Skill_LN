@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntegrationTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2055-2056
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2112-2112
 
 ```baan
 Syntax: long tfext.gld0003.set.document.series(

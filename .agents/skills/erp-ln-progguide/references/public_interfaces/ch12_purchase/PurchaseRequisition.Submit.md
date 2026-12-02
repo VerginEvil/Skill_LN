@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseRequisition
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 420-420
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 426-426
 
 ```baan
 DLL:   tdextpurapi

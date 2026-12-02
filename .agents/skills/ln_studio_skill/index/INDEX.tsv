@@ -1,16 +1,36 @@
-references/studio_guide/ch01_studio_overview.md	Chapter 1: LN Studio overview
-references/studio_guide/ch02_installation_and_configuration.md	Chapter 2: Installation and configuration
-references/studio_guide/ch03_activity_based_development.md	Chapter 3: Activity based development
-references/studio_guide/ch04_development_procedure.md	Chapter 4: Development procedure
-references/studio_guide/ch05_incontext_modeling.md	Chapter 5: InContext Modeling
-references/studio_guide/ch06_studio_limitations.md	Chapter 6: LN Studio Limitations
-references/studio_guide/ch07_wizards_and_dialogs.md	Chapter 7: Wizards and Dialogs
-references/studio_guide/ch08_multipage_editors.md	Chapter 8: Multipage Editors
-references/studio_guide/ch09_script_editor.md	Chapter 9: Script Editor
-references/studio_guide/ch10_perspectives.md	Chapter 10: Perspectives
-references/studio_guide/ch11_views.md	Chapter 11: Views
-references/studio_guide/ch12_project_server.md	Chapter 12: Infor LN Project Server
+references/studio_guide/ch01_studio_overview.md	LN Studio overview
+references/studio_guide/ch02_installation_and_configuration.md	Installation and configuration
+references/studio_guide/ch03_activity_based_development.md	Activity based development
+references/studio_guide/ch04_development_procedure.md	Development procedure
+references/studio_guide/ch05_incontext_modeling.md	InContext Modeling
+references/studio_guide/ch06_studio_limitations.md	LN Studio Limitations
+references/studio_guide/ch07_wizards_and_dialogs.md	Wizards and Dialogs
+references/studio_guide/ch08_multipage_editors.md	Multipage Editors
+references/studio_guide/ch09_script_editor.md	Script Editor
+references/studio_guide/ch10_perspectives.md	Perspectives
+references/studio_guide/ch11_views.md	Views
+references/studio_guide/ch12_project_server.md	Infor LN Project Server
+references/studio_guide/ch13_glossary.md	Glossary
+references/studio_admin/ch01_about_this_guide.md	About this Guide
+references/studio_admin/ch02_ln_studio_overview.md	LN Studio overview
+references/studio_admin/ch03_installation_and_configuration.md	Installation and configuration
+references/studio_admin/ch04_administrative_tasks.md	Administrative tasks
+references/studio_admin/ch05_application_preferences.md	Application preferences
+references/studio_admin/ch06_integration_preferences.md	Integration preferences
+references/studio_admin/ch07_connectivity_preferences.md	Connectivity preferences
+references/studio_admin/ch08_infor_ln_project_server.md	Infor LN Project Server
+references/studio_admin/ch09_glossary.md	Glossary
+references/report_designer/ch01_about_this_guide.md	About this guide
+references/report_designer/ch02_introduction.md	Introduction
+references/report_designer/ch03_general_tasks.md	General tasks
+references/report_designer/ch04_personalizing_reports_basics.md	Personalizing reports - basics
+references/report_designer/ch05_personalizing_reports_advanced.md	Personalizing reports - advanced
+references/report_designer/ch06_troubleshooting_in_the_report_designer.md	Troubleshooting in the Report Designer
+references/report_designer/ch07_copying_or_deploying_personalizations.md	Copying or deploying personalizations
+references/report_designer/ch08_exporting_to_excel.md	Exporting to Excel
+references/report_designer/ch09_new_report_creation.md	New report creation
 references/AUTHORING_SCHEMA_GUIDE.md	Infor LN Studio Declarative Authoring Schema Guide
 references/CLI_REFERENCE.md	Infor LN Studio CLI Reference (`skill-ln`)
 references/COMPONENT_XML_SCHEMA.md	Infor LN Studio Component XML Schema Reference
 references/MCP_TOOLS_REFERENCE.md	Infor LN Studio MCP Tools Reference (`skill-ln mcp-stdio`)
+references/REPORT_DESIGNER_GUIDE.md	LNUI Report Designer Personalization Guide (`.zip` / `reportPersonalizations` XML)

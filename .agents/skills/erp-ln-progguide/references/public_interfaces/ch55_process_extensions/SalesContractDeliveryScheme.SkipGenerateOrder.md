@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesContractDeliveryScheme
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2242-2243
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2316-2316
 
 ```baan
 Skips Sales Contract Delivery Scheme Lines when Generating Sales Order.

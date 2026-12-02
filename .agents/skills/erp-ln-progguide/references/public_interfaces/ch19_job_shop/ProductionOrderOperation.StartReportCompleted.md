@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductionOrderOperation
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 804-805
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 817-818
 
 ```baan
 DLL:   tiextsfcapi

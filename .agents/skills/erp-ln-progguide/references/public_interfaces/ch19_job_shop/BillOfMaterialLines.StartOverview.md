@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BillOfMaterialLines
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 637-638
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 647-648
 
 ```baan
 DLL:   tiextbomapi

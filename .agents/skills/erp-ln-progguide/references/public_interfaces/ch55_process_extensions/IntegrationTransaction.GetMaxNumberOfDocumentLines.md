@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntegrationTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2054-2054
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2110-2111
 
 ```baan
 Get maximum number of document lines during posting integration transactions.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BillableLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1974-1974
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2029-2030
 
 ```baan
 Syntax: long ciext.sli0002.check.billable.line.status.confirmed.allowed(

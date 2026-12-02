@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ShipmentBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2269-2270
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2343-2344
 
 ```baan
 Syntax: long whext.dll0003.custom.shipment.building.constraints(

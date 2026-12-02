@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2250-2251
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2323-2325
 
 ```baan
 Skips Sales Order Lines and Sales Order Line Components when Releasing to Warehousing.

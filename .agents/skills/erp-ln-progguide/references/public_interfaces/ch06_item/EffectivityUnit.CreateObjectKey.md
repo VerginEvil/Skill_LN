@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for EffectivityUnit
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 244-245
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 249-250
 
 ```baan
 DLL:   tcextuefapi

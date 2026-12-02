@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Tax
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2301-2301
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2375-2375
 
 ```baan
 Define Flexible Fields node to be used in call to Vertex.

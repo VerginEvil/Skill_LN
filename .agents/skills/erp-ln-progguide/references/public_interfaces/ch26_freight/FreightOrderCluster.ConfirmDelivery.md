@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for FreightOrderCluster
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1329-1330
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1363-1364
 
 ```baan
 DLL:   fmextlbdapi

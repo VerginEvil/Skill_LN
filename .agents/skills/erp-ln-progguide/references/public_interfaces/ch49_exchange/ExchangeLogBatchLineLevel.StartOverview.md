@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ExchangeLogBatchLineLevel
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1951-1951
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2005-2005
 
 ```baan
 DLL:   daextxchapi

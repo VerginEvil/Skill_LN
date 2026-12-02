@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PackingSlip
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2116-2116
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2184-2184
 
 ```baan
 Skips printing of Packing Slips.

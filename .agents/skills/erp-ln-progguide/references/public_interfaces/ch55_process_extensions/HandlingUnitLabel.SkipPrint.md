@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for HandlingUnitLabel
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2051-2051
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2106-2106
 
 ```baan
 Skips Printing Labels.

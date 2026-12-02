@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2169-2170
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2238-2240
 
 ```baan
 Syntax: long tiext.pcf0003.get.cpq.integration.parameter.value(

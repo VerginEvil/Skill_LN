@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductionOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2165-2165
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2234-2234
 
 ```baan
 Skips shortages when printing.

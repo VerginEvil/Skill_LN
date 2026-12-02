@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Sales
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2232-2232
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2304-2304
 
 ```baan
 Determine customer specific Additional Cost Set that must be used in Sales.

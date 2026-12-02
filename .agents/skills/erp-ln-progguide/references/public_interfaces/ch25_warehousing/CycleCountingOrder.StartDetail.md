@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CycleCountingOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 919-919
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 943-944
 
 ```baan
 DLL:   whextinhapi

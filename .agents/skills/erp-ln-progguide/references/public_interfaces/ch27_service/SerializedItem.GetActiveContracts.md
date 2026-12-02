@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SerializedItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1356-1358
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1390-1392
 
 ```baan
 DLL:   tsextctmapi

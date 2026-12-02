@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OrderPegging
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 597-598
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 607-608
 
 ```baan
 DLL:   cpextrrpapi

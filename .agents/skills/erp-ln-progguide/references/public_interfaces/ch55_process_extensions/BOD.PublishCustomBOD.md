@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BOD
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1978-1979
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2033-2035
 
 ```baan
 Publish Custom BOD.

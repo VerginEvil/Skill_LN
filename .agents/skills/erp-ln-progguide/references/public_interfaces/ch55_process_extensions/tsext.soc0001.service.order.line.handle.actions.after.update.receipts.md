@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ServiceOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2266-2267
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2340-2340
 
 ```baan
 Syntax: long tsext.soc0001.service.order.line.handle.actions.after.update.receipts(

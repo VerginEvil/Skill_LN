@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OutboundAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1194-1195
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1224-1225
 
 ```baan
 DLL:   whextinhapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for QualityFailureDocument
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2215-2216
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2287-2288
 
 ```baan
 Skips Printing of FRACAS.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ItemMasterPlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2094-2094
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2153-2153
 
 ```baan
 Skips copying Item Master Plan to Scenario.

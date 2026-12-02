@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BankTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1812-1814
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1861-1863
 
 ```baan
 DLL:   tfextcmgapi

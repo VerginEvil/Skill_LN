@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StorageMission
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2285-2286
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2358-2359
 
 ```baan
 Syntax: long whext.dll0006.storage.mission.handle.after.generate(

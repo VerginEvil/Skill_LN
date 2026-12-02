@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AdditionalFile
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1960-1961
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2014-2015
 
 ```baan
 DLL:   ttextadvapi
@@ -17,7 +17,8 @@ ref             string           oExceptionMessage() mb,
 ref             long             oExceptionID )
 Usage:        Expl:   This Public Interface downloads an additional file to the given folder.
 The following rules apply for the download action.
-- The download action can only handle additional files in package tx
+- The download action can only handle additional files in package tx and
+BFlow files from all packages
 - The additional file argument (iAdditionalFile) consists of package,
 module and additional file name. If the component does not exists
 an error will be returned

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesCheckInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2238-2238
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2311-2311
 
 ```baan
 Determine customer specific default 'Automatic Inventory Shortage Option' for Sales Check

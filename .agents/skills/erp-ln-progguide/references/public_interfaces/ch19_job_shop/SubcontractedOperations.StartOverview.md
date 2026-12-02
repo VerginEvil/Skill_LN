@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SubcontractedOperation
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 814-815
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 827-828
 
 ```baan
 DLL:   tiextsfcapi

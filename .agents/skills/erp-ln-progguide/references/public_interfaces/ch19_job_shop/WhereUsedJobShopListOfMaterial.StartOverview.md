@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WhereUsedJobShopListOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 825-826
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 840-841
 
 ```baan
 DLL:   tiextbomapi

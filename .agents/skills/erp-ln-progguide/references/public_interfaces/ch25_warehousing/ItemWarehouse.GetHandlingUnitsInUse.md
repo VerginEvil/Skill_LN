@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemWarehouse
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 913-913
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 936-936
 
 ```baan
 DLL:   whextwmdapi

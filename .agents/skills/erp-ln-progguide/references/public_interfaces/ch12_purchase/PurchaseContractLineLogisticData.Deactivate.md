@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseContractLineLogisticData
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 436-436
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 442-442
 
 ```baan
 DLL:   tdextpurapi

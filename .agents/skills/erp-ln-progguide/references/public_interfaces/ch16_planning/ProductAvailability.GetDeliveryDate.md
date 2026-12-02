@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductAvailability
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 578-581
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 588-591
 
 ```baan
 DLL:   cpextrmpapi

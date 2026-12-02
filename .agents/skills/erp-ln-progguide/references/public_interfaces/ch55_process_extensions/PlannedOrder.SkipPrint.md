@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PlannedOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2129-2129
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2197-2197
 
 ```baan
 Skips printing Planned Orders.

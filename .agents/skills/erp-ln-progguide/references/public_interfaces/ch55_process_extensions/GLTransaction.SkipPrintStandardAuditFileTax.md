@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for GLTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2047-2048
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2102-2103
 
 ```baan
 Skip GL-Transactions when printing Standard Audit File Tax.

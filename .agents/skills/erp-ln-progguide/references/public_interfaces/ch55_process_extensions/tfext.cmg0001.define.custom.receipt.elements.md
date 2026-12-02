@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2122-2123
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2190-2191
 
 ```baan
 Syntax: long tfext.cmg0001.define.custom.receipt.elements(

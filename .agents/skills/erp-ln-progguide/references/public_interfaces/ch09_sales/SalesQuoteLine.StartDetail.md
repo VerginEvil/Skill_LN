@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SalesQuoteLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 299-300
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 305-306
 
 ```baan
 DLL:   tdextslsapi

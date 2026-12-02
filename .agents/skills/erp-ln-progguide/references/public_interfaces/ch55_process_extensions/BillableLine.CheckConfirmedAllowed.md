@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BillableLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1973-1973
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2029-2029
 
 ```baan
 Check whether, at adding Billable Line, the status may be set to Confirmed.

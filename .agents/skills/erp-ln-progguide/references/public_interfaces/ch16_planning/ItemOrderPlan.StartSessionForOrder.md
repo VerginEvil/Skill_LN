@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemOrderPlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 555-558
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 565-568
 
 ```baan
 DLL:   cpextrrpapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2081-2082
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2139-2140
 
 ```baan
 Skips Invoices when Printing Open Entries.

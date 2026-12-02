@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2070-2071
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2126-2127
 
 ```baan
 Syntax: long ciext.sli0004.combine.advances.is.allowed(

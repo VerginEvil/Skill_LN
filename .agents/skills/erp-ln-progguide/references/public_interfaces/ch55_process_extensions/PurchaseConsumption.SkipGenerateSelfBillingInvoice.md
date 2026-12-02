@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseConsumption
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2189-2190
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2259-2260
 
 ```baan
 Skip purchase consumption when generating self-billing purchase invoices.

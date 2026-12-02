@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for QualityUserProfile
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1803-1803
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1851-1852
 
 ```baan
 DLL:   qmextptcapi

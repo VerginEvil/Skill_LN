@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PlannedServiceActivity
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2132-2133
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2200-2201
 
 ```baan
 Skips Planned Service Activity when Switching its Status.

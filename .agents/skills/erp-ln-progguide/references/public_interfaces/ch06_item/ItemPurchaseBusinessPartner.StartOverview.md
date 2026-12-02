@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemPurchaseBusinessPartner
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 205-206
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 209-210
 
 ```baan
 DLL:   tdextipuapi

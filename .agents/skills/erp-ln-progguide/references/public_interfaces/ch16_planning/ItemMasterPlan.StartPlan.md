@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemMasterPlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 545-545
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 555-555
 
 ```baan
 DLL:   cpextrmpapi

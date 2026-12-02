@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Statement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2279-2279
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2352-2353
 
 ```baan
 Skip Print Statements of account.

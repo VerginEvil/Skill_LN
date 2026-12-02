@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for InventoryCommitment
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 964-966
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 988-990
 
 ```baan
 DLL:   whextinpapi

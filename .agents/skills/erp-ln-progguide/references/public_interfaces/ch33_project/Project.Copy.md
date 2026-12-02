@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Project
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1690-1692
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1733-1735
 
 ```baan
 DLL:   tpextpdmapi

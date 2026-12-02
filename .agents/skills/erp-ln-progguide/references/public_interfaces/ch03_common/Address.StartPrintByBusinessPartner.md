@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Address
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 89-91
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 91-93
 
 ```baan
 DLL:   tcextcomapi

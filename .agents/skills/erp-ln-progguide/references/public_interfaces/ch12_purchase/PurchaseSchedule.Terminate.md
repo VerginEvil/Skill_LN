@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PurchaseSchedule
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 442-443
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 448-449
 
 ```baan
 DLL:   tdextpurapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for AccountsReceivable
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1966-1967
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2020-2021
 
 ```baan
 Syntax: long tfext.acr0001.get.effective.date.for.aging.analysis(

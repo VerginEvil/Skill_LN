@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BankStatement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1814-1815
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1863-1864
 
 ```baan
 DLL:   tfextcmgapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2123-2125
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2191-2192
 
 ```baan
 Syntax: domain tcmcs.s999m tfext.cmg0001.get.value.for.custom.payment.element(

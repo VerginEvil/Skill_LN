@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Service
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1349-1350
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1383-1384
 
 ```baan
 DLL:   tsextsocapi

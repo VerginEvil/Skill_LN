@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for StandardCost
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2275-2277
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2349-2350
 
 ```baan
 Syntax: long tiext.cpr0002.standard.cost.skip.calculate.item(

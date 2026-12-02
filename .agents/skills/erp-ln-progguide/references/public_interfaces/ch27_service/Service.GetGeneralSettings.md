@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Service
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1341-1343
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1375-1377
 
 ```baan
 DLL:   tsextmdmapi

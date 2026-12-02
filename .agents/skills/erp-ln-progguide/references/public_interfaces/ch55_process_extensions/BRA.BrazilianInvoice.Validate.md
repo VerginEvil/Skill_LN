@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1990-1991
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2046-2046
 
 ```baan
 Modify the error checking of Brazilian invoices.

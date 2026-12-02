@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SalesPriceMatrices
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 531-532
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 541-542
 
 ```baan
 DLL:   tdextpcgapi

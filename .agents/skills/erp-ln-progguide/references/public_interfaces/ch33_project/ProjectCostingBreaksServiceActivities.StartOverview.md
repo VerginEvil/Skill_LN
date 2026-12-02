@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectCostingBreaksServiceActivities
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1734-1734
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1779-1779
 
 ```baan
 DLL:   tpextpdmapi

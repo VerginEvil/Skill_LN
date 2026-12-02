@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableItemGenericRouting
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 696-697
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 708-709
 
 ```baan
 DLL:   tiextpcfapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CitiesByCountry
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 143-143
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 145-145
 
 ```baan
 DLL:   tcextcomapi

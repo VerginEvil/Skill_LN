@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Dataset
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2020-2020
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2075-2076
 
 ```baan
 Syntax: long dataset.get.output.file(

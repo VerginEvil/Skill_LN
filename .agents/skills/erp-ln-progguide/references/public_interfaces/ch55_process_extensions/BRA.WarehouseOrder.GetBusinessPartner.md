@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.WarehouseOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1993-1994
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2049-2049
 
 ```baan
 Define a customized search for business partners from warehouse order.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TUR.eTransport
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2313-2313
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2387-2388
 
 ```baan
 Syntax: long lpext.tur0001.get.etransport.data.by.shipment(

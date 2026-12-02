@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 815-816
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 829-830
 
 ```baan
 DLL:   tiextpcfapi

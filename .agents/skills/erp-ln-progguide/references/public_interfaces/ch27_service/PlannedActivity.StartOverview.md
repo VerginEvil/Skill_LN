@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedActivity
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1527-1528
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1566-1567
 
 ```baan
 DLL:   tsextspcapi

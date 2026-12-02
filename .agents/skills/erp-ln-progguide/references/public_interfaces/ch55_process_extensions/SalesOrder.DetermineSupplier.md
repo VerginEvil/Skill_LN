@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2243-2244
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2317-2317
 
 ```baan
 Use custom logic to determine the supplier for a Sales Order.

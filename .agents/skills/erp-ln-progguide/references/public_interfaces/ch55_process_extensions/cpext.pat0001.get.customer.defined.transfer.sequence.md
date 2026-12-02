@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TransferOrderPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2311-2312
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2385-2387
 
 ```baan
 Syntax: long cpext.pat0001.get.customer.defined.transfer.sequence(

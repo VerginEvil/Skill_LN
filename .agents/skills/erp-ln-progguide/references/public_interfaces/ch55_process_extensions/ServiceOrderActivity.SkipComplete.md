@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ServiceOrderActivity
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2265-2266
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2339-2339
 
 ```baan
 Skips Service Order Activity when setting Status to Completed.

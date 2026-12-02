@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1438-1439
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1475-1476
 
 ```baan
 DLL:   tsextsocapi
@@ -20,8 +20,9 @@ Usage:        Expl:   This function processes the Pro Forma Invoice for a Servic
 Order or a Service Order Activity.
 The processing corresponds to the session Process Service Order
 Pro Forma Invoices (tssoc2291m000).
-Pre:    db.retry.point must have been set.
-Post:   Commit/abort the transaction.
+Pre:    -
+Post:   A db.retry.point has been set by the process and the transaction
+was aborted in case of an error or otherwise committed.
 Input:  iServiceOrder           - Service Order (Mandatory).
 iActivityLine           - Activity Line (Optional).
 If set to 0, pro forma invoices will

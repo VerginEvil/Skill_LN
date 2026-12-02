@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SalesOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 318-319
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 324-325
 
 ```baan
 DLL:   tdextslsapi

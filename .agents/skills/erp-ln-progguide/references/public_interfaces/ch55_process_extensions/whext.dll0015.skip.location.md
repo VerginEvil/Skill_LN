@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for LocationSearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2105-2105
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2163-2164
 
 ```baan
 Syntax: long whext.dll0015.skip.location(

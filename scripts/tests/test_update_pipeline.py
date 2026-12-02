@@ -22,6 +22,16 @@ class DetectSourcesTests(unittest.TestCase):
             self.assertTrue(sources["pdf"].name.endswith("25082026.pdf"))
             self.assertEqual(sources["edition"], "25082026")
 
+    def test_detects_process_extensions_no_space_6digit_and_ignores_onprem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            upd = Path(tmp)
+            (upd / "Infor LN Public Interfaces & ProcessExtensions Reference Guide (Cloud) 102026.pdf").touch()
+            (upd / "Infor LN Public Interfaces & ProcessExtensions Reference Guide(On\u2011premises) Enterprise 108  102026.pdf").touch()
+            sources = detect_sources(upd)
+            self.assertIsNotNone(sources["pdf"])
+            self.assertIn("(Cloud)", sources["pdf"].name)
+            self.assertEqual(sources["edition"], "102026")
+
     def test_empty_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
             sources = detect_sources(Path(tmp))

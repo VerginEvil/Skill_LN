@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemLotSerialTracking
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1134-1135
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1163-1164
 
 ```baan
 DLL:   whextltcapi

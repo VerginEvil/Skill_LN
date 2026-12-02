@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WarehouseOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1294-1295
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1326-1327
 
 ```baan
 DLL:   whextinhapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SalesSchedule
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 308-309
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 314-315
 
 ```baan
 DLL:   tdextslsapi

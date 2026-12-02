@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for AssemblyPart
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1970-1970
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2024-2024
 
 ```baan
 Skips backflushing of Assembly Parts.

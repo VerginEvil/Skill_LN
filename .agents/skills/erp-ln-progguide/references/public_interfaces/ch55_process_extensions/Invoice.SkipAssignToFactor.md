@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2079-2079
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2136-2136
 
 ```baan
 Skips assignment of Invoice to Factor.

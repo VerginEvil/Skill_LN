@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for RequestForQuoteConvert
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2225-2225
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2297-2297
 
 ```baan
 Define a customer specific sorting for Converting RFQs.

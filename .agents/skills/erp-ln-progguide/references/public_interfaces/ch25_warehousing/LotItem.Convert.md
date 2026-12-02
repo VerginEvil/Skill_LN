@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for LotItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1137-1139
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1166-1168
 
 ```baan
 DLL:   whextltcapi

@@ -128,7 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     for opt in ("references/FUNCTION_INDEX.md",
                 "references/PUBLIC_INTERFACES_INDEX.md",
                 "references/EXTENSIONS_INDEX.md",
+                "references/ODATA_INDEX.md",
+                "references/INTEGRATION_INDEX.md",
                 "references/DEV_TOOLS_INDEX.md",
+                "references/REPORT_DESIGNER_GUIDE.md",
                 "references/STUDIO_INDEX.md"):
         if (skill / opt).is_file():
             catalogs.append(opt)

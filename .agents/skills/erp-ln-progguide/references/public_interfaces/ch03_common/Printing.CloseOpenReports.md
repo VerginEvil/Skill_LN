@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Printing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 148-148
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 150-150
 
 ```baan
 DLL:   tcextcomapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ConfigurableItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2014-2014
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2069-2069
 
 ```baan
 Skips Configurable Items when compiling constraints.

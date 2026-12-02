@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for LotAndSerialSet
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 230-231
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 235-236
 
 ```baan
 DLL:   tcextibdapi

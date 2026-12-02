@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Tax
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1635-1639
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1676-1680
 
 ```baan
 DLL:   tcexttaxapi

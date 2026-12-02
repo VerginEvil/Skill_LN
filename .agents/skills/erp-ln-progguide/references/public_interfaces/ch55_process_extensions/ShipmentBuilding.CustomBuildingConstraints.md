@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ShipmentBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2269-2269
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2342-2342
 
 ```baan
 Allows to perform additional shipment building constraints during shipment building.

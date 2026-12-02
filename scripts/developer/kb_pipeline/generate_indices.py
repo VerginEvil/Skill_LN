@@ -24,12 +24,13 @@ import re
 from pathlib import Path
 
 INDEX_FILES = {"FUNCTION_INDEX.md", "PUBLIC_INTERFACES_INDEX.md",
-               "EXTENSIONS_INDEX.md", "AFS_INDEX.md", "DEV_TOOLS_INDEX.md",
-               "STUDIO_INDEX.md"}
+               "EXTENSIONS_INDEX.md", "ODATA_INDEX.md", "INTEGRATION_INDEX.md",
+               "AFS_INDEX.md", "DEV_TOOLS_INDEX.md", "STUDIO_INDEX.md"}
 
 # Legacy section order of INDEX.tsv (conversion sequence, not alphabetical).
-INDEX_GROUP_ORDER = ["guide", "sql", "extensions", "public_interfaces", "afs",
-                     "dev_tools", "best_practices", "studio_guide"]
+INDEX_GROUP_ORDER = ["guide", "sql", "extensions", "odata", "integration",
+                     "public_interfaces", "afs", "dev_tools", "best_practices",
+                     "studio_guide", "studio_admin", "report_designer"]
 
 FUNC_SIG_RE = re.compile(r"`(function\b[^`]*)`")
 FENCE_RE = re.compile(r"^```[^\n]*\n(.*?)```", re.M | re.S)
@@ -209,6 +210,8 @@ def generate_public_interfaces_index(skill: Path, edition: str, pages: int,
              "- ch01_introduction.md - guide introduction, calling conventions",
              "- zz_release_history.md - release matrix: which interface/process extension appeared in which LN Cloud release",
              ""]
+    if (pi / "zz_onprem_108_availability.md").is_file():
+        lines.insert(-1, "- [zz_onprem_108_availability.md](references/public_interfaces/zz_onprem_108_availability.md) - On-Premises Enterprise Server 10.8 availability matrix & KB notes")
     for num in sorted(chapters):
         dirname, entries = chapters[num]
         sample = pi / dirname / (entries[0].split("[", 1)[1].split("]", 1)[0] + ".md")

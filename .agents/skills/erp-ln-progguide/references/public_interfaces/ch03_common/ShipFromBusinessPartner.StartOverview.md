@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ShipFromBusinessPartner
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 135-136
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 137-138
 
 ```baan
 DLL:   tcextcomapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CustomerClaim
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1539-1541
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1579-1580
 
 ```baan
 DLL:   tsextcmmapi

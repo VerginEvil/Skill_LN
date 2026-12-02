@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentReceipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2120-2120
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2188-2188
 
 ```baan
 Define custom elements for XML Payments/Receipts used at creating the XML file.

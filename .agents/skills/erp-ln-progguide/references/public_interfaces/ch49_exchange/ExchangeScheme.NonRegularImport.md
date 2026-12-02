@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ExchangeScheme
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1947-1948
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2001-2002
 
 ```baan
 DLL:   daextxchapi

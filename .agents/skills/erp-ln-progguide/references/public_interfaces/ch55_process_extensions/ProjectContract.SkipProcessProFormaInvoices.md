@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectContract
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2176-2179
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2246-2249
 
 ```baan
 Skip Project Contract Transactions to Process Pro Forma Invoices.

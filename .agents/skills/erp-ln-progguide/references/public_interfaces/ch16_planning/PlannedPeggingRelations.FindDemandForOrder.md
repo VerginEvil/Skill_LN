@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PlannedPeggingRelations
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 567-569
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 577-579
 
 ```baan
 DLL:   cpextrrpapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Item
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 179-180
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 183-184
 
 ```baan
 DLL:   tdextisaapi

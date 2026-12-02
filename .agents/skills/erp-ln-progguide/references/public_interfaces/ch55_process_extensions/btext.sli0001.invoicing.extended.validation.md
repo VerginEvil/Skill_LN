@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1991-1993
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2046-2048
 
 ```baan
 Syntax: long btext.sli0001.invoicing.extended.validation(

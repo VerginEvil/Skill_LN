@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ReceivableInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2221-2222
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2293-2294
 
 ```baan
 Skip Print Receivable Invoice Specification.

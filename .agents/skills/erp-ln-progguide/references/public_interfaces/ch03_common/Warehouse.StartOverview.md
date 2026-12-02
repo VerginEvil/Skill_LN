@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Warehouse
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 91-92
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 93-94
 
 ```baan
 DLL:   tcextemmapi

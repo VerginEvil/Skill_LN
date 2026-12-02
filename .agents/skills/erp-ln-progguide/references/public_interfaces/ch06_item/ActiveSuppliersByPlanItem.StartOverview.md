@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ActiveSuppliersByPlanItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 239-239
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 244-245
 
 ```baan
 DLL:   cpextrpdapi

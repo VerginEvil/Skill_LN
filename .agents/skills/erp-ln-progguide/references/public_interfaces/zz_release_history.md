@@ -4,7 +4,7 @@
 >
 > Group: -
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 69-2361
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 71-2437
 
 ## Public Interfaces
 
@@ -1739,10 +1739,56 @@ The following table shows the Infor LN Cloud releases in which new Public Interf
 
 ### 2026.11
 
+- AssemblyLine.Remix
+- AssemblyLineStationVariant.UpdatePartSupplyData
+- BOD.GetSpecificValueFromNodeArray
+- Call.Solve
+- ConfigurableStructure.ActualizeVersion
+- ConfigurableStructure.CreateNewVersion
+- CycleCountingOrder.PrintList
+- DefaultOrderTypes.GetData
 - GenericAssemblyBillOfMaterial.ActualizeVersion
 - GenericAssemblyBillOfMaterial.CreateNewVersion
+- GenericAssemblyBillOfMaterial.StartDetail
+- GenericAssemblyBillOfMaterial.StartOverview
+- HandlingUnit.PrintLabelsV2
+- MaintenanceSalesOrderLine.ConvertToPartReceipt
+- OutboundOrderLine.CreateProjectedShipmentLine
 - PlanItem.GetPlanningHorizonDate
 - PlanItem.StartATPHandlingV2
+- ProductionOrder.UpdateMaterialToIssueRejectedQuantity
+- ProductVariant.CompleteAndValidate
+- ProjectBid.Approve
+- ProjectControl.BuildActual
+- ServiceContract.GetActivityPrice
+- SupplierClaim.StartMultiMain
+- SupplierClaim.Submit
+- WorkCenters.StartDetail
+
+### 2026.12
+
+- Customer.Start360
+- Expense.Process
+- Hours.Process
+- InboundInspection.UndoNotifyInboundProcess
+- InboundOrderLine.GetMaskAndActivity
+- Machines.StartDetail
+- Machines.StartOverview
+- NonConformanceReport.Create
+- PlanItem.InitializeRollUpdateScenario
+- Pricing.StartLineDiscounts
+- ProductVariant.ExecuteBeforeInputConstraint
+- ProjectBudget.GenerateControlDataV2
+- PurchaseOrderReceipt.Correct
+- Shipment.CalculateInvoiceAmount
+- ShipmentLineStockPointDetails.GenerateSerials
+- StorageList.UndoNotifyInboundProcess
+- SubcontractOperations.Subcontract
+- WarehouseOrderLine.Deactivate
+
+### 2027.01
+
+- LaborRateCode.GetCostRate
 
 ## Process Extensions
 
@@ -2170,3 +2216,21 @@ The following table shows the Infor LN Cloud releases in which new Process Exten
 - OCM.SkipObjectApproval
 - ProjectPCS.CustomNumberSeries
 - StockPointBlocking.BeforeCheck
+
+### 2026.11
+
+- InvoiceBOD.CustomMapping
+- MCP.ServiceCategoryMapping
+- OrderPlanning.SkipAlternateMaterialsHandling
+- OrderPlanning.SkipExceptionMessage
+- ProductionOrder.SkipInitiateInventoryIssue
+- ProductionOrder.SkipRelease
+
+### 2026.12
+
+- AssemblyPart.SkipTransferSupplyMessage
+- InboundInspection.OverruleRequired
+- Invoice.CustomGrouping
+- OrderPlanning.SkipDemandSupplyMatch
+- Sales.DetermineReportLanguage
+- Tax.Handling

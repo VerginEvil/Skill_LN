@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ServiceQuote
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2267-2268
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2341-2341
 
 ```baan
 Skips Service Quote when Processing.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ActiveSupplySource
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 240-241
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 245-246
 
 ```baan
 DLL:   cpextrpdapi

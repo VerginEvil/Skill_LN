@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PriceBookLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2134-2134
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2202-2202
 
 ```baan
 Skips Price Book Line when global updating Prices via Price Books.

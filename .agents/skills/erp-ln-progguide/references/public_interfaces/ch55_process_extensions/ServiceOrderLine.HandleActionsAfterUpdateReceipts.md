@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ServiceOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2266-2266
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2340-2340
 
 ```baan
 Use custom logic to define additional actions during direct delivery receipt.

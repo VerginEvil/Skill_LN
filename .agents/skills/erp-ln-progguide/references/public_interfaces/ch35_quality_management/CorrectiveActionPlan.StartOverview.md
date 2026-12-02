@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for CorrectiveActionPlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1786-1787
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1832-1833
 
 ```baan
 DLL:   qmextcplapi

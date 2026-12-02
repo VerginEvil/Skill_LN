@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Exception
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 81-81
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 83-83
 
 ```baan
 DLL:   tcextextapi

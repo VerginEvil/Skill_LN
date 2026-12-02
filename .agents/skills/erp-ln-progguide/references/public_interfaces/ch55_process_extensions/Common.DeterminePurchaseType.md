@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Common
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2006-2006
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2061-2061
 
 ```baan
 Determine customer specific default Purchase Type.

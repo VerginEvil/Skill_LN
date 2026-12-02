@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for StandardItemConfigurationsOptions
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 700-701
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 712-713
 
 ```baan
 DLL:   tiextpcfapi

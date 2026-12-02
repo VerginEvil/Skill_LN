@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2189-2189
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2259-2259
 
 ```baan
 Skips Projects when Processing Transactions in Project.

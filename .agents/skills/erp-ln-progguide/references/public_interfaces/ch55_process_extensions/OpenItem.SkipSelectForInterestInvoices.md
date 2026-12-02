@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OpenItem
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2110-2111
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2173-2174
 
 ```baan
 Skips selection for Interest Invoice.

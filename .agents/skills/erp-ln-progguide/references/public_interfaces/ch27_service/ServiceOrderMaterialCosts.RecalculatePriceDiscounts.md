@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceOrderMaterialCosts
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1468-1469
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1505-1506
 
 ```baan
 DLL:   tsextsocapi

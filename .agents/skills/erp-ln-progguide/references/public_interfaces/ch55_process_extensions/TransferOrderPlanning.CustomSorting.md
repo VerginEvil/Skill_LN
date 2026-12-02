@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for TransferOrderPlanning
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2310-2311
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2385-2385
 
 ```baan
 Define a custom sorting for transfer of Planned Orders.

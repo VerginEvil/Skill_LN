@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ReceiptDetails
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1827-1828
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1876-1877
 
 ```baan
 DLL:   tfextacrapi

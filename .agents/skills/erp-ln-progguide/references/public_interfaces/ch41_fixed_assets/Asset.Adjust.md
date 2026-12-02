@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Asset
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1835-1837
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1884-1886
 
 ```baan
 DLL:   tfextfamapi

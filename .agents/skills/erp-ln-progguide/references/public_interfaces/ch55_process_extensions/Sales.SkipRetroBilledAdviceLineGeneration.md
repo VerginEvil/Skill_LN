@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Sales
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2235-2236
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2308-2310
 
 ```baan
 Skips Delivery Lines when Generating Advice Lines.

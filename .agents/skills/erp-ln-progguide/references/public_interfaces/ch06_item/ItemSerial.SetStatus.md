@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemSerial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 225-225
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 230-230
 
 ```baan
 DLL:   tcextibdapi

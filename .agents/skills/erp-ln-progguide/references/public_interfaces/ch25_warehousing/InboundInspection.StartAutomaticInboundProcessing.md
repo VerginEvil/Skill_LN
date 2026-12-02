@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for InboundInspection
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1086-1088
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1114-1116
 
 ```baan
 DLL:   whextinhapi

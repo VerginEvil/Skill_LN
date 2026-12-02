@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CommissionsRebates
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2002-2002
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2057-2058
 
 ```baan
 Determine customer specific tax country for Commissions and Rebates.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PaymentAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2117-2117
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2185-2185
 
 ```baan
 Define Custom Auditing and set error messages if present.

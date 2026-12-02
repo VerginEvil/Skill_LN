@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SourcingStrategy
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 235-235
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 240-240
 
 ```baan
 DLL:   cpextrpdapi

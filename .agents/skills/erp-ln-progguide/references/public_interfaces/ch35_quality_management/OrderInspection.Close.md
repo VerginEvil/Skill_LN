@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for OrderInspection
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1774-1775
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1820-1821
 
 ```baan
 DLL:   qmextptcapi

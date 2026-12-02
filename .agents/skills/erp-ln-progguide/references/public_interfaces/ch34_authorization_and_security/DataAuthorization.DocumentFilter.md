@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for DataAuthorization
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1769-1773
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1815-1819
 
 ```baan
 DLL:   tcextsecapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BRA.BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1988-1988
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2043-2043
 
 ```baan
 Define a customized direct process criteria for Brazilian invoices.

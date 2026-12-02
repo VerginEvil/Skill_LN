@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectEstimate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1704-1706
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1748-1749
 
 ```baan
 DLL:   tpextestapi

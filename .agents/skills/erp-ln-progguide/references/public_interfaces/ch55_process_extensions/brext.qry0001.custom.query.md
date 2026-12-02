@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for FactoryTrackQuery
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2030-2033
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2085-2088
 
 ```baan
 Syntax: long brext.qry0001.custom.query(

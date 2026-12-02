@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Invoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2073-2074
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2131-2131
 
 ```baan
 Define custom elements to be used in XML invoicing.

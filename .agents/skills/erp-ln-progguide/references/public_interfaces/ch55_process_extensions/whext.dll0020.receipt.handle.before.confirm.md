@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Receipt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2219-2219
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2291-2291
 
 ```baan
 Syntax: long whext.dll0020.receipt.handle.before.confirm(

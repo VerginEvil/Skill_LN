@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventorySearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2069-2069
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2125-2125
 
 ```baan
 Syntax: long whext.dll0021.overrule.qty.to.advise(

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Dataset
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2018-2018
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2073-2074
 
 ```baan
 Syntax: long dataset.clear(

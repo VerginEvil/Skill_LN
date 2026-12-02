@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for CommissionsRebates
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2004-2005
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2059-2060
 
 ```baan
 Skips Commissions/Rebates when Calculating.

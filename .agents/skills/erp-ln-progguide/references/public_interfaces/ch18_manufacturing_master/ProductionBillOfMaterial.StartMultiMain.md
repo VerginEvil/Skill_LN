@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProductionBillOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 630-631
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 640-641
 
 ```baan
 DLL:   tiextmfcapi

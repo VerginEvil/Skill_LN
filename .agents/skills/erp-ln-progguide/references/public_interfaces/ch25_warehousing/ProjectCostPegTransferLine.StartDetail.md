@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectCostPegTransferLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1106-1106
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1135-1135
 
 ```baan
 DLL:   whextinhapi

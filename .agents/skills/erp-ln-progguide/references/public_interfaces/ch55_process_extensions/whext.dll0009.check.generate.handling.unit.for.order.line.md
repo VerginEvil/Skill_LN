@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for GenerateHandlingUnits
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2046-2046
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2101-2101
 
 ```baan
 Syntax: long whext.dll0009.check.generate.handling.unit.for.order.line(

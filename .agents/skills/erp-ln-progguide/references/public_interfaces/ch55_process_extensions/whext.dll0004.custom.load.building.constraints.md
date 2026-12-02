@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for LoadBuilding
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2100-2101
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2159-2160
 
 ```baan
 Syntax: long whext.dll0004.custom.load.building.constraints(

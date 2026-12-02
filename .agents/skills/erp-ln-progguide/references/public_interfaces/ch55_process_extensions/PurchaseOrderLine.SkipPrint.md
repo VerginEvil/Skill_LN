@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PurchaseOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2209-2209
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2281-2281
 
 ```baan
 Skips Purchase Order Lines when Printing.

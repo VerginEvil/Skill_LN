@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for SubcontractingProcurementOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 487-488
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 495-495
 
 ```baan
 DLL:   tdextpurapi

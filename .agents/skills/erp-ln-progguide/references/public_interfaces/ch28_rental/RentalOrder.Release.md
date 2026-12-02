@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for RentalOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1572-1578
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1613-1619
 
 ```baan
 DLL:   tsextsocapi

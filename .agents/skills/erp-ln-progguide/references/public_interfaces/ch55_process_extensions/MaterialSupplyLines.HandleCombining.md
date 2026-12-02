@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for MaterialSupplyLines
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2106-2106
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2164-2165
 
 ```baan
 Customize the logic with regards to combining new supply order lines to existing supply orders.

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProjectPCS
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2183-2184
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2253-2254
 
 ```baan
 Syntax: long tiext.pcs0003.get.customer.defined.project.series(

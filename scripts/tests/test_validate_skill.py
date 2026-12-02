@@ -77,6 +77,15 @@ class ValidateTests(unittest.TestCase):
         _checked, failures = check_page_links(self.skill)
         self.assertEqual(failures, [])
 
+    def test_cli_checks_new_catalog_indices(self):
+        _write(self.skill / "references/ODATA_INDEX.md", "[bad](odata/missing.md)\n")
+        script_path = Path(__file__).resolve().parent.parent / "developer" / "kb_pipeline" / "validate_skill.py"
+        proc = subprocess.run([sys.executable, str(script_path),
+                               "--skill-dir", str(self.skill)],
+                              capture_output=True, text=True, cwd=Path.cwd())
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("references/ODATA_INDEX.md: FAIL", proc.stdout)
+
     def test_cli_exit_code(self):
         script_path = Path(__file__).resolve().parent.parent / "developer" / "kb_pipeline" / "validate_skill.py"
         proc = subprocess.run([sys.executable, str(script_path),

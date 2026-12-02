@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2174-2175
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2244-2245
 
 ```baan
 Skips Refresh CPQ Rules Set.

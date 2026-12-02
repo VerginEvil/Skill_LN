@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ItemOrderPlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2098-2099
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2157-2157
 
 ```baan
 Syntax: long cpext.rrp0002.before.phase.number(

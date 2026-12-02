@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for GenericAssemblyBillOfMaterial
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 834-836
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 850-851
 
 ```baan
 DLL:   tiextpcfapi

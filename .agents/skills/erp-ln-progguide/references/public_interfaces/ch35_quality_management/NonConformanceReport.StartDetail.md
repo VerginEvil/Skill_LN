@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for NonConformanceReport
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1793-1793
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1841-1842
 
 ```baan
 DLL:   qmextncmapi

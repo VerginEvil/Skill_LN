@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OutboundOrderLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2115-2115
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2183-2183
 
 ```baan
 Skips Outbound Order Lines during Generate Outbound Advice.

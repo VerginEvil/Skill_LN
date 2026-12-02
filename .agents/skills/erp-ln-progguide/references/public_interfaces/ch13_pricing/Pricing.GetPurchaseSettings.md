@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Pricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 497-498
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 504-505
 
 ```baan
 DLL:   tdextpcgapi

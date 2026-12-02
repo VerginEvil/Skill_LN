@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectContractDeliverable
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1706-1707
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1750-1751
 
 ```baan
 DLL:   tpextpdmapi

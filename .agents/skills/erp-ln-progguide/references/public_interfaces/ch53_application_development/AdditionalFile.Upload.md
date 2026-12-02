@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AdditionalFile
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1961-1961
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2015-2015
 
 ```baan
 DLL:   ttextadvapi

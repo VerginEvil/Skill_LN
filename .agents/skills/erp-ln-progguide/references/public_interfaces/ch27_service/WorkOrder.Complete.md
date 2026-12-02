@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for WorkOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1501-1504
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1540-1543
 
 ```baan
 DLL:   tsextwcsapi

@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Tax
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2301-2305
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2375-2379
 
 ```baan
 Syntax: long tcext.tax0001.define.flexible.fields.node(

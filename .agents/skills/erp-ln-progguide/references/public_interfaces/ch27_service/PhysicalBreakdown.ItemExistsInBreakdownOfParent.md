@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PhysicalBreakdown
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1372-1372
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1406-1406
 
 ```baan
 DLL:   tsextcfgapi

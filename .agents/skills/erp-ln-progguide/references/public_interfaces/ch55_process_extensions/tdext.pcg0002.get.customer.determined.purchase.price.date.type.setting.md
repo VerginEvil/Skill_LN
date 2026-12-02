@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Pricing
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2136-2136
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2204-2204
 
 ```baan
 Syntax: long tdext.pcg0002.get.customer.determined.purchase.price.date.type.setting(

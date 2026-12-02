@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BDE
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1681-1681
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1724-1724
 
 ```baan
 DLL:   tcextbdeapi

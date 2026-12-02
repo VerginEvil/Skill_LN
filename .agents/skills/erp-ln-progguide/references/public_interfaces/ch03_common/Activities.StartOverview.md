@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Activities
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 145-146
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 147-148
 
 ```baan
 DLL:   tcextcomapi

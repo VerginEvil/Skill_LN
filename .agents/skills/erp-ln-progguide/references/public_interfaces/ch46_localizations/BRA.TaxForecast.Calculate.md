@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for BRA.TaxForecast
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1931-1936
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1985-1990
 
 ```baan
 DLL:   btexttaxapi

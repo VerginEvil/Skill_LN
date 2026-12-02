@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Requirements
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 249-250
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 254-255
 
 ```baan
 DLL:   tcextuefapi

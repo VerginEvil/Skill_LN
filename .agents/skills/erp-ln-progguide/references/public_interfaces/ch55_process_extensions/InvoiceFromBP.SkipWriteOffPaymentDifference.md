@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InvoiceFromBP
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2090-2090
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2149-2149
 
 ```baan
 Skips Invoice-from Business Partner when Writing Off Payment Difference.

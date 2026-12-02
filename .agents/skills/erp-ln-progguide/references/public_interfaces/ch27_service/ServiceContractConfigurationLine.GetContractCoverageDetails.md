@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ServiceContractConfigurationLine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1410-1412
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1447-1449
 
 ```baan
 DLL:   tsextctmapi

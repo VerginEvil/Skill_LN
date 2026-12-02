@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for IntegrationTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2056-2056
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2112-2113
 
 ```baan
 Skip Print Integration Transactions.

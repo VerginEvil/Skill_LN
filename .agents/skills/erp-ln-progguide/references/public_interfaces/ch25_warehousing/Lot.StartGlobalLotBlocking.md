@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Lot
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1117-1117
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1146-1146
 
 ```baan
 DLL:   whextwmdapi

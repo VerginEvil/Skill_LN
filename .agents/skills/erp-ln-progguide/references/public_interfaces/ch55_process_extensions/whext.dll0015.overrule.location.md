@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for LocationSearchEngine
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2102-2104
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2161-2163
 
 ```baan
 Syntax: long whext.dll0015.overrule.location(

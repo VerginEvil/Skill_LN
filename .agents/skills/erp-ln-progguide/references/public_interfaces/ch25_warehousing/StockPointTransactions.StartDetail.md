@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for StockPointTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1002-1003
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1026-1027
 
 ```baan
 DLL:   whextinrapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PackageDefinition
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1038-1039
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1062-1064
 
 ```baan
 DLL:   whextwmdapi

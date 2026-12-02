@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PlannedInventoryTransaction
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2128-2128
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2196-2196
 
 ```baan
 Skips printing of Planned Inventory Transaction.

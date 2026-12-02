@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Procurement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2154-2155
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2222-2223
 
 ```baan
 Syntax: boolean tdext.pur0005.skip.general.ledger.code.defaulting(

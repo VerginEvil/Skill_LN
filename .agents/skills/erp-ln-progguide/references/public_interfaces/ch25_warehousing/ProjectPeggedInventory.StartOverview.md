@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ProjectPeggedInventory
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1231-1233
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1261-1263
 
 ```baan
 DLL:   whextwmdapi

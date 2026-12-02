@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for GeneratePlan
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2047-2047
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2102-2102
 
 ```baan
 Allows to skip Freight Order line from generating a freight plan.

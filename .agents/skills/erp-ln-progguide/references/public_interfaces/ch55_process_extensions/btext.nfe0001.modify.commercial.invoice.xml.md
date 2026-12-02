@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for BrazilianInvoice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1996-1999
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2052-2054
 
 ```baan
 Syntax: long btext.nfe0001.modify.commercial.invoice.xml(

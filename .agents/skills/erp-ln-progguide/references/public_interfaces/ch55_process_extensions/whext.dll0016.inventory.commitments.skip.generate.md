@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventoryCommitments
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2064-2064
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2120-2120
 
 ```baan
 Syntax: long whext.dll0016.inventory.commitments.skip.generate(

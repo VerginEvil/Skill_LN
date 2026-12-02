@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for EstimatedToolRequirement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 881-882
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 904-905
 
 ```baan
 DLL:   tiexttrpapi

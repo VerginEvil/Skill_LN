@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Logger
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1943-1944
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1997-1998
 
 ```baan
 DLL:   tcextstlapi

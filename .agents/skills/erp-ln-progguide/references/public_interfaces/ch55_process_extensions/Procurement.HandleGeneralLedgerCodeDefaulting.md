@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for Procurement
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2153-2153
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2221-2221
 
 ```baan
 Customize the logic for defaulting the general ledger code in LN Procurement processes.

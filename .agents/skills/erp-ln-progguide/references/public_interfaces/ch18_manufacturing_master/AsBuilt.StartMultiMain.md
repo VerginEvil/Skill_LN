@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for AsBuilt
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 634-635
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 644-645
 
 ```baan
 DLL:   tiextmfcapi

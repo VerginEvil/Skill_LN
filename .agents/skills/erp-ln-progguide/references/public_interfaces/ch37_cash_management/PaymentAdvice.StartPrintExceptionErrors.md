@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for PaymentAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1807-1808
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1856-1857
 
 ```baan
 DLL:   tfextcmgapi

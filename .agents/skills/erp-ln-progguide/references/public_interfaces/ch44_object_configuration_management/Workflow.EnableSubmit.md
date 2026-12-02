@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Workflow
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1913-1913
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1962-1962
 
 ```baan
 DLL:   tcextocmapi

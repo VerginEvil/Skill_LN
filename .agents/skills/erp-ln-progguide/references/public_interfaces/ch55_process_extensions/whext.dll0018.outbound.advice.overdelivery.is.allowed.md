@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for OutboundAdvice
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2113-2113
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2181-2181
 
 ```baan
 Syntax: boolean whext.dll0018.outbound.advice.overdelivery.is.allowed(

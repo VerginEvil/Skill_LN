@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConfigurableItemSettingsForDataGeneration
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 699-700
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 711-712
 
 ```baan
 DLL:   tiextpcfapi

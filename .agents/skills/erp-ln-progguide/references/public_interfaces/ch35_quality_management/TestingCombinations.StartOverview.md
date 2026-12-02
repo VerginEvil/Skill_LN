@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for TestingCombination
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1789-1790
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1835-1836
 
 ```baan
 DLL:   qmextptcapi

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Documents
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1958-1959
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2012-2013
 
 ```baan
 DLL:   ttextrpiapi

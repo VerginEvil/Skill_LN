@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for SalesOrderGenerate
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2254-2254
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2327-2327
 
 ```baan
 Suppress combining of sales order lines when generating orders.

@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ItemIssueByPeriod
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 929-929
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 953-953
 
 ```baan
 DLL:   whextinrapi

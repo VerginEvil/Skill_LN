@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ComposeShippingStructure
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2009-2010
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2064-2065
 
 ```baan
 Allows to disable commands and to define additional actions before and after execution within the

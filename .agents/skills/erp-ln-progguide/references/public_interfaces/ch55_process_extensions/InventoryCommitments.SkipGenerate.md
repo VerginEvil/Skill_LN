@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for InventoryCommitments
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2063-2063
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2119-2120
 
 ```baan
 Skips an order from generation of Inventory Commitment.

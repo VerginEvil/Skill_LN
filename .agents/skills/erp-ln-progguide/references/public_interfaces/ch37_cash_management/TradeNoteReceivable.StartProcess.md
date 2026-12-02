@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for TradeNoteReceivable
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1815-1816
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1864-1865
 
 ```baan
 DLL:   tfextcmgapi

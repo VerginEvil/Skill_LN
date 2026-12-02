@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for ConformanceDocumentationRegister
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1799-1800
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1847-1848
 
 ```baan
 DLL:   qmextptcapi

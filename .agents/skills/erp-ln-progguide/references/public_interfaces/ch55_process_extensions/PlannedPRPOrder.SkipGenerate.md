@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for PlannedPRPOrder
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2131-2132
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2199-2200
 
 ```baan
 Skips Generation of Planned PRP Orders.

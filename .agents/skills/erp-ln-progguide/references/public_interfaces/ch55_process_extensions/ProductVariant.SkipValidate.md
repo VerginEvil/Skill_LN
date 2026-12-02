@@ -4,7 +4,7 @@
 >
 > Group: Process Extensions for ProductVariant
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2175-2175
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 2245-2245
 
 ```baan
 Skips validation of Product Variants.

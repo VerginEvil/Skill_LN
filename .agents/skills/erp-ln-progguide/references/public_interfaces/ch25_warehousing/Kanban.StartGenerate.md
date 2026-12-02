@@ -4,7 +4,7 @@
 >
 > Group: Public Interfaces for Kanban
 >
-> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1299-1299
+> Source: Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud), pp. 1332-1332
 
 ```baan
 DLL:   whextinhapi
