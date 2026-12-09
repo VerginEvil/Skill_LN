@@ -10,7 +10,7 @@ use thiserror::Error;
 use ln_eclipse_compat::AdminFile;
 use ln_linter::{audit_content, Auditor4GL, DataDictionaryCache, DomainMeta, Severity as LinterSeverity};
 use crate::dom_surgery::extract_script;
-use crate::generators::label::{compact_tde_xml, generate_label_xml_with_context, has_multiline_outside_script};
+use crate::generators::label::{compact_tde_xml, has_multiline_outside_script};
 
 pub const MANAGED_EXTENSIONS: &[&str] = &[
     ".tbl", ".ses", ".dmn", ".lib", ".mnu", ".lbl", ".rpt", ".msg", ".qst", ".fnc", ".add", ".bus", ".rptdsrc"
@@ -105,7 +105,35 @@ struct TableMeta {
     description_reference: String,
     columns: HashSet<String>,
     column_datatypes: Vec<(String, Option<String>)>,
+    column_domains: Vec<String>,
     indexes: Vec<Vec<String>>,
+    raw_xml: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct LabelVariantMeta {
+    keyword: String,
+    description: String,
+    length: Option<usize>,
+    context: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct LabelMeta {
+    path: PathBuf,
+    label_code: String,
+    variants: Vec<LabelVariantMeta>,
+    raw_xml: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct DomainMetaInfo {
+    path: PathBuf,
+    _domain_code: String,
+    native_datatype: Option<i64>,
+    has_documentation: bool,
+    facet_types: Vec<String>,
+    enum_description_refs: Vec<String>,
     raw_xml: String,
 }
 
@@ -190,7 +218,9 @@ pub struct ActivityValidator {
     tables: HashMap<String, TableMeta>,
     sessions: HashMap<String, SessionMeta>,
     domains: HashMap<String, PathBuf>,
+    domain_metas: HashMap<String, DomainMetaInfo>,
     labels: HashSet<String>,
+    label_metas: HashMap<String, LabelMeta>,
     reference_labels: HashSet<String>,
     server_labels: HashSet<String>,
     server_domains: HashSet<String>,
@@ -202,9 +232,12 @@ pub struct ActivityValidator {
     functions: HashMap<String, PathBuf>,
     admin_loaded: bool,
     created_or_untracked: HashSet<String>,
+    unpushed_labels: HashSet<String>,
+    unpushed_domains: HashSet<String>,
     multiline_files: Vec<PathBuf>,
     command_labels: HashSet<String>,
     desc_labels: HashSet<String>,
+    enum_labels: HashSet<String>,
     filter_patterns: Vec<String>,
     target_files: Vec<PathBuf>,
 }
@@ -222,7 +255,9 @@ impl ActivityValidator {
             tables: HashMap::new(),
             sessions: HashMap::new(),
             domains: HashMap::new(),
+            domain_metas: HashMap::new(),
             labels: HashSet::new(),
+            label_metas: HashMap::new(),
             reference_labels: HashSet::new(),
             server_labels: HashSet::new(),
             server_domains: HashSet::new(),
@@ -234,9 +269,12 @@ impl ActivityValidator {
             functions: HashMap::new(),
             admin_loaded: false,
             created_or_untracked: HashSet::new(),
+            unpushed_labels: HashSet::new(),
+            unpushed_domains: HashSet::new(),
             multiline_files: Vec::new(),
             command_labels: HashSet::new(),
             desc_labels: HashSet::new(),
+            enum_labels: HashSet::new(),
             filter_patterns: Vec::new(),
             target_files: Vec::new(),
         }
@@ -412,9 +450,13 @@ impl ActivityValidator {
                     self.sessions.insert(code, meta);
                 }
                 ".dmn" => {
+                    let dmeta = self.parse_domain_metadata(&path);
+                    self.domain_metas.insert(code.clone(), dmeta);
                     self.domains.insert(code, path);
                 }
                 ".lbl" => {
+                    let lmeta = self.parse_label_metadata(&path);
+                    self.label_metas.insert(code.clone(), lmeta);
                     self.labels.insert(code);
                 }
                 ".lib" => {
@@ -474,7 +516,8 @@ impl ActivityValidator {
 
             let mut cur_col_name: Option<String> = None;
             let mut cur_col_dt: Option<String> = None;
-            let mut pending_cols: Vec<(String, Option<String>)> = Vec::new();
+            let mut cur_col_dom: Option<String> = None;
+            let mut pending_cols: Vec<(String, Option<String>, Option<String>)> = Vec::new();
 
             let mut cur_idx_cols: Vec<String> = Vec::new();
             let mut cur_ic_col: Option<String> = None;
@@ -489,6 +532,7 @@ impl ActivityValidator {
                             "Column" => {
                                 cur_col_name = None;
                                 cur_col_dt = None;
+                                cur_col_dom = None;
                             }
                             "Index" => {
                                 cur_idx_cols.clear();
@@ -527,6 +571,8 @@ impl ActivityValidator {
                             meta.description_reference = text.clone();
                         } else if tag == "name" && parent == Some("Column") && !text.is_empty() {
                             cur_col_name = Some(text.clone());
+                        } else if tag == "name" && parent == Some("datatype") && stack.iter().any(|s| s == "Column") && !text.is_empty() {
+                            cur_col_dom = Some(text.clone());
                         } else if tag == "nativeDatatype" && stack.iter().any(|s| s == "Column") && !text.is_empty() {
                             cur_col_dt = Some(text.clone());
                         } else if tag == "column" && parent == Some("IndexColumn") && !text.is_empty() {
@@ -542,7 +588,7 @@ impl ActivityValidator {
                             meta.indexes.push(std::mem::take(&mut cur_idx_cols));
                         } else if tag == "Column" {
                             if let Some(cname) = cur_col_name.take() {
-                                pending_cols.push((cname, cur_col_dt.take()));
+                                pending_cols.push((cname, cur_col_dt.take(), cur_col_dom.take()));
                             }
                         }
 
@@ -568,11 +614,143 @@ impl ActivityValidator {
                 meta.table_code.clone()
             };
 
-            for (cname, dt) in pending_cols {
+            for (cname, dt, dom) in pending_cols {
                 meta.columns.insert(cname.clone());
                 meta.columns.insert(format!("{}.{}", meta.table_code, cname));
                 meta.columns.insert(format!("{}.{}", full_table_code, cname));
                 meta.column_datatypes.push((cname, dt));
+                if let Some(d) = dom {
+                    meta.column_domains.push(d);
+                }
+            }
+        }
+        meta
+    }
+
+    fn parse_label_metadata(&self, path: &Path) -> LabelMeta {
+        let mut meta = LabelMeta {
+            path: path.to_path_buf(),
+            label_code: path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string(),
+            ..Default::default()
+        };
+        if let Ok(content) = fs::read_to_string(path) {
+            meta.raw_xml = content.clone();
+            let mut reader = Reader::from_str(&content);
+            reader.config_mut().trim_text(false);
+            let mut stack: Vec<String> = Vec::new();
+            let mut cur_text = String::new();
+            let mut cur_variant: Option<LabelVariantMeta> = None;
+
+            loop {
+                match reader.read_event() {
+                    Ok(Event::Start(e)) => {
+                        let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        cur_text.clear();
+                        if tag == "LabelVariant" {
+                            cur_variant = Some(LabelVariantMeta::default());
+                        }
+                        stack.push(tag);
+                    }
+                    Ok(Event::Text(e)) => {
+                        if let Ok(t) = e.unescape() {
+                            cur_text.push_str(&t);
+                        }
+                    }
+                    Ok(Event::CData(e)) => {
+                        cur_text.push_str(&String::from_utf8_lossy(e.as_ref()));
+                    }
+                    Ok(Event::End(e)) => {
+                        let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        let text_trimmed = cur_text.trim().to_string();
+                        let parent = if stack.len() >= 2 { Some(stack[stack.len() - 2].as_str()) } else { None };
+                        let root_tag = stack.first().map(|s| s.as_str());
+
+                        if tag == "name" && stack.len() == 2 && root_tag == Some("DR_Label") && !text_trimmed.is_empty() {
+                            meta.label_code = text_trimmed;
+                        } else if parent == Some("LabelVariant") {
+                            if let Some(ref mut v) = cur_variant {
+                                match tag.as_str() {
+                                    "keyword" => v.keyword = cur_text.clone(),
+                                    "description" => v.description = cur_text.clone(),
+                                    "length" => v.length = text_trimmed.parse::<usize>().ok(),
+                                    "context" => v.context = text_trimmed.parse::<u8>().ok(),
+                                    _ => {}
+                                }
+                            }
+                        } else if tag == "LabelVariant" {
+                            if let Some(v) = cur_variant.take() {
+                                meta.variants.push(v);
+                            }
+                        }
+                        cur_text.clear();
+                        stack.pop();
+                    }
+                    Ok(Event::Eof) | Err(_) => break,
+                    _ => {}
+                }
+            }
+        }
+        meta
+    }
+
+    fn parse_domain_metadata(&self, path: &Path) -> DomainMetaInfo {
+        let mut meta = DomainMetaInfo {
+            path: path.to_path_buf(),
+            _domain_code: path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string(),
+            ..Default::default()
+        };
+        if let Ok(content) = fs::read_to_string(path) {
+            meta.raw_xml = content.clone();
+            let mut reader = Reader::from_str(&content);
+            reader.config_mut().trim_text(true);
+            let mut stack: Vec<String> = Vec::new();
+            let mut cur_text = String::new();
+
+            loop {
+                match reader.read_event() {
+                    Ok(Event::Start(e)) => {
+                        let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        cur_text.clear();
+                        stack.push(tag);
+                    }
+                    Ok(Event::Empty(e)) => {
+                        let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        if tag == "documentation" && stack.len() == 1 && stack.first().map(|s| s.as_str()) == Some("DR_Domain") {
+                            meta.has_documentation = true;
+                        }
+                    }
+                    Ok(Event::Text(e)) => {
+                        if let Ok(t) = e.unescape() {
+                            cur_text.push_str(&t);
+                        }
+                    }
+                    Ok(Event::CData(e)) => {
+                        cur_text.push_str(&String::from_utf8_lossy(e.as_ref()));
+                    }
+                    Ok(Event::End(e)) => {
+                        let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        let text = cur_text.trim().to_string();
+                        let parent = if stack.len() >= 2 { Some(stack[stack.len() - 2].as_str()) } else { None };
+                        let root_tag = stack.first().map(|s| s.as_str());
+
+                        if tag == "name" && stack.len() == 2 && root_tag == Some("DR_Domain") && !text.is_empty() {
+                            meta._domain_code = text;
+                        } else if tag == "documentation" && stack.len() == 2 && root_tag == Some("DR_Domain") {
+                            meta.has_documentation = true;
+                        } else if tag == "nativeDatatype" && root_tag == Some("DR_Domain") && !text.is_empty() {
+                            meta.native_datatype = text.parse::<i64>().ok();
+                        } else if tag == "type" && parent == Some("Facet") && !text.is_empty() {
+                            meta.facet_types.push(text);
+                        } else if tag == "descriptionReference" && parent == Some("Enumeration") && !text.is_empty() {
+                            meta.enum_description_refs.push(text);
+                        }
+
+                        cur_text.clear();
+                        stack.pop();
+                    }
+                    Ok(Event::Eof) | Err(_) => break,
+                    _ => {}
+                }
             }
         }
         meta
@@ -752,15 +930,17 @@ impl ActivityValidator {
     // Layer 1: SCM, .admin & Layout Validation
     // ----------------------------------------------------
     fn validate_layer1_scm(&mut self) {
+        self.unpushed_labels.clear();
+        self.unpushed_domains.clear();
         let admin_file = self.activity_path.join(".admin");
-        let mut registered_map: HashMap<String, (bool, bool, bool)> = HashMap::new(); // (is_checked_out, is_created, is_ever_checked_in)
+        let mut registered_map: HashMap<String, (bool, bool, bool, bool)> = HashMap::new(); // (is_checked_out, is_created, is_ever_checked_in, is_dirty)
         let admin_loaded = if admin_file.is_file() {
             match AdminFile::load_from_path(&admin_file) {
                 Ok(af) => {
                     for (p, comp) in &af.entries {
                         registered_map.insert(
                             p.replace('\\', "/"),
-                            (comp.is_checked_out, comp.is_created, comp.is_ever_checked_in),
+                            (comp.is_checked_out, comp.is_created, comp.is_ever_checked_in, comp.is_dirty),
                         );
                     }
                     true
@@ -825,9 +1005,16 @@ impl ActivityValidator {
                 disk_rel_set.insert(rel_str.clone());
 
                 if admin_loaded {
+                    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+                    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                     match registered_map.get(&rel_str) {
                         None => {
                             self.created_or_untracked.insert(p_str.to_string());
+                            if ext == "lbl" {
+                                self.unpushed_labels.insert(stem);
+                            } else if ext == "dmn" {
+                                self.unpushed_domains.insert(stem);
+                            }
                             let sev = if self.strict {
                                 ValidationSeverity::Error
                             } else {
@@ -840,11 +1027,9 @@ impl ActivityValidator {
                                 1,
                             );
                         }
-                        Some((_, is_created, is_ever_checked_in)) if *is_created => {
+                        Some((_, is_created, is_ever_checked_in, is_dirty)) if *is_created => {
                             self.created_or_untracked.insert(p_str.to_string());
                             if !*is_ever_checked_in {
-                                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-                                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                                 let ctype = match ext.as_str() {
                                     "tbl" => "table",
                                     "ses" => "session",
@@ -865,8 +1050,17 @@ impl ActivityValidator {
                                     "domain" => self.server_domains.contains(&stem),
                                     _ => self.server_components.contains(&(ctype.to_string(), stem.clone())),
                                 };
-                                if self.online && (!self.server_labels.is_empty() || !self.server_domains.is_empty() || !self.server_components.is_empty()) {
+                                let online_catalog_loaded = self.online
+                                    && (!self.server_labels.is_empty()
+                                        || !self.server_domains.is_empty()
+                                        || !self.server_components.is_empty());
+                                if online_catalog_loaded {
                                     if !in_server_catalog {
+                                        if ext == "lbl" {
+                                            self.unpushed_labels.insert(stem);
+                                        } else if ext == "dmn" {
+                                            self.unpushed_domains.insert(stem);
+                                        }
                                         self.report.add(
                                             &p_str, 1, 1,
                                             ValidationSeverity::Error,
@@ -878,6 +1072,13 @@ impl ActivityValidator {
                                         );
                                     }
                                 } else {
+                                    if *is_dirty {
+                                        if ext == "lbl" {
+                                            self.unpushed_labels.insert(stem);
+                                        } else if ext == "dmn" {
+                                            self.unpushed_domains.insert(stem);
+                                        }
+                                    }
                                     self.report.add(
                                         &p_str, 1, 1,
                                         ValidationSeverity::Warning,
@@ -1136,6 +1337,115 @@ impl ActivityValidator {
             }
         }
 
+        // 3b. Label structure & <LabelVariant> checks
+        for ldata in self.label_metas.values() {
+            let p_str = ldata.path.to_string_lossy().to_string();
+            if !ldata.raw_xml.contains("<DR_Label") {
+                self.report.add(
+                    &p_str, 1, 1,
+                    ValidationSeverity::Error,
+                    "Expected root <DR_Label>",
+                    2,
+                );
+            }
+            if ldata.variants.is_empty() {
+                self.report.add(
+                    &p_str, 1, 1,
+                    ValidationSeverity::Error,
+                    "Label XML missing required <LabelVariant> element (obsolete schema or malformed label).",
+                    2,
+                );
+            } else {
+                for v in &ldata.variants {
+                    let desc_chars = v.description.chars().count();
+                    match v.length {
+                        Some(len) if len < desc_chars => {
+                            self.report.add(
+                                &p_str, 1, 1,
+                                ValidationSeverity::Error,
+                                &format!(
+                                    "LabelVariant <length> ({}) is shorter than <description> length ({}).",
+                                    len, desc_chars
+                                ),
+                                2,
+                            );
+                        }
+                        Some(len) if len > desc_chars => {
+                            self.report.add(
+                                &p_str, 1, 1,
+                                ValidationSeverity::Warning,
+                                &format!(
+                                    "LabelVariant <length> ({}) exceeds <description> length ({}).",
+                                    len, desc_chars
+                                ),
+                                2,
+                            );
+                        }
+                        None => {
+                            self.report.add(
+                                &p_str, 1, 1,
+                                ValidationSeverity::Error,
+                                "LabelVariant missing valid <length>.",
+                                2,
+                            );
+                        }
+                        _ => {}
+                    }
+                    let kw_chars = v.keyword.chars().count();
+                    if kw_chars > 10 {
+                        self.report.add(
+                            &p_str, 1, 1,
+                            ValidationSeverity::Warning,
+                            &format!(
+                                "LabelVariant <keyword> '{}' ({} chars) exceeds LN Studio 10-character limit.",
+                                v.keyword, kw_chars
+                            ),
+                            2,
+                        );
+                    }
+                }
+            }
+        }
+
+        // 3c. Domain structure & enum facet checks
+        for ddata in self.domain_metas.values() {
+            let p_str = ddata.path.to_string_lossy().to_string();
+            if !ddata.raw_xml.contains("<DR_Domain") {
+                self.report.add(
+                    &p_str, 1, 1,
+                    ValidationSeverity::Error,
+                    "Expected root <DR_Domain>",
+                    2,
+                );
+            }
+            if !ddata.has_documentation {
+                self.report.add(
+                    &p_str, 1, 1,
+                    ValidationSeverity::Error,
+                    "Domain XML missing <documentation/> element after </Version>.",
+                    2,
+                );
+            }
+            if ddata.native_datatype == Some(7) {
+                if ddata.facet_types.iter().any(|f| f == "maxLength") {
+                    self.report.add(
+                        &p_str, 1, 1,
+                        ValidationSeverity::Error,
+                        "Enum domain (nativeDatatype=7) must use <Facet><type>totalDigits</type>, not maxLength.",
+                        2,
+                    );
+                }
+                if !ddata.facet_types.iter().any(|f| f == "totalDigits") {
+                    self.report.add(
+                        &p_str, 1, 1,
+                        ValidationSeverity::Error,
+                        "Enum domain (nativeDatatype=7) missing required <Facet><type>totalDigits</type>.",
+                        2,
+                    );
+                }
+            }
+        }
+
         // 4. Single-line TDE XML check (Eclipse CMComponentProperties ClassCastException prevention)
         self.multiline_files.clear();
         let managed_ext_set: HashSet<&str> = MANAGED_EXTENSIONS.iter().copied().collect();
@@ -1252,6 +1562,17 @@ impl ActivityValidator {
             }
         }
 
+        // 3b. Collect referenced enum labels from domains
+        self.enum_labels.clear();
+        for (code, ddata) in &self.domain_metas {
+            let p_str = ddata.path.to_string_lossy().to_string();
+            let opkg = self.owner_pkg_for_path(&ddata.path, code);
+            for dref in &ddata.enum_description_refs {
+                self.enum_labels.insert(dref.to_ascii_lowercase());
+                referenced_labels.insert((dref.clone(), p_str.clone(), false, opkg.clone()));
+            }
+        }
+
         let catalog: HashSet<String> = self
             .labels
             .iter()
@@ -1261,12 +1582,39 @@ impl ActivityValidator {
             .collect();
 
         // Validate labels against catalog (skip server-resident labels when referencing component
-        // is an already checked-in server component unless --strict or --online).
+        // is an already checked-in server component unless --strict or --online,
+        // EXCEPT always block references to local unpushed labels!).
         for (lbl_code, ref_path, is_field_label, opkg) in referenced_labels {
+            let lbl_lower = lbl_code.to_ascii_lowercase();
+            let unpushed_hit = if is_field_label {
+                let prefixed = if opkg.is_empty() { lbl_lower.clone() } else { format!("{opkg}{lbl_lower}") };
+                if self.unpushed_labels.contains(&prefixed) {
+                    Some(prefixed)
+                } else if self.unpushed_labels.contains(&lbl_lower) {
+                    Some(lbl_lower.clone())
+                } else {
+                    None
+                }
+            } else if self.unpushed_labels.contains(&lbl_lower) {
+                Some(lbl_lower.clone())
+            } else {
+                None
+            };
+            if let Some(unpushed_lbl) = unpushed_hit {
+                self.report.add(
+                    &ref_path, 1, 1,
+                    ValidationSeverity::Error,
+                    &format!(
+                        "[LOCAL-ONLY / UNPUSHED] Referenced label '{}' exists only locally (isCreated=True, isDirty=True). Run 'skill-ln put-component' (DR_Create) before referencing or handing off.",
+                        unpushed_lbl
+                    ),
+                    3,
+                );
+            }
+
             if !self.strict && !self.online && self.admin_loaded && !self.created_or_untracked.contains(&ref_path) {
                 continue;
             }
-            let lbl_lower = lbl_code.to_ascii_lowercase();
             if is_field_label {
                 if lbl_lower.starts_with("tc") && opkg != "tc" {
                     if self.online {
@@ -1311,6 +1659,29 @@ impl ActivityValidator {
                         &ref_path, 1, 1,
                         ValidationSeverity::Error,
                         &format!("Referenced label '{}' not found in activity or server label catalog.", lbl_code),
+                        3,
+                    );
+                }
+            }
+        }
+
+        // 3c. Enum constant labels should carry <LabelVariant><context>3</context>
+        for enum_lbl in &self.enum_labels {
+            if let Some(lmeta) = self.label_metas.get(enum_lbl) {
+                if !lmeta.variants.is_empty() && !lmeta.variants.iter().any(|v| v.context == Some(3)) {
+                    let p_str = lmeta.path.to_string_lossy().to_string();
+                    let sev = if self.strict {
+                        ValidationSeverity::Error
+                    } else {
+                        ValidationSeverity::Warning
+                    };
+                    self.report.add(
+                        &p_str, 1, 1,
+                        sev,
+                        &format!(
+                            "Enum label '{}' lacks <LabelVariant><context>3</context>.",
+                            lmeta.label_code
+                        ),
                         3,
                     );
                 }
@@ -1384,13 +1755,41 @@ impl ActivityValidator {
             }
         }
 
-        // 7. Report input domains
+        // 7. Report input domains & referenced unpushed domains (Q5)
+        for tdata in self.tables.values() {
+            let p_str = tdata.path.to_string_lossy().to_string();
+            for dom in &tdata.column_domains {
+                let dom_low = dom.to_ascii_lowercase();
+                if self.unpushed_domains.contains(&dom_low) {
+                    self.report.add(
+                        &p_str, 1, 1,
+                        ValidationSeverity::Error,
+                        &format!(
+                            "[LOCAL-ONLY / UNPUSHED] Referenced domain '{}' exists only locally (isCreated=True, isDirty=True). Run 'skill-ln put-component' (DR_Create) before referencing or handing off.",
+                            dom
+                        ),
+                        3,
+                    );
+                }
+            }
+        }
         for rdata in self.reports.values() {
             let p_str = rdata.path.to_string_lossy().to_string();
             for inp in &rdata.input_fields {
                 let dom = &inp.domain;
                 if !dom.is_empty() {
                     let dom_lower = dom.to_ascii_lowercase();
+                    if self.unpushed_domains.contains(&dom_lower) {
+                        self.report.add(
+                            &p_str, 1, 1,
+                            ValidationSeverity::Error,
+                            &format!(
+                                "[LOCAL-ONLY / UNPUSHED] Referenced domain '{}' exists only locally (isCreated=True, isDirty=True). Run 'skill-ln put-component' (DR_Create) before referencing or handing off.",
+                                dom
+                            ),
+                            3,
+                        );
+                    }
                     if self.packages.iter().any(|pkg| dom_lower.starts_with(pkg))
                         && !self.domains.contains_key(&dom_lower)
                     {
@@ -1481,20 +1880,6 @@ impl ActivityValidator {
     // ----------------------------------------------------
     // Safe Fixes Execution
     // ----------------------------------------------------
-    fn default_app_and_version(&self) -> (String, String) {
-        let folder = self.activity_path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        let app = if let (Some(s), Some(e)) = (folder.find('['), folder.find(']')) {
-            if e > s + 1 {
-                folder[s + 1..e].to_string()
-            } else {
-                "EXTce01108".to_string()
-            }
-        } else {
-            "EXTce01108".to_string()
-        };
-        (app, "B61O_a_ext".to_string())
-    }
-
     fn execute_safe_fixes(&mut self) {
         // 0. Compact writable pretty-printed component XMLs
         for p in self.multiline_files.clone() {
@@ -1512,54 +1897,17 @@ impl ActivityValidator {
             }
         }
 
-        // 1. Fix missing labels
-        let missing_labels: Vec<String> = self
-            .report
-            .diagnostics
-            .iter()
-            .filter_map(|d| {
-                if d.layer == 3 && d.message.starts_with("Referenced label '") && d.message.contains("not found in activity label catalog.") {
-                    let start = "Referenced label '".len();
-                    let end = d.message[start..].find('\'')? + start;
-                    Some(d.message[start..end].to_ascii_lowercase())
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        let (app_code, ver_id) = self.default_app_and_version();
-
-        for lbl_code in missing_labels {
-            let pkg = self.packages.iter().find(|p| lbl_code.starts_with(p.as_str())).cloned();
-            if let Some(p) = pkg {
-                let lbl_dir = self.activity_path.join(&p).join("label");
-                let _ = fs::create_dir_all(&lbl_dir);
-                let lbl_file = lbl_dir.join(format!("{}.lbl", lbl_code));
-
-                if !lbl_file.is_file() {
-                    let lbl_ctx = if self.command_labels.contains(&lbl_code) {
-                        10
-                    } else if self.desc_labels.contains(&lbl_code) {
-                        2
-                    } else {
-                        1
-                    };
-                    let xml_content = generate_label_xml_with_context(
-                        &lbl_code,
-                        &lbl_code,
-                        &ver_id,
-                        &app_code,
-                        Some(30),
-                        None,
-                        lbl_ctx,
-                    );
-                    if fs::write(&lbl_file, xml_content).is_ok() {
-                        self.report.repaired_items.push(format!("Auto-generated missing label: {}.lbl", lbl_code));
-                        self.labels.insert(lbl_code);
-                    }
-                }
-            }
+        // 1. Offline .lbl stub auto-generation is disabled (ADR 0030: Server-Backed Label/Domain Gate).
+        //    Missing labels must be created via schema.yaml + 'skill-ln put-component' (online) or LN Studio UI.
+        let has_missing_labels = self.report.diagnostics.iter().any(|d| {
+            d.layer == 3
+                && d.message.starts_with("Referenced label '")
+                && d.message.contains("not found in activity label catalog.")
+        });
+        if has_missing_labels {
+            self.report.repaired_items.push(
+                "Skipped offline .lbl stub generation (ADR 0030): create missing labels via schema.yaml + 'skill-ln put-component' (online) or LN Studio UI.".to_string(),
+            );
         }
 
         // 2. Synchronize .admin registration

@@ -393,7 +393,7 @@ pub fn compile_schema_to_tde(
         for f in &fields {
             let lbl_code = f.label_code.as_ref().unwrap();
             let lbl_desc = f.description.as_deref().unwrap_or(lbl_code);
-            let lbl_xml = generate_label_xml_with_context(lbl_code, lbl_desc, t_ver, t_app, f.display_length, created_time, 1);
+            let lbl_xml = generate_label_xml_with_context(lbl_code, lbl_desc, t_ver, t_app, None, created_time, 1);
             let lbl_rel = format!("{eff_pkg}/label/{lbl_code}.lbl");
             let lbl_abs = output_root.join(&lbl_rel);
             generated_files.push(GeneratedFile {
@@ -494,10 +494,10 @@ pub fn compile_schema_to_tde(
             content: dmn_xml,
         });
 
-        // Enum Constant Labels
+        // Enum Constant Labels (context 3 = Enum)
         for e in &enums {
             let lbl_code = e.label_code.as_ref().unwrap();
-            let lbl_xml = generate_label_xml(lbl_code, &e.description, d_ver, d_app, None, created_time);
+            let lbl_xml = generate_label_xml_with_context(lbl_code, &e.description, d_ver, d_app, None, created_time, 3);
             let lbl_rel = format!("{eff_pkg}/label/{lbl_code}.lbl");
             let lbl_abs = output_root.join(&lbl_rel);
             generated_files.push(GeneratedFile {

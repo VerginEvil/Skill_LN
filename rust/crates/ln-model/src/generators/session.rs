@@ -163,7 +163,11 @@ pub fn generate_form_field_xml_with_pkg(
     let zoom_type = if !zoom_prog.is_empty() { "2" } else { "1" };
     let disp_format = if f_dt == 3 { "ZZZZZ9" } else { "" };
     let format_linked = "true";
-    let desc_len = f.description.as_ref().map(|d| d.len()).unwrap_or(f.name.len());
+    let desc_len = f
+        .description
+        .as_ref()
+        .map(|d| d.chars().count())
+        .unwrap_or_else(|| f.name.chars().count());
     let u_id = format!("uuid-field-{seq}");
 
     format!(

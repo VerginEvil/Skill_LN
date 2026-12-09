@@ -114,11 +114,14 @@ fn test_validator_safe_fix_mode() {
     let report_fixed = validate_activity(act, false, true);
     assert!(!report_fixed.repaired_items.is_empty(), "Repairs should have been recorded");
 
-    // Verify missing label was created
+    // Verify missing label was NOT fabricated offline (ADR 0030)
     let fixed_lbl_file = act.join("tx").join("label").join("txcmg011.title.lbl");
-    assert!(fixed_lbl_file.is_file(), "Missing label file should be auto-created");
-    let lbl_xml = fs::read_to_string(&fixed_lbl_file).unwrap();
-    assert!(lbl_xml.contains("<name>txcmg011.title</name>"));
+    assert!(!fixed_lbl_file.is_file(), "Offline .lbl stub must NOT be auto-generated");
+    assert!(
+        report_fixed.repaired_items.iter().any(|r| r.contains("Skipped offline .lbl stub generation")),
+        "Expected ADR 0030 guidance note in repaired_items: {:?}",
+        report_fixed.repaired_items
+    );
 
     // Verify .admin was synced
     let af_after = AdminFile::load_from_path(&admin_file).unwrap();
@@ -227,10 +230,10 @@ fn test_layer2_rejects_multiline_xml_and_fix_compacts_single_line() {
     validate_activity(&act, false, true);
     let fixed_bad = fs::read_to_string(&bad_lbl).unwrap();
     assert!(!fixed_bad.contains('\n'), "Expected --fix to compact writable pretty-printed XML");
-    let created = fs::read_to_string(lbl_dir.join("txinr.missing.lbl")).unwrap();
-    assert!(created.starts_with(r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#));
-    assert!(created.contains("<LabelVariant>"));
-    assert!(!created.contains('\n'));
+    assert!(
+        !lbl_dir.join("txinr.missing.lbl").is_file(),
+        "Expected --fix NOT to fabricate offline .lbl stub"
+    );
 }
 
 #[test]
@@ -253,7 +256,10 @@ fn test_layer3_collects_child_description_references_and_checks_reference_labels
     fs::create_dir_all(&ses_dir).unwrap();
     fs::create_dir_all(&lbl_dir).unwrap();
     fs::write(act.join(".project"), "<projectDescription/>").unwrap();
-    AdminFile::new().save_to_path(&act.join(".admin")).unwrap();
+    let mut af = AdminFile::new();
+    af.after_get("tx/label/txinr110.lbl");
+    af.after_get("tx/label/txinr1110m000.lbl");
+    af.save_to_path(&act.join(".admin")).unwrap();
 
     fs::write(
         lbl_dir.join("txinr110.lbl"),
@@ -285,14 +291,19 @@ fn test_layer3_collects_child_description_references_and_checks_reference_labels
     assert!(msgs.iter().any(|m| m.contains("txinr.missingcmd")), "Missing FormCommand child descriptionReference: {msgs:?}");
     assert!(!msgs.iter().any(|m| m.contains("wh.cwar")), "Should resolve txwh.cwar from .reference/label/: {msgs:?}");
 
-    // Also add fieldLabel referencing missing inr.fldfix and verify --fix auto-creates txinr.fldfix.lbl
+    // Also add fieldLabel referencing missing inr.fldfix and verify --fix does NOT fabricate txinr.fldfix.lbl
     fs::write(
         ses_dir.join("txinr1110m000.ses"),
         r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Controller><name>txinr1110m000</name><descriptionReference>txinr1110m000</descriptionReference><Form><PhysicalFormLayout><FormField><fieldName>txinr110.fldfix</fieldName><fieldLabel>inr.fldfix</fieldLabel></FormField></PhysicalFormLayout></Form></DR_Controller>"#,
     )
     .unwrap();
-    let _ = validate_activity(&act, false, true);
-    assert!(lbl_dir.join("txinr.fldfix.lbl").is_file(), "Expected --fix to create missing label from fieldLabel");
+    let rep_fix = validate_activity(&act, false, true);
+    assert!(!lbl_dir.join("txinr.fldfix.lbl").is_file(), "Expected --fix NOT to create missing label offline");
+    assert!(
+        rep_fix.errors().iter().any(|d| d.layer == 3 && d.message.contains("txinr.fldfix")),
+        "Expected Layer 3 missing label error for txinr.fldfix: {:?}",
+        rep_fix.errors()
+    );
 }
 
 #[test]
@@ -306,7 +317,11 @@ fn test_scoped_validate_filter_and_ses_ui_parity_warnings() {
     fs::create_dir_all(&ses_cmg).unwrap();
     fs::create_dir_all(&lbl_dir).unwrap();
     fs::write(act.join(".project"), "<projectDescription/>").unwrap();
-    AdminFile::new().save_to_path(&act.join(".admin")).unwrap();
+    let mut af = AdminFile::new();
+    af.after_get("tx/label/txinr1110m000.lbl");
+    af.after_get("tx/label/txinr.cmd.lbl");
+    af.after_get("tx/label/txinr.f1.lbl");
+    af.save_to_path(&act.join(".admin")).unwrap();
 
     fs::write(
         lbl_dir.join("txinr1110m000.lbl"),
@@ -350,4 +365,178 @@ function extern void other.fn()
     assert!(warns.iter().any(|m| m.contains("form.unbound2") && m.contains("extern")), "Expected missing extern warning for form.unbound2: {warns:?}");
     assert!(!warns.iter().any(|m| m.contains("form.unbound1") && m.contains("extern")), "form.unbound1 IS extern and must not warn: {warns:?}");
     assert!(warns.iter().any(|m| m.contains("missing.cmd.fn")), "Expected missing activationName warning: {warns:?}");
+}
+
+#[test]
+fn test_label_variant_validation_rules_and_utf8() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    let lbl_dir = act.join("tx").join("label");
+    fs::create_dir_all(&lbl_dir).unwrap();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    let mut af = AdminFile::new();
+
+    // 1. Obsolete label without <LabelVariant> -> Error
+    fs::write(
+        lbl_dir.join("txcmg.old.lbl"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Label><name>txcmg.old</name><description>Old</description><helpText>Old</helpText></DR_Label>"#,
+    ).unwrap();
+    af.after_get("tx/label/txcmg.old.lbl");
+
+    // 2. <length> shorter than description -> Error
+    fs::write(
+        lbl_dir.join("txcmg.short.lbl"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Label><name>txcmg.short</name><LabelVariant><keyword>REMARK</keyword><isActive>1</isActive><description>Remark Cheque</description><height>1</height><length>5</length><context>1</context><language>2</language></LabelVariant></DR_Label>"#,
+    ).unwrap();
+    af.after_get("tx/label/txcmg.short.lbl");
+
+    // 3. <length> larger than description + keyword > 10 chars -> Warnings (not Errors)
+    fs::write(
+        lbl_dir.join("txcmg.pad.lbl"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Label><name>txcmg.pad</name><LabelVariant><keyword>EXPORT CSV LONG</keyword><isActive>1</isActive><description>Export CSV</description><height>1</height><length>16</length><context>1</context><language>2</language></LabelVariant></DR_Label>"#,
+    ).unwrap();
+    af.after_get("tx/label/txcmg.pad.lbl");
+
+    // 4. Valid UTF-8 Thai enum label (7 chars) -> 0 diagnostics
+    fs::write(
+        lbl_dir.join("txcmg.rmkc005.lbl"),
+        generate_label_xml_with_context("txcmg.rmkc005", "รับเช็ค", "B61O_a_ext", "EXTce01107", None, None, 3),
+    ).unwrap();
+    af.after_get("tx/label/txcmg.rmkc005.lbl");
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    let report = validate_activity(act, false, false);
+    let errs: Vec<String> = report.errors().into_iter().map(|d| d.message.clone()).collect();
+    let warns: Vec<String> = report.warnings().into_iter().map(|d| d.message.clone()).collect();
+
+    assert!(errs.iter().any(|m| m.contains("missing required <LabelVariant>")), "Expected missing LabelVariant error: {errs:?}");
+    assert!(errs.iter().any(|m| m.contains("shorter than <description> length")), "Expected short length error: {errs:?}");
+    assert!(!errs.iter().any(|m| m.contains("exceeds <description> length")), "Padded length should warn, not error: {errs:?}");
+    assert!(warns.iter().any(|m| m.contains("exceeds <description> length")), "Expected padded length warning: {warns:?}");
+    assert!(warns.iter().any(|m| m.contains("exceeds LN Studio 10-character limit")), "Expected keyword > 10 warning: {warns:?}");
+    assert!(!report.diagnostics.iter().any(|d| d.file_path.contains("txcmg.rmkc005")), "Valid Thai label should have 0 diagnostics");
+}
+
+#[test]
+fn test_domain_enum_facets_documentation_and_context3_validation() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    let dmn_dir = act.join("tx").join("domain");
+    let lbl_dir = act.join("tx").join("label");
+    fs::create_dir_all(&dmn_dir).unwrap();
+    fs::create_dir_all(&lbl_dir).unwrap();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    let mut af = AdminFile::new();
+
+    // Bad enum domain: missing <documentation/>, uses maxLength, missing label txcmg.bad010
+    fs::write(
+        dmn_dir.join("txcmg.bad.dmn"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.bad</name><Version><documentation/></Version><Enumeration><descriptionReference>txcmg.bad010</descriptionReference><description>One</description><name>one</name><position>10</position></Enumeration><datatype><Facet><value>20</value><type>maxLength</type></Facet><nativeDatatype>7</nativeDatatype></datatype></DR_Domain>"#,
+    ).unwrap();
+    af.after_get("tx/domain/txcmg.bad.dmn");
+
+    // Good enum domain whose label has context=1 instead of context=3
+    fs::write(
+        dmn_dir.join("txcmg.ctx1.dmn"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.ctx1</name><Version><documentation/></Version><documentation/><Enumeration><descriptionReference>txcmg.ctx1010</descriptionReference><description>One</description><name>one</name><position>10</position></Enumeration><datatype><Facet><value>20</value><type>totalDigits</type></Facet><nativeDatatype>7</nativeDatatype></datatype></DR_Domain>"#,
+    ).unwrap();
+    af.after_get("tx/domain/txcmg.ctx1.dmn");
+    fs::write(
+        lbl_dir.join("txcmg.ctx1010.lbl"),
+        generate_label_xml_with_context("txcmg.ctx1010", "One", "B61O_a_ext", "EXTce01107", None, None, 1),
+    ).unwrap();
+    af.after_get("tx/label/txcmg.ctx1010.lbl");
+
+    // Good enum domain with valid context=3 label
+    fs::write(
+        dmn_dir.join("txcmg.ok.dmn"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.ok</name><Version><documentation/></Version><documentation/><Enumeration><descriptionReference>txcmg.ok010</descriptionReference><description>รับเช็ค</description><name>ok01</name><position>10</position></Enumeration><datatype><Facet><value>20</value><type>totalDigits</type></Facet><nativeDatatype>7</nativeDatatype></datatype></DR_Domain>"#,
+    ).unwrap();
+    af.after_get("tx/domain/txcmg.ok.dmn");
+    fs::write(
+        lbl_dir.join("txcmg.ok010.lbl"),
+        generate_label_xml_with_context("txcmg.ok010", "รับเช็ค", "B61O_a_ext", "EXTce01107", None, None, 3),
+    ).unwrap();
+    af.after_get("tx/label/txcmg.ok010.lbl");
+
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    let report = validate_activity(act, false, false);
+    let errs: Vec<String> = report.errors().into_iter().map(|d| d.message.clone()).collect();
+    let warns: Vec<String> = report.warnings().into_iter().map(|d| d.message.clone()).collect();
+
+    assert!(errs.iter().any(|m| m.contains("missing <documentation/>")), "Expected missing <documentation/> error: {errs:?}");
+    assert!(errs.iter().any(|m| m.contains("not maxLength")), "Expected maxLength on enum error: {errs:?}");
+    assert!(errs.iter().any(|m| m.contains("missing required <Facet><type>totalDigits</type>")), "Expected missing totalDigits error: {errs:?}");
+    assert!(warns.iter().any(|m| m.contains("txcmg.ctx1010") && m.contains("<context>3</context>")), "Expected context 3 warning: {warns:?}");
+    assert!(!report.diagnostics.iter().any(|d| d.file_path.contains("txcmg.ok")), "Valid enum domain should have 0 diagnostics");
+
+    // Strict mode checks missing enum label and elevates context=3 warning to error
+    let strict_rep = validate_activity(act, true, false);
+    assert!(strict_rep.errors().iter().any(|d| d.layer == 3 && d.message.contains("txcmg.bad010")), "Expected missing enum label error: {:?}", strict_rep.errors());
+    assert!(strict_rep.errors().iter().any(|d| d.layer == 3 && d.message.contains("txcmg.ctx1010")), "Expected strict context 3 error: {:?}", strict_rep.errors());
+}
+
+#[test]
+fn test_referenced_unpushed_label_and_domain_block() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    let lbl_dir = act.join("tx").join("label");
+    let dmn_dir = act.join("tx").join("domain");
+    let tbl_dir = act.join("tx").join("table").join("cmg");
+    fs::create_dir_all(&lbl_dir).unwrap();
+    fs::create_dir_all(&dmn_dir).unwrap();
+    fs::create_dir_all(&tbl_dir).unwrap();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    fs::write(
+        lbl_dir.join("txcmg011.lbl"),
+        generate_label_xml_with_context("txcmg011", "Billing", "B61O_a_ext", "EXTce01107", None, None, 2),
+    ).unwrap();
+    fs::write(
+        lbl_dir.join("txtxcmg011.rmkc.lbl"),
+        generate_label_xml_with_context("txtxcmg011.rmkc", "Remark Cheque", "B61O_a_ext", "EXTce01107", None, None, 1),
+    ).unwrap();
+    fs::write(
+        lbl_dir.join("txcmg.rmkc005.lbl"),
+        generate_label_xml_with_context("txcmg.rmkc005", "รับเช็ค", "B61O_a_ext", "EXTce01107", None, None, 3),
+    ).unwrap();
+    fs::write(
+        dmn_dir.join("txcmg.rmkc.dmn"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.rmkc</name><Version><documentation/></Version><documentation/><Enumeration><descriptionReference>txcmg.rmkc005</descriptionReference><description>รับเช็ค</description><name>rmkc01</name><position>5</position></Enumeration><datatype><Facet><value>20</value><type>totalDigits</type></Facet><nativeDatatype>7</nativeDatatype></datatype></DR_Domain>"#,
+    ).unwrap();
+    fs::write(
+        tbl_dir.join("txcmg011.tbl"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>txcmg011</name><descriptionReference>txcmg011</descriptionReference><Column><name>rmkc</name><descriptionReference>txtxcmg011.rmkc</descriptionReference><datatype><nativeDatatype>7</nativeDatatype><name>txcmg.rmkc</name></datatype></Column><Index><name>1</name><IndexColumn><column>rmkc</column></IndexColumn></Index></DR_Table>"#,
+    ).unwrap();
+
+    let mut af = AdminFile::new();
+    af.after_checkout("tx/table/cmg/txcmg011.tbl");
+    af.after_get("tx/label/txcmg011.lbl");
+    af.after_create("tx/label/txtxcmg011.rmkc.lbl");
+    af.after_create("tx/label/txcmg.rmkc005.lbl");
+    af.after_create("tx/domain/txcmg.rmkc.dmn");
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    // Unpushed (is_created && is_dirty) referenced by checked-out table and domain -> blocking Layer 3 errors
+    let rep_before = validate_activity(act, false, false);
+    let l3_errs: Vec<String> = rep_before.errors().into_iter().filter(|d| d.layer == 3).map(|d| d.message.clone()).collect();
+    assert!(l3_errs.iter().any(|m| m.contains("[LOCAL-ONLY / UNPUSHED]") && m.contains("txtxcmg011.rmkc")), "Expected unpushed label block: {l3_errs:?}");
+    assert!(l3_errs.iter().any(|m| m.contains("[LOCAL-ONLY / UNPUSHED]") && m.contains("txcmg.rmkc005")), "Expected unpushed enum label block: {l3_errs:?}");
+    assert!(l3_errs.iter().any(|m| m.contains("[LOCAL-ONLY / UNPUSHED]") && m.contains("txcmg.rmkc")), "Expected unpushed domain block: {l3_errs:?}");
+
+    // Simulate put-component (after_put clears is_dirty while keeping is_created=true)
+    af.after_put("tx/label/txtxcmg011.rmkc.lbl");
+    af.after_put("tx/label/txcmg.rmkc005.lbl");
+    af.after_put("tx/domain/txcmg.rmkc.dmn");
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    let rep_after = validate_activity(act, true, false);
+    assert!(
+        !rep_after.errors().iter().any(|d| d.message.contains("[LOCAL-ONLY / UNPUSHED]")),
+        "After after_put(), Layer 3 unpushed blocking errors must clear: {:?}",
+        rep_after.errors()
+    );
 }

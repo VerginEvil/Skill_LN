@@ -40,7 +40,7 @@ use ln_scm::revision_diff::{
 use ln_scm::scm_engine::{
     checkin_activity, checkin_component, checkout_activity, checkout_component,
     discover_dirty_components, is_extension_component, put_component,
-    segregate_extension_components, uncheckout_component,
+    segregate_extension_components, sort_components_by_dependency_order, uncheckout_component,
 };
 
 use crate::cli::{Commands, ReportPersAction};
@@ -1333,6 +1333,7 @@ pub async fn execute_command_with_workspace(
                         }
                     }
                 }
+                sort_components_by_dependency_order(&mut targets);
             } else {
                 let ct = comp_type.ok_or("Missing --type (or pass --all-created / --all-dirty)")?;
                 let cn = name.ok_or("Missing --name (or pass --all-created / --all-dirty)")?;

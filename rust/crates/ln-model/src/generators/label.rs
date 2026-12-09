@@ -113,7 +113,7 @@ pub fn ensure_label_context_variant(
         .captures(&cleaned)
         .map(|c| unescape_xml_text(&c[1]))
         .unwrap_or_else(|| {
-            let kw: String = raw_desc.chars().take(14).collect();
+            let kw: String = raw_desc.chars().take(10).collect();
             kw.to_uppercase().trim().to_string()
         });
     let lbl_len = len_re
@@ -157,7 +157,7 @@ pub struct LabelSpec {
     pub application: Option<String>,
 }
 
-/// Generates standard `<DR_Label>` XML with explicit `<context>` (`1`=field, `2`=session/table, `10`=FormCommand).
+/// Generates standard `<DR_Label>` XML with explicit `<context>` (`1`=field/general, `2`=session/table/index/menu, `3`=enum constant, `10`=FormCommand).
 pub fn generate_label_xml_with_context(
     name: &str,
     description: &str,
@@ -169,7 +169,7 @@ pub fn generate_label_xml_with_context(
 ) -> String {
     let c_time = created_time.unwrap_or("1970-01-01T00:00:00Z");
     let lbl_len = length.unwrap_or_else(|| description.chars().count().max(1));
-    let kw_take: String = description.chars().take(14).collect();
+    let kw_take: String = description.chars().take(10).collect();
     let keyword = kw_take.to_uppercase().trim().to_string();
     let esc_desc = escape_xml_text(description);
     let esc_ver = escape_xml_text(version_id);

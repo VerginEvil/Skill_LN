@@ -163,6 +163,13 @@ fn test_compile_schema_to_tde_full_pipeline() {
 
     let lbl_stat_open = root.join("tx/label/txcmg.stat010.lbl");
     assert!(lbl_stat_open.exists(), "Enum label missing: {:?}", lbl_stat_open);
+    let lbl_stat_xml = fs::read_to_string(&lbl_stat_open).unwrap();
+    assert!(lbl_stat_xml.contains("<context>3</context>"), "Enum label must have context 3: {lbl_stat_xml}");
+    assert!(lbl_stat_xml.contains("<length>4</length>"), "Enum label must match char length: {lbl_stat_xml}");
+
+    let lbl_remk_path = root.join("tx/label/txtxcmg011.remk.lbl");
+    let lbl_remk_xml = fs::read_to_string(&lbl_remk_path).unwrap();
+    assert!(lbl_remk_xml.contains("<length>4</length>"), "Table column label length must match description len, not display_length: {lbl_remk_xml}");
 
     // Verify .admin registration
     let admin_file = AdminFile::load_from_path(&root.join(".admin")).unwrap();

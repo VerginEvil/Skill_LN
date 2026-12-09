@@ -112,4 +112,4 @@ All generated components adhere strictly to authentic Eclipse Infor LN Studio Si
    - Module-scoped components (`.tbl`, `.ses`, `.lib`, `.rpt`, `.fnc`, `.add`): `{package}/{component_type}/{module}/{name}.{ext}`
    - Global components (`domain`, `label`, `message`, `question`, `menu`): `{package}/{component_type}/{name}.{ext}`
 3. **Embedded Script Logic**: 4GL source logic (DAL scripts, UI scripts, library source) is stored inside `<expression>` tags within the XML file.
-4. **Automated Label Synchronization**: Custom field labels and session titles reference `.lbl` components. Missing `.lbl` files are automatically generated when running `validate --fix`.
+4. **Server-Backed Label & Domain Sync**: `component --spec schema.yaml` generates `.lbl` files with `<LabelVariant>` (`context` `1`/`2`/`3`/`10`, exact description length, 10-char `keyword`) and `.dmn` files with `<documentation/>` and enum `totalDigits`. Push all newly created components in dependency order via `skill-ln put-component --all-created` before LN Studio sync (`validate --fix` will NOT fabricate offline `.lbl` stubs).

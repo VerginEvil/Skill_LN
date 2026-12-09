@@ -146,7 +146,7 @@ Root element is `<DR_Table>`. Note the Workbench column label convention: `<pack
 
 ## 2. Domain Schema (`.dmn`)
 
-Root element is `<DR_Domain>`.
+Root element is bare `<DR_Domain>` (no `xmlns` attribute on server-committed files), with `<documentation/>` immediately after `</Version>`.
 Ecore native datatype codes:
 - `1` = Byte
 - `2` = Double / Float
@@ -157,46 +157,118 @@ Ecore native datatype codes:
 - `9` = Date
 - `14` = UTC DateTime
 
+> **Important Invariants:**
+> - Enum domains (`nativeDatatype=7`) **MUST** use `<Facet><type>totalDigits</type>` (NOT `maxLength`).
+> - Domain and Enum descriptions are backed by server labels (`txcmg.rmkc005.lbl`). Editing `<description>` offline in `.dmn` without pushing/updating the backing server label via `put-component` or LN Studio UI causes descriptions to vanish upon server sync.
+
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Domain xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
-  <description>Billing Remarks</description>
+<DR_Domain>
+  <description>Remark Cheque</description>
   <versionID>B61O_a_ext</versionID>
   <type>domain</type>
-  <name>txcmg.remk</name>
-  <descriptionReference>txcmg.remk</descriptionReference>
-  <nativeDatatype>6</nativeDatatype>
-  <Facet>
-    <value>100</value>
-    <type>maxLength</type>
-  </Facet>
-  <Facet>
-    <value>1</value>
-    <type>minLength</type>
-  </Facet>
+  <name>txcmg.rmkc</name>
+  <Version>
+    <ObjectID/><classID/><checkInLabel/><documentation/>
+    <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
+    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy/>
+    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy/>
+  </Version>
+  <documentation/>
+  <Attachment><type>relnotes</type><name>txcmg.rmkc</name></Attachment>
+  <Attachment><type>techdoc</type><name>txcmg.rmkc</name></Attachment>
+  <Enumeration>
+    <descriptionReference>txcmg.rmkc005</descriptionReference>
+    <description>Receive Cheque</description>
+    <name>rmkc01</name>
+    <position>5</position>
+  </Enumeration>
+  <rangeMessage/><range/><displayFormat/>
+  <roundingMethod>4</roundingMethod><divideFactor>0</divideFactor>
+  <displayLength>20</displayLength><internalFormat/><conversion>4</conversion><alignment>5</alignment>
   <application>EXTce01107</application>
+  <datatype>
+    <Facet><value>20</value><type>totalDigits</type></Facet>
+    <nativeDatatype>7</nativeDatatype>
+  </datatype>
 </DR_Domain>
 ```
 
 ---
 
-## 3. Label Schema (`.lbl`)
+## 3. Label Schema (`.lbl`) & Package-Prefix Context Matrix
 
-Root element is `<DR_Label>`. Language `2` is standard English:
+Root element is bare `<DR_Label>` with one or more `<LabelVariant>` elements (`isActive=1`, `height=1`, `language=2` for English/runtime text).
+- **`<context>` values**: `1` = table field / general, `2` = session / table / index / menu description, `3` = enum constant, `10` = FormCommand.
+- **`<length>`**: character count of `<description>` (`>= description.chars().count()`, NOT domain `displayLength`).
+- **`<keyword>`**: uppercase first **10** characters of `<description>`, trimmed (e.g., `"Remark Cheque"` -> `"REMARK CHE"`).
+
+### Table Column Label (`<context>1</context>`)
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Label xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
-  <description>Billing Remarks</description>
+<DR_Label>
+  <description>Remark Cheque</description>
   <versionID>B61O_a_ext</versionID>
   <type>label</type>
-  <name>txcmg.remk</name>
-  <helpText>Billing Remarks</helpText>
-  <language>2</language>
-  <length>30</length>
+  <name>txtxcmg011.rmkc</name>
+  <Version>
+    <ObjectID/><classID/><checkInLabel/><documentation/>
+    <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
+    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy/>
+    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy/>
+  </Version>
+  <Attachment><type>techdoc</type><name>txtxcmg011.rmkc</name></Attachment>
+  <LabelVariant>
+    <keyword>REMARK CHE</keyword>
+    <isActive>1</isActive>
+    <description>Remark Cheque</description>
+    <height>1</height>
+    <length>13</length>
+    <context>1</context>
+    <language>2</language>
+  </LabelVariant>
   <application>EXTce01107</application>
 </DR_Label>
 ```
+
+### Enum Constant Label (`<context>3</context>`)
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<DR_Label>
+  <description>Receive Cheque</description>
+  <versionID>B61O_a_ext</versionID>
+  <type>label</type>
+  <name>txcmg.rmkc005</name>
+  <Version>
+    <ObjectID/><classID/><checkInLabel/><documentation/>
+    <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
+    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy/>
+    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy/>
+  </Version>
+  <Attachment><type>techdoc</type><name>txcmg.rmkc005</name></Attachment>
+  <LabelVariant>
+    <keyword>RECEIVE CH</keyword>
+    <isActive>1</isActive>
+    <description>Receive Cheque</description>
+    <height>1</height>
+    <length>14</length>
+    <context>3</context>
+    <language>2</language>
+  </LabelVariant>
+  <application>EXTce01107</application>
+</DR_Label>
+```
+
+### Package-Prefix Context Matrix (`tx` Package Trap)
+
+| Context | Stored / Entered Value | Why |
+|---|---|---|
+| `.lbl` file & `<DR_Label><name>` | `txtxcmg011.rmkc` (table column) / `txcmg.rmkc005` (enum) | Table column labels prepend package `tx` before table name `txcmg011`; enum labels keep a single `tx` because domain `txcmg.rmkc` already starts with `tx`. |
+| `.tbl` `<Column><descriptionReference>` vs. LN Studio Table Editor UI | XML: `txtxcmg011.rmkc` <br> **LN Studio UI input: `txcmg011.rmkc`** | LN Studio Table Editor implicitly prepends active package `tx`. Entering `txtxcmg011.*` in the UI causes a `txtxtxcmg011.*` lookup failure. |
+| `.ses` `<FormField><fieldLabel>` | `txcmg011.rmkc` | Strips one leading package prefix for package-local/cloned labels (`tc*` inherited labels keep full code). |
+| `.dmn` `<Enumeration><descriptionReference>` | `txcmg.rmkc005` | Single `tx` prefix only. |
 
 ---
 
@@ -261,7 +333,7 @@ Root element is bare `<DR_Controller>` (no `xmlns` attribute). Supports:
         <sequenceMode>10</sequenceMode>
         <nextField>20</nextField>
         <fieldName>txcmg011.btno</fieldName>
-        <fieldLabel>cmg011.btno</fieldLabel>
+        <fieldLabel>txcmg011.btno</fieldLabel>
         <rowScreenPosition>1</rowScreenPosition>
         <columnScreenPosition>44</columnScreenPosition>
         <sequenceNumber>1</sequenceNumber>

@@ -37,7 +37,7 @@ Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted 
 | `clone-component`| `--source-type <t> --source-name <sn> --target-name <tn> --activity <a>` | Clone standard or custom component into renamed custom activity component |
 | `checkout-component`| `--type <t> --name <n> --activity <a>` | Check out component on server and download editable Single-XML (rejects `tx*`) |
 | `uncheckout-component`| `--type <t> --name <n> --activity <a>` | Revert component check-out on server and restore read-only copy |
-| `put-component` (`put`)| `[--type <t> --name <n>] [--all-created] [--all-dirty] [--activity <a>] [--json]` | Upload modified component(s) to server Activity workarea preserving `CheckedOut` state |
+| `put-component` (`put`)| `[--type <t> --name <n>] [--all-created] [--all-dirty] [--activity <a>] [--json]` | Upload modified component(s) to server Activity workarea preserving `CheckedOut` state; `--all-created`/`--all-dirty` auto-orders `label -> domain -> table -> library/function -> ... -> report -> session -> menu` |
 | `compile-component` (`compile`)| `--type <t> --name <n> [--activity <a>] [--is-checked-out] [--json]` | Trigger server compile for a single component without checking in |
 | `checkin-component`| `--type <t> --name <n> --activity <a> [--comment <c>]` | Put component to server and check in for LN UI Cloud testing |
 
@@ -80,7 +80,7 @@ Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted 
 | Command | Options / Arguments | Description |
 |---|---|---|
 | `check-script` | `<script_or_xml_file> [--strict] [--json]` | Offline static 4GL syntax, block balance, and hook check |
-| `validate` | `[<activity_path>] [--filter <glob>] [--files <p>] [--strict] [--fix] [--online] [--json]` | 4-layer activity validation (`.admin`, XML single-line, cross-ref, `.ses` UI/parity, 4GL; scoped when `--filter`/`--files` given) |
+| `validate` | `[<activity_path>] [--filter <glob>] [--files <p>] [--strict] [--fix] [--online] [--json]` | 4-layer activity validation (`.admin`, XML single-line, `<LabelVariant>`/`totalDigits`, cross-ref & unpushed `.lbl`/`.dmn` blocks, `.ses` UI/parity, 4GL; `--fix` compacts XML & syncs `.admin` without fabricating offline `.lbl` stubs) |
 | `sync-admin` | `--activity "<act>" [--prune]` | Non-destructive `.admin` merge + `.admin.bak` backup (deletes missing entries only with `--prune`) |
 | `diagnose` | `--activity "<act>" [--errors-only]` | Decode Eclipse `.markers` (activity folder or workspace `.metadata/.projects/`), or guide if unbuilt |
 | `build` | `--activity "<act>" [--ui-bridge]` | Trigger JCA remote compile or workbench UI build |
@@ -131,7 +131,7 @@ skill-ln daemon --stop
 
 ### 2.4 Activity Validation & Post-End-Activity VRC Sync
 ```bash
-# Validates .admin, Single-Line TDE XML, cross-refs, and 4GL; auto-generates missing labels
+# Validates .admin, Single-Line TDE XML, LabelVariant/Domain facets, cross-refs, and 4GL; --fix compacts XML & syncs .admin (does not fabricate offline .lbl stubs)
 skill-ln validate "C:\workspace\<ENV_WORKSPACE>\dev_act [EXT01]" --fix
 
 # Refresh server-committed components after partial/full End Activity without overwriting local Dirty/CheckedOut edits

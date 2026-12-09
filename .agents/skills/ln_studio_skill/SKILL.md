@@ -12,7 +12,8 @@ Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Act
 - **OAuth2 / OOB SSO auth**: `login --status --workspace <ws>` (auto-refreshes & exchanges pending `.pending_code_*.txt`). If unauthenticated, run `login --workspace <ws> --no-browser` for the real URL, then complete via `--redirect-url "<oob_url>"`, `--code <code>`, or `--exchange-pending`.
 - **Standard component edit (keep `CheckedOut`)**: `checkout-component` -> edit/inject -> `validate --strict` -> `put-component` -> `compile-component` (or `deploy-test --no-checkin`).
 - **Final check-in before handoff**: `checkin-component` or `deploy-test`.
-- **New component(s)**: define `schema.yaml` -> `component --spec schema.yaml` -> `sync-admin` -> `validate --online` -> `put-component --all-created`.
+- **New component(s)**: define `schema.yaml` -> `component --spec schema.yaml` -> `sync-admin` -> `validate --online` -> `put-component --all-created` (auto-ordered `label -> domain -> table -> ... -> session -> menu`).
+- **`Server-Backed Label/Domain Gate` (Hard Stop)**: Before creating `.lbl`/`.dmn` or editing Domain/Enum `<description>`, verify `login --status` and push via `put-component`. If expired/offline, **STOP** — never fabricate offline `.lbl`/`.dmn` stubs or edit `.dmn` descriptions offline; instruct the user to refresh OAuth2 or create them in LN Studio UI first.
 - **Extension `tx*` (`ess`/`est`/`esb`/`esm`/`esr`)**: `Guide-and-Paste` (author locally + `audit-4gl` + `extension-hooks`; keep Studio SCM files Read-Only).
 - **LNUI Report Designer (`.zip`/XML personalization)**: `report-pers inspect` -> edit active `pers="yes"`/`"new"` XML (UTF-8 LF, no BOM) -> `report-pers validate [--rpt <file.rpt>]` -> `report-pers pack` (put/compile `.rpt` before LNUI Overwrite import).
 - **Post-`End Activity` refresh**: run `sync-activity` to pull committed server VRCs without overwriting local `CheckedOut`/`Dirty` edits.
@@ -27,11 +28,11 @@ Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Act
 ## Core XML Invariants & Workflow Completion Gates
 
 - **`Single-Line TDE XML`**: Begin all 12 TDE component XMLs with `<?xml version="1.0" encoding="UTF-8" standalone="no"?>` with zero inter-tag newlines outside `<![CDATA[...]]>`, `<expression>`, `<content>`, and `<documentation>`.
-- **`Label Context & FieldLabel Parity`**: Use `<LabelVariant><context>` `1` (field), `2` (session/table/index/menu), `10` (FormCommand). `<FormField><fieldLabel>` strips one leading session package prefix on package-local/cloned labels; inherited `tc` labels and `<FormCommand><descriptionReference>` stay full.
+- **`Label Context & Prefix Matrix`**: Inspect sibling columns/enums first. `<LabelVariant>` uses `<context>` `1` (field), `2` (session/table/index/menu), `3` (enum constant), `10` (FormCommand), `keyword` `<= 10` uppercase chars, and `length >= char_count(description)`. Distinguish XML vs. LN Studio UI: `.tbl` XML `<Column><descriptionReference>` uses `txtxcmg011.rmkc` while **LN Studio UI input** takes `txcmg011.rmkc`; `.ses` `<FormField><fieldLabel>` strips one package prefix (`txcmg011.rmkc`); inherited `tc` labels, `<FormCommand><descriptionReference>`, and `.dmn` enums (`txcmg.rmkc005`) keep full codes.
 - **Completion Gates**:
   1. *Auth & Inspection*: `login --status` valid and target objects fetched into workspace or `.reference/`.
   2. *Generate / Edit / Put*: `put-component` / `compile-component` (or `deploy-test [--no-checkin]`) succeeds; `.admin` preserves `<activityFolder>/<relPath>` in `m_path`.
-  3. *Validate & Test*: `validate <act> [--filter <glob>] [--files <paths>] --strict [--fix] [--online]` reports **0** Layer 1–4 errors and server compilation succeeds.
+  3. *Validate & Test*: `validate <act> [--filter <glob>] [--files <paths>] --strict [--fix] [--online]` reports **0** Layer 1–4 errors (`--fix` compacts XML and syncs `.admin` without fabricating offline `.lbl` stubs; referenced unpushed `.lbl`/`.dmn` block handoff) and server compilation succeeds.
   4. *Handoff & VRC Sync*: `prepare-end-activity` reports ready -> human completes `End Activity` in UI -> `sync-activity` refreshes committed VRCs with 0 errors.
 
 ## Branching Reference Pointers

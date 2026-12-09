@@ -185,7 +185,7 @@ fn test_generate_label_xml() {
 
     assert!(xml.starts_with(r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Label>"#));
     assert!(xml.contains("<name>txcmg011.btno</name>"));
-    assert!(xml.contains("<keyword>BATCH NUMBER</keyword>"));
+    assert!(xml.contains("<keyword>BATCH NUMB</keyword>"));
     assert!(xml.contains("<length>12</length>"));
     assert!(xml.ends_with("</DR_Label>"));
 }
@@ -462,4 +462,33 @@ fn test_session_field_label_prefix_stripping_and_command_full_name() {
     assert!(xml.contains("<fieldLabel>wh.cwar</fieldLabel>"), "xml={xml}");
     assert!(xml.contains("<fieldLabel>tcibd001.item</fieldLabel>"), "xml={xml}");
     assert!(xml.contains("<descriptionReference>txinr.export.csv</descriptionReference>"), "xml={xml}");
+}
+
+#[test]
+fn test_label_keyword_10_chars_and_utf8_enum_context3() {
+    let xml = generate_label_xml_with_context(
+        "txcmg.rmkc005",
+        "รับเช็ค",
+        "B61O_a_ext",
+        "EXTce01107",
+        None,
+        Some("1970-01-01T00:00:00Z"),
+        3,
+    );
+    assert!(xml.contains("<keyword>รับเช็ค</keyword>"), "xml={xml}");
+    assert!(xml.contains("<length>7</length>"), "xml={xml}");
+    assert!(xml.contains("<context>3</context>"), "xml={xml}");
+
+    let fld = generate_label_xml_with_context(
+        "txtxcmg011.rmkc",
+        "Remark Cheque",
+        "B61O_a_ext",
+        "EXTce01107",
+        None,
+        None,
+        1,
+    );
+    assert!(fld.contains("<keyword>REMARK CHE</keyword>"), "fld={fld}");
+    assert!(fld.contains("<length>13</length>"), "fld={fld}");
+    assert!(fld.contains("<context>1</context>"), "fld={fld}");
 }

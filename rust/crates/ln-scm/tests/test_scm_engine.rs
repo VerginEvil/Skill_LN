@@ -456,3 +456,27 @@ async fn test_put_and_checkin_auto_dr_create_and_checkout_mock_server() {
     assert!(created.load(Ordering::SeqCst));
     assert!(checked_out.load(Ordering::SeqCst));
 }
+
+#[test]
+fn test_sort_components_by_dependency_order() {
+    let mut targets = vec![
+        ("menu".to_string(), "txcmg0000m001".to_string()),
+        ("session".to_string(), "txcmg0111m000".to_string()),
+        ("table".to_string(), "txcmg011".to_string()),
+        ("domain".to_string(), "txcmg.rmkc".to_string()),
+        ("report".to_string(), "txcmg011000001".to_string()),
+        ("library".to_string(), "txcmgdll001".to_string()),
+        ("label".to_string(), "txtxcmg011.rmkc".to_string()),
+        ("label".to_string(), "txcmg.rmkc005".to_string()),
+    ];
+
+    sort_components_by_dependency_order(&mut targets);
+
+    let ordered_types: Vec<&str> = targets.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(
+        ordered_types,
+        vec!["label", "label", "domain", "table", "library", "report", "session", "menu"]
+    );
+    assert_eq!(targets[0].1, "txcmg.rmkc005");
+    assert_eq!(targets[1].1, "txtxcmg011.rmkc");
+}

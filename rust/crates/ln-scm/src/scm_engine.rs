@@ -1573,3 +1573,28 @@ pub fn sync_admin_with_options(activity_dir: &Path, prune: bool) -> Result<SyncA
         removed,
     })
 }
+
+/// Returns dependency rank for pushing/creating components on the LN server (`label` -> `domain` -> `table` -> ... -> `session` -> `menu`).
+pub fn component_dependency_rank(comp_type: &str) -> u8 {
+    match comp_type.to_ascii_lowercase().as_str() {
+        "label" => 0,
+        "domain" => 1,
+        "table" => 2,
+        "library" | "function" => 3,
+        "message" | "question" | "additional" | "businessobject" => 4,
+        "report" => 5,
+        "session" => 6,
+        "menu" => 7,
+        _ => 8,
+    }
+}
+
+/// Sorts `(comp_type, comp_name)` pairs into strict LN Data Dictionary dependency order.
+pub fn sort_components_by_dependency_order(targets: &mut [(String, String)]) {
+    targets.sort_by(|a, b| {
+        component_dependency_rank(&a.0)
+            .cmp(&component_dependency_rank(&b.0))
+            .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
+            .then_with(|| a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase()))
+    });
+}
