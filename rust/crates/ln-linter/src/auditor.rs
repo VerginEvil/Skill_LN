@@ -2138,6 +2138,8 @@ impl Auditor4GL {
             &mut diagnostics,
         );
 
+        self.audit_custom_script_header(file_path, &lines, is_extension, &mut diagnostics);
+
         // DMN001 Missing DD Cache Notice (INFO)
         let dd_has_data = active_dd.is_some_and(|c| c.has_data());
         if !dd_has_data {
@@ -2612,6 +2614,159 @@ impl Auditor4GL {
             std::io::ErrorKind::NotFound,
             format!("Path not found: {}", target.display()),
         ))
+    }
+
+    fn audit_custom_script_header(
+        &self,
+        file_path: &str,
+        lines: &[&str],
+        is_extension: bool,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        if file_path.is_empty() || file_path == "<stdin>" {
+            return;
+        }
+        let stem = Path::new(file_path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let norm_path = file_path.to_ascii_lowercase().replace('\\', "/");
+        let is_custom_tx = stem.starts_with("tx") || norm_path.contains("/tx/");
+        if !is_custom_tx {
+            return;
+        }
+
+        let re_rev = Regex::new(
+            r"^\s*\|\*?\s*\d{4}-\d{2}-\d{2}\s*\|\s*[^|\r\n]+\|\s*[^|\r\n]+\|\s*[^|\r\n]+",
+        )
+        .unwrap();
+        let re_credit = Regex::new(r"(?i)^\s*\|\*?\s*Coding\s+Std\s*:\s*Skill_LN\b").unwrap();
+        let re_ctx_decl_on = Regex::new(r#"(?i)^\s*#context_on\s+"declarations"\s*$"#).unwrap();
+        let re_ctx_any_on = Regex::new(r"(?i)^\s*#context_on\b").unwrap();
+        let re_ctx_off = Regex::new(r"(?i)^\s*#context_off\b").unwrap();
+
+        if is_extension {
+            let mut in_decl_ctx = false;
+            let mut ctx_depth: usize = 0;
+            let mut decl_ctx_line: Option<usize> = None;
+            let mut has_rev_in_decl = false;
+            let mut has_credit_in_decl = false;
+            let mut has_hdr_outside_ctx = false;
+
+            for (idx, raw_line) in lines.iter().enumerate() {
+                let line_no = idx + 1;
+                let trimmed = raw_line.trim();
+                if re_ctx_decl_on.is_match(trimmed) {
+                    in_decl_ctx = true;
+                    ctx_depth += 1;
+                    decl_ctx_line.get_or_insert(line_no);
+                    continue;
+                }
+                if re_ctx_any_on.is_match(trimmed) {
+                    ctx_depth += 1;
+                    continue;
+                }
+                if re_ctx_off.is_match(trimmed) {
+                    ctx_depth = ctx_depth.saturating_sub(1);
+                    if ctx_depth == 0 {
+                        in_decl_ctx = false;
+                    }
+                    continue;
+                }
+                if trimmed.starts_with('|') {
+                    if in_decl_ctx {
+                        if re_rev.is_match(raw_line) {
+                            has_rev_in_decl = true;
+                        }
+                        if re_credit.is_match(raw_line) {
+                            has_credit_in_decl = true;
+                        }
+                    } else if ctx_depth == 0
+                        && (re_rev.is_match(raw_line) || re_credit.is_match(raw_line))
+                    {
+                        has_hdr_outside_ctx = true;
+                    }
+                }
+            }
+
+            if !has_rev_in_decl || !has_credit_in_decl || has_hdr_outside_ctx {
+                let mut parts: Vec<&str> = Vec::new();
+                if !has_rev_in_decl {
+                    parts.push("Revision History entry (|* YYYY-MM-DD | <Ticket> | <Task Name> | <Author>)");
+                }
+                if !has_credit_in_decl {
+                    parts.push("|* Coding Std: Skill_LN (erp-ln-progguide)");
+                }
+                let mut msg = if parts.is_empty() {
+                    String::from(
+                        "HDR001: Extension Modeler header revision/credit must reside inside '#context_on \"declarations\"' (do not modify top boilerplate outside #context per EXT003).",
+                    )
+                } else {
+                    format!(
+                        "HDR001: Extension Modeler script missing {} inside '#context_on \"declarations\"'.",
+                        parts.join(" and ")
+                    )
+                };
+                if has_hdr_outside_ctx && !parts.is_empty() {
+                    msg.push_str(
+                        " Found header revision/credit outside '#context'; move inside '#context_on \"declarations\"' to satisfy EXT003.",
+                    );
+                }
+                let report_line = decl_ctx_line.unwrap_or(1);
+                let snip = lines.get(report_line.saturating_sub(1)).copied().unwrap_or("");
+                diagnostics.push(Diagnostic::new(
+                    file_path,
+                    report_line,
+                    1,
+                    Severity::Warning,
+                    "HDR001",
+                    msg,
+                    snip,
+                ));
+            }
+            return;
+        }
+
+        let mut has_rev = false;
+        let mut has_credit = false;
+        for raw_line in lines {
+            let trimmed = raw_line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if !trimmed.starts_with('|') {
+                break;
+            }
+            if re_rev.is_match(raw_line) {
+                has_rev = true;
+            }
+            if re_credit.is_match(raw_line) {
+                has_credit = true;
+            }
+        }
+
+        if !has_rev || !has_credit {
+            let mut missing: Vec<&str> = Vec::new();
+            if !has_rev {
+                missing.push("Revision History entry (|* YYYY-MM-DD | <Ticket> | <Task Name> | <Author>)");
+            }
+            if !has_credit {
+                missing.push("|* Coding Std: Skill_LN (erp-ln-progguide)");
+            }
+            let snip = lines.first().copied().unwrap_or("");
+            diagnostics.push(Diagnostic::new(
+                file_path,
+                1,
+                1,
+                Severity::Warning,
+                "HDR001",
+                format!(
+                    "HDR001: Custom tx* script header missing {}. Add Revision History above 'Script Type:' and '|* Coding Std: Skill_LN (erp-ln-progguide)' below 'Script Type:'.",
+                    missing.join(" and ")
+                ),
+                snip,
+            ));
+        }
     }
 
     fn collect_files_recursive(dir: &Path, extensions: &[&str], out: &mut Vec<std::path::PathBuf>) {

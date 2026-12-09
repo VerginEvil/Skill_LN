@@ -587,6 +587,21 @@ function extern void run.me() {
             Severity::Warning,
             8,
         ),
+        // 30. HDR001 (custom tx* script missing revision history / Skill_LN credit)
+        (
+            r#"|* txslidll0001
+|* Custom library
+declaration:
+"#,
+            "txslidll0001.cln",
+            Some("general"),
+            false,
+            false,
+            None,
+            "HDR001",
+            Severity::Warning,
+            1,
+        ),
     ];
 
     for (script, file_ext, mode, cloud, use_dd, main_table, expected_code, expected_sev, expected_line) in test_cases {

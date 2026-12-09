@@ -22,6 +22,10 @@ trigger: always_on
 
 - **Eclipse Workspace**: `C:\path\to\workspace_lnstudio` (Environments: `ENV_TST`, `ENV_TRN`)
 - **LN Studio Install**: `D:\LN Studio\InforLNStudio_10_8_0`
+
+## Developer Identity
+
+- **Default Author**: `<YourName>` (used for custom `tx*` script header revisions `HDR001`)
 ```
 
 ## Conventions

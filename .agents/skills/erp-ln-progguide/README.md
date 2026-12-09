@@ -18,7 +18,7 @@
 - [Overview & Key Metrics](#overview--key-metrics)
 - [Workflow Architecture](#workflow-architecture)
 - [Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)](#standalone-4gl--dal-audit-engine-skill-ln-audit-4gl)
-  - [Industry-Standard Linter Rule Matrix (25 Rules)](#industry-standard-linter-rule-matrix)
+  - [Industry-Standard Linter Rule Matrix (26 Rules)](#industry-standard-linter-rule-matrix)
   - [CI/CD Exit Code Behavior](#cicd-exit-code-behavior)
   - [Before & After 4GL Code Showcase](#before--after-4gl-code-showcase)
   - [CLI Syntax & Examples](#cli-syntax--examples)
@@ -45,7 +45,7 @@ The `erp-ln-progguide` skill converts official Infor documentation, Studio Build
 | **Development Tools Chapters** | **13** | Software components, Data Dictionaries, `crdd` table reconfiguration, SCM, PMC |
 | **Architectural Cookbooks** | **6** | Prescriptive guides covering DAL2, SoC, transactions, domains, MMT, caveats |
 | **Official Script Templates** | **9** | Studio templates (`DalTwo.dal`, `UIDatabase.cln`, `UserExitDLL.ue`, etc.) |
-| **Audit Engine Rules** | **25** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, DAL contracts, extensions, SQL & cloud trust |
+| **Audit Engine Rules** | **26** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, DAL contracts, extensions, SQL, headers & cloud trust |
 
 ---
 
@@ -109,7 +109,7 @@ A high-performance, **zero-dependency** native Rust static analyzer powered by [
 
 ### Industry-Standard Linter Rule Matrix
 
-Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **25 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1):
+Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **26 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1):
 
 | Rule ID | Category | Severity & Exit Code | Cloud Multi-Tenant Impact | Description & Recommended Action |
 |---|---|---|---|---|
@@ -127,6 +127,7 @@ Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4
 | `INC001` | Semantic | `ERROR` [Exit 1] | **Critical** (Compile Failure) | Calling runtime functions without their required `#include` header (e.g. `Json.*` without `<bic_json>`). |
 | `CAV001` | Caveat | `WARNING` [Exit 0] | **High Risk** (Rounding Bug) | Direct float equality comparisons (`== 0.0` or `!= 100.0`). Recommends `double.cmp(a, b, epsilon) == 0`. |
 | `CAV003` | Caveat | `ERROR` [Exit 1] | **Critical** (Deadlock Hazard) | Intra-file Call Graph detection of direct or transitive nested transaction boundaries (`db.retry.point()`, `commit.transaction()`). |
+| `HDR001` | Header / Hygiene | `WARNING` [Exit 0] | Traceability | Custom `tx*` script missing Revision History (`|* YYYY-MM-DD | <Ticket> | <Task Name> | <Author>`) or `|* Coding Std: Skill_LN (erp-ln-progguide)` (inside `#context_on "declarations"` for `txes*` extensions). |
 
 ### CI/CD Exit Code Behavior
 - **Exit Code 0 (Success)**: Clean audit or only warnings emitted (under default non-strict mode).

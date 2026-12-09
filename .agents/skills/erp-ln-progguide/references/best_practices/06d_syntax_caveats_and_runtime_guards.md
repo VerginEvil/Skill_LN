@@ -306,6 +306,60 @@ In `dal.set.error.message()`, prefixing a string with `@` instructs the bshell t
 ### 8.8 Direct Double Comparisons (`CAV004`)
 Comparing `double` variables or Data Dictionary `Double` columns (`tcqiv1`, etc.) directly with `=`, `<>`, or `!=` risks floating-point precision drift (`ERROR`). Always use `double.cmp(lhs, rhs, epsilon) = 0` or `<> 0`.
 
+### 8.9 Custom Script Header Revision History & Skill Credit (`HDR001`)
+
+To maintain clear change traceability across customer-created scripts and embed `Skill_LN` coding standard attribution, follow these placement and formatting rules whenever creating or modifying scripts:
+
+#### Scope Matrix
+| Script Category | Target Scope | Placement & Rule |
+|---|---|---|
+| **Custom `tx*` Scripts** | Sessions, Reports, Libraries/DLLs, DALs, 3GL Programs, Functions (`tx*`) | Append the revision block inside the LN Studio header box above `Script Type:` and place `|* Coding Std: Skill_LN (erp-ln-progguide)` directly beneath `Script Type:`. Always preserve existing header/history lines and append chronologically. |
+| **Extension Modeler (`txes*`)** | `txess*`, `txest*`, `txesb*`, `txesm*`, `txesr*` | **Never edit top boilerplate outside `#context_on`** (`EXT003`). Place the Revision History block and `|* Coding Std: Skill_LN (erp-ln-progguide)` at the top inside `#context_on "declarations"`. |
+| **Standard Infor Scripts (non-`tx*`)** | Standard packages (`td*`, `tc*`, `tf*`, `wh*`, `ci*`, etc.) | Keep standard SPS maintenance comments (`|#<activity>.sn`..`.en`, `|#<activity>.so`..`.eo`); `HDR001` does not apply. |
+
+> [!NOTE]
+> Leave official extracted Studio script templates under `.agents/skills/erp-ln-progguide/templates/` unmodified (`extract_studio_knowledge.py` manages them).
+
+#### Standard Custom `tx*` Header Template
+```baan
+|*******************************************************************************
+|* txslidll0001  B61O_a_ext
+|* <Script Description>
+|* <os_user>
+|* <date> [<time>]
+|*------------------------------------------------------------------------------
+|* Revision History:
+|* YYYY-MM-DD | <Ticket> | <Task Name> | <Author>
+|*   - <Brief summary of what was added or changed in this revision>
+|*******************************************************************************
+|* Script Type: <123 | Library | DAL | Report | 0 (3GL Program)>
+|* Coding Std: Skill_LN (erp-ln-progguide)
+|*******************************************************************************
+```
+
+#### Extension Modeler (`txes*`) Template (Inside `#context_on "declarations"`)
+```baan
+#context_on "declarations"
+|*------------------------------------------------------------------------------
+|* Revision History:
+|* YYYY-MM-DD | <Ticket> | <Task Name> | <Author>
+|*   - <Brief summary of what was added or changed in this revision>
+|* Coding Std: Skill_LN (erp-ln-progguide)
+|*------------------------------------------------------------------------------
+```
+
+#### Deterministic Field Resolution
+- **`<Author>` Resolution Order**:
+  1. Author explicitly specified in the user's request.
+  2. Configured `Default Author` in local/global developer identity rules (`.agents/rules/repos.local.md` or `~/.gemini/GEMINI.md`).
+  3. Existing author already recorded in the script's header.
+  4. `git config user.name`.
+  5. Ask the user (never fabricate an author name).
+- **`<Ticket>` & `<Task Name>` Resolution Order**:
+  1. Ticket ID and task name explicitly provided in the user's request.
+  2. Context auto-detection from the active Git branch (e.g., `feat/dv2600376-...`), ticket directory (`DV*`), `tickets.md` / `.scratch/`, or existing script header.
+  3. If no ticket applies, set `<Ticket>` to `ADHOC` and concisely derive `<Task Name>` from the request (never fabricate a ticket number).
+
 ## 9. Summary: Quick Reference Checklist
 
 | Pillar | DO (Mandatory Standard) | DON'T (Strictly Forbidden) |
@@ -317,3 +371,4 @@ Comparing `double` variables or Data Dictionary `Double` columns (`tcqiv1`, etc.
 | **5. Array Dimensions** | Use 1-based indexing (`1..N`). Use empty `()` or `fixed` in function parameters. Pass array symbol without brackets. | Never access index `0` (causes stack corruption or crash). Never iterate with `for i = 0 to N-1`. |
 | **6. Runtime Caveats** | Compare floats with `double.cmp(v1, v2, epsilon) = 0`. Manage transactions at outer orchestrator. Handle `selectempty`. Eliminate `goto`. Keep locks minimal. | Never use `==` or `!=` on floating-point values. Never call `commit.transaction()` inside DAL hooks or DLL helpers. Never use `goto`. |
 | **7. Defensive Datatypes** | Use Julian Day (`date.num()`) for dates. Keep line columns non-mandatory when 0 is valid. Use matching domain enum symbols (`txbsta.not.applic`). Slice SSO `logname$` to 16 chars. | Never assign `date.to.utc()` or `utc.num()` to Date fields (triggers Error 205). Never set `mandatory: yes` on line fields holding 0. Never cross-compare enum domains or use raw integer literals on enums. |
+| **8. Custom Headers (`HDR001`)** | Append `|* YYYY-MM-DD | <Ticket> | <Task Name> | <Author>` + summary and `|* Coding Std: Skill_LN (erp-ln-progguide)` to custom `tx*` headers (or inside `#context_on "declarations"` for `txes*`). | Never overwrite prior revision history. Never edit `txes*` boilerplate outside `#context_on` (`EXT003`). Never fabricate Ticket IDs (`ADHOC` fallback). |

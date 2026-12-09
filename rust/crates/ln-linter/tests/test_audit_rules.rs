@@ -791,6 +791,12 @@ fn test_audit_single_xml_extension_lib_zero_false_positives() {
   <script>
     <Script>
       <expression>#context_on "declarations"
+|*------------------------------------------------------------------------------
+|* Revision History:
+|* 2026-12-09 | DV2600001 | Extension Return Sales Validation | Developer
+|*   - Added return sales command validation hook
+|* Coding Std: Skill_LN (erp-ln-progguide)
+|*------------------------------------------------------------------------------
 #include &lt;bic_dam&gt;
 #context_off
 
@@ -875,7 +881,8 @@ fn test_audit_real_workspace_dev_natt_v01108_zero_false_positives() {
         .filter(|d| {
             clean_files.iter().any(|name| d.file.ends_with(name))
                 && (d.severity == Severity::Error
-                    || (d.severity == Severity::Warning && !matches!(d.code.as_str(), "SQL009" | "SQL010")))
+                    || (d.severity == Severity::Warning
+                        && !matches!(d.code.as_str(), "SQL009" | "SQL010" | "HDR001")))
         })
         .collect();
     assert!(
@@ -1351,5 +1358,127 @@ function extern void run.me()
     let dmn001_info: Vec<_> = diags.iter().filter(|d| d.code == "DMN001").collect();
     assert_eq!(dmn001_info.len(), 1, "Expected 1 uncached DMN001 INFO notice: {dmn001_info:?}");
     assert_eq!(dmn001_info[0].severity, Severity::Info);
+}
+
+#[test]
+fn test_hdr001_custom_tx_and_extension_headers() {
+    let auditor = Auditor4GL::new();
+
+    // 1. Custom tx* script missing header -> HDR001 warning mentioning both missing items
+    let missing_both = r#"|*******************************************************************************
+|* txsfc0464m000  B61O_a_ext
+|* Print Production Plan
+|* nsrikase
+|* 2026-01-10 [06:06]
+|*******************************************************************************
+|* Script Type: 123
+|*******************************************************************************
+declaration:
+"#;
+    let diags1 = auditor.audit_content(missing_both, "txsfc0464m000.cln", Some("general"), None);
+    let hdr1: Vec<_> = diags1.iter().filter(|d| d.code == "HDR001").collect();
+    assert_eq!(hdr1.len(), 1, "Expected 1 HDR001 warning: {diags1:?}");
+    assert_eq!(hdr1[0].severity, Severity::Warning);
+    assert_eq!(hdr1[0].line, 1);
+    assert!(hdr1[0].message.contains("Revision History"));
+    assert!(hdr1[0].message.contains("Coding Std: Skill_LN"));
+
+    // 2. Custom tx* script with Revision History but missing Coding Std: Skill_LN
+    let missing_credit = r#"|*******************************************************************************
+|* txslidll0001  B61O_a_ext
+|* Data Access Engine
+|*------------------------------------------------------------------------------
+|* Revision History:
+|* 2026-12-09 | DV2600296 | Invoice Validation | Developer
+|*   - Added status check
+|*******************************************************************************
+|* Script Type: Library
+|*******************************************************************************
+declaration:
+"#;
+    let diags2 = auditor.audit_content(missing_credit, "txslidll0001.cln", Some("general"), None);
+    let hdr2: Vec<_> = diags2.iter().filter(|d| d.code == "HDR001").collect();
+    assert_eq!(hdr2.len(), 1, "Expected 1 HDR001 warning: {diags2:?}");
+    assert!(!hdr2[0].message.contains("Revision History entry"));
+    assert!(hdr2[0].message.contains("Coding Std: Skill_LN"));
+
+    // 3. Compliant custom tx* script -> 0 HDR001 diagnostics
+    let compliant_tx = r#"|*******************************************************************************
+|* txslidll0001  B61O_a_ext
+|* Data Access Engine
+|*------------------------------------------------------------------------------
+|* Revision History:
+|* 2026-12-09 | DV2600296 | Invoice Validation | Developer
+|*   - Added status check
+|*******************************************************************************
+|* Script Type: Library
+|* Coding Std: Skill_LN (erp-ln-progguide)
+|*******************************************************************************
+declaration:
+"#;
+    let diags3 = auditor.audit_content(compliant_tx, "txslidll0001.cln", Some("general"), None);
+    assert!(
+        !diags3.iter().any(|d| d.code == "HDR001"),
+        "Unexpected HDR001 on compliant tx* script: {diags3:?}"
+    );
+
+    // 4. Compliant Extension Modeler txes* with block inside #context_on "declarations" -> 0 HDR001 & 0 EXT003
+    let compliant_ext = r#"|*******************************************************************************
+|* txesssli8110m0  0  VRC B61O a  ext
+|*******************************************************************************
+#include <bic_interface>
+#context_on "declarations"
+|*------------------------------------------------------------------------------
+|* Revision History:
+|* 2026-12-09 | DV2600296 | Extension Hook Validation | Developer
+|*   - Added selection check
+|* Coding Std: Skill_LN (erp-ln-progguide)
+|*------------------------------------------------------------------------------
+#include <bic_sessionext>
+#context_off
+
+function extern long get.extension.point.version()
+{
+    return(3)
+}
+"#;
+    let diags4 = auditor.audit_content(compliant_ext, "txesssli8110m0.cln", None, None);
+    assert!(
+        !diags4.iter().any(|d| d.code == "HDR001" || d.code == "EXT003"),
+        "Unexpected HDR001/EXT003 on compliant extension: {diags4:?}"
+    );
+
+    // 5. Extension Modeler txes* placing revision/credit outside #context_on -> emits HDR001
+    let outside_ext = r#"|*******************************************************************************
+|* txesssli8110m0  0  VRC B61O a  ext
+|* 2026-12-09 | DV2600296 | Extension Hook Validation | Developer
+|* Coding Std: Skill_LN (erp-ln-progguide)
+|*******************************************************************************
+#include <bic_interface>
+#context_on "declarations"
+#include <bic_sessionext>
+#context_off
+
+function extern long get.extension.point.version()
+{
+    return(3)
+}
+"#;
+    let diags5 = auditor.audit_content(outside_ext, "txesssli8110m0.cln", None, None);
+    let hdr5: Vec<_> = diags5.iter().filter(|d| d.code == "HDR001").collect();
+    assert_eq!(hdr5.len(), 1, "Expected 1 HDR001 warning on outside extension header: {diags5:?}");
+    assert!(hdr5[0].message.contains("#context_on \"declarations\""));
+
+    // 6. Standard non-tx* script -> 0 HDR001 diagnostics
+    let std_script = r#"|*******************************************************************************
+|* tdsls4100m000
+|*******************************************************************************
+declaration:
+"#;
+    let diags6 = auditor.audit_content(std_script, "tdsls4100m000.cln", Some("general"), None);
+    assert!(
+        !diags6.iter().any(|d| d.code == "HDR001"),
+        "HDR001 must not trigger on standard non-tx* script: {diags6:?}"
+    );
 }
 
