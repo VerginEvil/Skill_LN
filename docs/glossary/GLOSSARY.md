@@ -211,3 +211,11 @@ Consistent vocabulary for developing, extending, and structuring Infor ERP LN de
 - **`Dependency-Ordered Put`**: Deterministic execution order enforced by `put-component --all-created` / `--all-dirty` (`label -> domain -> table -> library/function -> message/question/additional/businessobject -> report -> session -> menu`) so server `DR_Create` dependencies exist before referencing components are uploaded.
 - **`Referenced Unpushed Component Block`**: Layer 3 validation rule emitting a blocking `[ERROR]` whenever any `.dmn`, `.tbl`, `.ses`, or `.rpt` references a `.lbl` or `.dmn` file that is untracked or unpushed (`isCreated && isDirty && !isEverCheckedIn`) in `.admin`.
 
+### Production-Grade Skill Distribution & Single-File KB (ADR 0031)
+- **`Light Embedded Skill`**: Lean skill directory under `.agents/skills/` (`erp-ln-progguide`, `ln-studio`) containing only `SKILL.md` (`<= 80` lines), tactical cookbooks/quick-references, and templates (~32 files, ~206 KB total), suitable for embedding directly inside the `skill-ln` binary.
+- **`2-Tier Graceful Degradation`**: Operational pattern in `erp-ln-progguide/SKILL.md` where **Tier 1 (Standalone / Zero-Binary)** authors code offline from bundled Cookbooks/Templates and **Tier 2 (Full KB via MCP/CLI)** queries `skill-ln` for deep bshell/AFS/Extension/Public-Interface lookups—instructing the user to install `skill-ln` rather than guessing if unavailable.
+- **`Single-File SQLite KB (ln-kb.db)`**: Bundled SQLite + FTS5 knowledge database compiled from `knowledge/` (`progguide/` + `studio/`) as a GitHub Release asset (`~/.ln_studio/kb/ln-kb.db`), eliminating 5,000+ small-file I/O and Windows Antivirus scan overhead during installation.
+- **`Deterministic KB Resolution`**: Ordered 4-step KB lookup precedence in `skill-ln` (`--kb-path` CLI flag -> `SKILL_LN_KB_PATH` env -> local `./knowledge` repo directory -> `~/.ln_studio/kb/ln-kb.db` global cache).
+- **`Zero-Clone Bootstrap Installer`**: Native `install.ps1` / `install.sh` one-liner and `skill-ln skill-install` / `kb-sync` / `doctor` lifecycle commands with mandatory SHA256 verification and `--from-file` air-gapped offline support.
+
+

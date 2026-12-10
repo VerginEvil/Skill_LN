@@ -7,7 +7,7 @@ Comprehensive catalog of subcommands provided by the native Rust `skill-ln` bina
 ## 1. Subcommands by Lifecycle Stage
 
 ### 1.1 Environment & Authentication
-Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted before or after subcommand) and `--fallback-mode <strict|off>`.
+Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-path <ln-kb.db|knowledge>`, and `--fallback-mode <strict|off>` (accepted before or after subcommand).
 
 | Command | Options / Arguments | Description |
 |---|---|---|
@@ -90,15 +90,20 @@ Global option across all subcommands: `--workspace <ws_name_or_path>` (accepted 
 | `end-activity` | `--task <act> --project <p>` | Hard-blocked pre-commit delivery gate (raises error) |
 | `inject` | `--source <f.dal> --target <f.tbl>` | Inject 4GL script into Single-XML `<expression>` |
 | `extract` | `--source <f.tbl> --output <f.dal>` | Extract 4GL script from Single-XML `<expression>` |
-| `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (28 tools) |
-| `mcp-setup` | `[--client claude\|cursor\|antigravity\|generic] [--apply]` | Register Stdio MCP Server (`skill-ln mcp-stdio`) in client configuration |
-| `export-mcp-schema` | _(no arguments)_ | Export canonical JSON Schema (`schemars`) manifest for all 28 MCP tools (`{"tool_count": 28, "tools": [...]}`) |
+| `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (32 tools) |
+| `mcp-setup` | `[--client claude\|cursor\|antigravity\|gemini\|generic] [--global] [--config-path <p>] [--apply]` | Safe JSON merge registering `infor-ln-studio` into client MCP config without overwriting other servers |
+| `export-mcp-schema` | _(no arguments)_ | Export canonical JSON Schema (`schemars`) manifest for all 32 MCP tools (`{"tool_count": 32, "tools": [...]}`) |
 | `verify-studio-build` | `--studio-home <path>` | Verify Studio Build 0640 plugin JARs vs pure-Rust crate coverage |
 | `audit-4gl` | `<file> [--mode auto\|general\|dal2\|uedll] [--cloud] [--strict] [--dd-cache <p>] [--dd-dir <dir>] [--json]` | Run offline 4GL/DAL/Extension static code audit (`--strict` also blocks warnings) |
 | `report-pers` | `inspect\|validate\|pack\|unpack <target> [--layout <id>] [--active-only] [--rpt <f.rpt>] [--out <p>] [--skip-validate] [--strict] [--json]` | Inspect, validate (`RPD001`–`RPD011`), pack (root-level `.zip`), and unpack LNUI Report Designer bundles |
 | `import-dd-txt` | `<dir> [--out .ln_dd_cache.json] [--json]` | Parse `ttadv4420m000` `*.txt` & `*-cdf.txt` reports into `.ln_dd_cache.json` |
-| `fn-search` | `<term> [--cloud-only]` | Search bshell API function index |
-| `doc-search` | `<query> [--skill progguide\|studio\|all] [--dir <subpath>] [--group <name>] [--limit N]` | Full-text search across ERP LN (`erp-ln-progguide`) and LN Studio (`ln_studio_skill`) documentation |
+| `fn-search` | `<term> [--cloud-only] [--limit N] [--json]` | Search bshell API function index |
+| `doc-search` | `<query> [--skill progguide\|studio\|all] [--dir <subpath>] [--group <name>] [--limit N] [--json]` | Full-text search across ERP LN (`erp-ln-progguide`) and LN Studio (`ln-studio`) documentation (`./knowledge` or `ln-kb.db`) |
+| `doc-read` | `<path> [--start-line N] [--end-line N] [--json]` | Read a full documentation page or line range from `./knowledge` or `ln-kb.db` |
+| `kb-build` | `[--source knowledge] [--out dist/ln-kb.db] [--json]` | Compile `knowledge/` Markdown corpus into a single SQLite FTS5 `ln-kb.db` bundle |
+| `kb-sync` | `[--from-file <path>] [--url <url>] [--sha256 <hex>] [--version <tag>] [--out <path>] [--json]` | Download (with SHA256 verification) or offline-copy `ln-kb.db` into `~/.ln_studio/kb/ln-kb.db` |
+| `skill-install` | `--agent <antigravity\|claude\|cursor\|gemini\|standard> [--global] [--target-dir <p>] [--keep-legacy] [--json]` | Extract embedded lightweight skills offline and migrate legacy `ln_studio_skill` directories |
+| `doctor` | `[--json]` | Inspect `PATH`, binary vs `ln-kb.db` version sync, MCP client configs, and agent skill status |
 
 ---
 

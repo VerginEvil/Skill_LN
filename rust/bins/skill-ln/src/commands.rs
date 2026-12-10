@@ -633,12 +633,125 @@ pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
     Box::pin(execute_command_with_workspace(cmd, None)).await
 }
 
+type BoxedCmdFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DynErr>> + 'a>>;
+
+#[inline(never)]
+fn box_auth_env<'a>(
+    cmd: Commands,
+    ws_global_ref: Option<&'a Path>,
+    global_workspace: Option<&'a str>,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_auth_env(cmd, ws_global_ref, global_workspace))
+}
+
+#[inline(never)]
+fn box_project_scm<'a>(cmd: Commands, ws_global_ref: Option<&'a Path>) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_project_scm(cmd, ws_global_ref))
+}
+
+#[inline(never)]
+fn box_code_intel<'a>(cmd: Commands, ws_global_ref: Option<&'a Path>) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_code_intel(cmd, ws_global_ref))
+}
+
+#[inline(never)]
+fn box_model_build<'a>(cmd: Commands, ws_global_ref: Option<&'a Path>) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_model_build(cmd, ws_global_ref))
+}
+
+#[inline(never)]
+fn box_local_tools<'a>(cmd: Commands) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_local_tools(cmd))
+}
+
+#[inline(never)]
+fn dispatch_command_boxed<'a>(
+    cmd: Commands,
+    ws_global_ref: Option<&'a Path>,
+    global_workspace: Option<&'a str>,
+) -> BoxedCmdFuture<'a> {
+    match cmd {
+        Commands::Workspace { .. }
+        | Commands::Environments { .. }
+        | Commands::Login { .. }
+        | Commands::Connect { .. }
+        | Commands::Daemon { .. } => box_auth_env(cmd, ws_global_ref, global_workspace),
+
+        Commands::Project { .. }
+        | Commands::ProjectInfo { .. }
+        | Commands::Activity { .. }
+        | Commands::NewActivity { .. }
+        | Commands::OpenActivity { .. }
+        | Commands::CleanActivity { .. }
+        | Commands::MoveComponents { .. }
+        | Commands::CleanComponents { .. }
+        | Commands::Explorer { .. }
+        | Commands::GetComponent { .. }
+        | Commands::SyncReference { .. }
+        | Commands::CloneComponent { .. }
+        | Commands::CheckoutComponent { .. }
+        | Commands::UncheckoutComponent { .. }
+        | Commands::PutComponent { .. }
+        | Commands::CompileComponent { .. }
+        | Commands::CheckinComponent { .. }
+        | Commands::CheckoutActivity { .. }
+        | Commands::CheckinActivity { .. }
+        | Commands::EndActivity { .. }
+        | Commands::PrepareEndActivity { .. }
+        | Commands::SyncActivity { .. } => box_project_scm(cmd, ws_global_ref),
+
+        Commands::CompileSource { .. }
+        | Commands::SearchServer { .. }
+        | Commands::CallHierarchy { .. }
+        | Commands::OpenDeclaration { .. }
+        | Commands::RelatedComponents { .. }
+        | Commands::Revisions { .. }
+        | Commands::DiffComponent { .. }
+        | Commands::GenerateReportServer { .. } => box_code_intel(cmd, ws_global_ref),
+
+        Commands::Table { .. }
+        | Commands::Domain { .. }
+        | Commands::Session { .. }
+        | Commands::Library { .. }
+        | Commands::Menu { .. }
+        | Commands::Component { .. }
+        | Commands::Pipeline { .. }
+        | Commands::Message { .. }
+        | Commands::Question { .. }
+        | Commands::Function { .. }
+        | Commands::Additional { .. }
+        | Commands::Report { .. }
+        | Commands::Inject { .. }
+        | Commands::Extract { .. }
+        | Commands::CheckScript { .. }
+        | Commands::Validate { .. }
+        | Commands::SyncAdmin { .. }
+        | Commands::Diagnose { .. }
+        | Commands::Build { .. }
+        | Commands::NewExtension { .. }
+        | Commands::ImportExtension { .. }
+        | Commands::ExtensionHooks { .. }
+        | Commands::DeployTest { .. } => box_model_build(cmd, ws_global_ref),
+
+        _ => box_local_tools(cmd),
+    }
+}
+
 pub async fn execute_command_with_workspace(
     cmd: Commands,
     global_workspace: Option<String>,
 ) -> Result<(), DynErr> {
     let ws_global_path = resolve_ws_override_path(global_workspace.as_deref());
     let ws_global_ref = ws_global_path.as_deref();
+    dispatch_command_boxed(cmd, ws_global_ref, global_workspace.as_deref()).await
+}
+
+#[inline(never)]
+async fn exec_auth_env(
+    cmd: Commands,
+    ws_global_ref: Option<&Path>,
+    global_workspace: Option<&str>,
+) -> Result<(), DynErr> {
     match cmd {
         Commands::Workspace { list: _, activities } => {
             println!("=== Infor LN Customer Workspaces ===");
@@ -750,7 +863,7 @@ pub async fn execute_command_with_workspace(
                 return Ok(());
             }
 
-            let target_key_hint = env_name.as_deref().or(global_workspace.as_deref());
+            let target_key_hint = env_name.as_deref().or(global_workspace);
             let ws_owned = resolve_login_token_key(target_key_hint, ionapi.as_deref())?;
             let ws = ws_owned.as_str();
             let discovered_ctx = WorkspaceContext::discover(ws_global_ref, None).ok();
@@ -878,8 +991,8 @@ pub async fn execute_command_with_workspace(
         }
 
         Commands::Connect { ionapi, manual_auth: _ } => {
-            let ws = if let Some(ref w) = global_workspace {
-                w.clone()
+            let ws = if let Some(w) = global_workspace {
+                w.to_string()
             } else {
                 WorkspaceContext::discover(None, None)?.env_name
             };
@@ -957,7 +1070,14 @@ pub async fn execute_command_with_workspace(
                 }
             }
         }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
 
+#[inline(never)]
+async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
+    match cmd {
         Commands::Project { app, project } => {
             let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
@@ -1515,7 +1635,14 @@ pub async fn execute_command_with_workspace(
                 }
             }
         }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
 
+#[inline(never)]
+async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
+    match cmd {
         Commands::CompileSource { package, source_file, code, flags } => {
             let src = if let Some(c) = code {
                 c
@@ -1640,7 +1767,14 @@ pub async fn execute_command_with_workspace(
             let gen = res?;
             println!("[SUCCESS] Generated report '{}' at {:?} (ok={}).", gen.report_name, gen.output_file, gen.success);
         }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
 
+#[inline(never)]
+async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
+    match cmd {
         Commands::Table { spec, output_dir, dry_run } => {
             let yaml_content = std::fs::read_to_string(&spec)?;
             let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
@@ -1995,33 +2129,16 @@ pub async fn execute_command_with_workspace(
             println!("  VSC:     {}", dt.vsc_passed);
             println!("  CheckIn: {}", dt.checked_in);
         }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
 
-        Commands::McpSetup { client, apply } => {
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            let cfg = json!({
-                "mcpServers": {
-                    "infor-ln-studio": {
-                        "command": "skill-ln",
-                        "args": ["mcp-stdio"]
-                    }
-                }
-            });
-
-            if apply {
-                let cfg_path = match client.as_str() {
-                    "claude" => home.join("AppData").join("Roaming").join("Claude").join("claude_desktop_config.json"),
-                    "cursor" => PathBuf::from(".cursor").join("mcp.json"),
-                    "antigravity" => home.join(".gemini").join("antigravity").join("mcp").join("ln_studio.json"),
-                    _ => PathBuf::from("mcp_config.json"),
-                };
-                if let Some(p) = cfg_path.parent() {
-                    std::fs::create_dir_all(p)?;
-                }
-                std::fs::write(&cfg_path, serde_json::to_string_pretty(&cfg)?)?;
-                println!("[SUCCESS] Registered skill-ln MCP server in '{}' config: {:?}", client, cfg_path);
-            } else {
-                println!("{}", serde_json::to_string_pretty(&cfg)?);
-            }
+#[inline(never)]
+async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
+    match cmd {
+        Commands::McpSetup { client, global, config_path, apply } => {
+            handle_mcp_setup(&client, global, config_path.as_deref(), apply)?;
         }
 
         Commands::McpStdio => {
@@ -2105,43 +2222,40 @@ pub async fn execute_command_with_workspace(
             }
         }
 
-        Commands::FnSearch { query, category: _, limit, json: is_json } => {
-            let results = ln_kb::search_functions(&query);
-            if is_json {
-                println!("{}", serde_json::to_string_pretty(&results)?);
-            } else {
-                println!("=== Function Search: '{}' (found {}) ===", query, results.len());
-                for r in results.into_iter().take(limit) {
-                    println!("  - {}: {} ({})", r.name, r.syntax, r.return_type);
-                }
-            }
+        Commands::FnSearch { query, category: _, cloud_only, limit, json: is_json } => {
+            handle_fn_search(&query, cloud_only, limit, is_json)?;
         }
 
         Commands::DocSearch { query, skill, dir, group, limit, json: is_json } => {
-            let scope = match skill.as_deref() {
-                Some(s) => ln_kb::DocSkillScope::from_str(s).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?,
-                None if dir.as_deref() == Some("studio_guide") => ln_kb::DocSkillScope::Studio,
-                None => ln_kb::DocSkillScope::Progguide,
-            };
-            let (results, body_or_warn) = ln_kb::search_docs_scoped(
-                &query,
-                scope,
-                dir.as_deref(),
-                group.as_deref(),
-                limit,
-            );
-            if results.is_empty() && body_or_warn.starts_with("[WARN]") {
-                eprintln!("{body_or_warn}");
-            }
-            if is_json {
-                println!("{}", serde_json::to_string_pretty(&results)?);
-            } else {
-                println!("=== Documentation Search: '{}' (found {}) ===", query, results.len());
-                for r in results {
-                    let snippet = r.hits.first().map(|h| h.snippet.as_str()).unwrap_or("");
-                    println!("  - {}: {} ({})", r.rel_path, r.title, snippet);
-                }
-            }
+            handle_doc_search(&query, skill.as_deref(), dir.as_deref(), group.as_deref(), limit, is_json)?;
+        }
+
+        Commands::DocRead { path, start_line, end_line, json: is_json } => {
+            handle_doc_read(&path, start_line, end_line, is_json)?;
+        }
+
+        Commands::KbBuild { source, out, json: is_json } => {
+            handle_kb_build(&source, &out, is_json)?;
+        }
+
+        Commands::KbSync { from_file, url, sha256, version, out, json: is_json } => {
+            Box::pin(handle_kb_sync(
+                from_file,
+                url,
+                sha256,
+                version,
+                out,
+                is_json,
+            ))
+            .await?;
+        }
+
+        Commands::SkillInstall { agent, global, target_dir, keep_legacy, json: is_json } => {
+            handle_skill_install(&agent, global, target_dir.as_deref(), keep_legacy, is_json)?;
+        }
+
+        Commands::Doctor { json: is_json } => {
+            handle_doctor(is_json)?;
         }
 
         Commands::VerifyStudioBuild { studio_home, json: is_json } => {
@@ -2154,8 +2268,256 @@ pub async fn execute_command_with_workspace(
         }
 
         Commands::ReportPers { action } => handle_report_pers(action)?,
+        _ => unreachable!(),
     }
 
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_mcp_setup(
+    client: &str,
+    global: bool,
+    config_path: Option<&str>,
+    apply: bool,
+) -> Result<(), DynErr> {
+    let entry = json!({
+        "command": "skill-ln",
+        "args": ["mcp-stdio"]
+    });
+    let cfg = json!({
+        "mcpServers": {
+            "infor-ln-studio": entry
+        }
+    });
+
+    if apply {
+        let cfg_path = crate::lifecycle::resolve_mcp_config_path(
+            client,
+            global,
+            config_path.map(Path::new),
+            None,
+            None,
+        )?;
+        crate::lifecycle::merge_mcp_config_file(&cfg_path, "infor-ln-studio", entry)?;
+        println!(
+            "[SUCCESS] Merged 'infor-ln-studio' into '{}' MCP config: {}",
+            client,
+            cfg_path.display()
+        );
+    } else {
+        println!("{}", serde_json::to_string_pretty(&cfg)?);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_fn_search(
+    query: &str,
+    cloud_only: bool,
+    limit: usize,
+    is_json: bool,
+) -> Result<(), DynErr> {
+    let mut results = ln_kb::search_functions(query);
+    if cloud_only {
+        results.retain(|r| r.is_cloud_trusted);
+    }
+    if is_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&results.into_iter().take(limit).collect::<Vec<_>>())?
+        );
+    } else {
+        println!("=== Function Search: '{}' (found {}) ===", query, results.len());
+        for r in results.into_iter().take(limit) {
+            println!("  - {}: {} ({})", r.name, r.syntax, r.return_type);
+        }
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_doc_search(
+    query: &str,
+    skill: Option<&str>,
+    dir: Option<&str>,
+    group: Option<&str>,
+    limit: usize,
+    is_json: bool,
+) -> Result<(), DynErr> {
+    let scope = match skill {
+        Some(s) => ln_kb::DocSkillScope::from_str(s)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?,
+        None if dir == Some("studio_guide") => ln_kb::DocSkillScope::Studio,
+        None => ln_kb::DocSkillScope::Progguide,
+    };
+    let (results, body_or_warn) = ln_kb::search_docs_scoped(query, scope, dir, group, limit);
+    if results.is_empty() && body_or_warn.starts_with("[WARN]") {
+        eprintln!("{body_or_warn}");
+    }
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&results)?);
+    } else {
+        println!("=== Documentation Search: '{}' (found {}) ===", query, results.len());
+        for r in results {
+            let snippet = r.hits.first().map(|h| h.snippet.as_str()).unwrap_or("");
+            println!("  - {}: {} ({})", r.rel_path, r.title, snippet);
+        }
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_doc_read(
+    path: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    is_json: bool,
+) -> Result<(), DynErr> {
+    let page = ln_kb::read_doc_with_kb(None, path, start_line, end_line)
+        .map_err(std::io::Error::other)?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&page)?);
+    } else {
+        println!(
+            "=== {} ({}) [lines {}-{} of {}] ===",
+            page.title, page.rel_path, page.start_line, page.end_line, page.total_lines
+        );
+        println!("{}", page.content);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_kb_build(source: &str, out: &str, is_json: bool) -> Result<(), DynErr> {
+    let stats = ln_kb::build_kb_db(Path::new(source), Path::new(out), env!("CARGO_PKG_VERSION"))
+        .map_err(std::io::Error::other)?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&stats)?);
+    } else {
+        println!(
+            "[SUCCESS] Built SQLite KB '{}' ({} docs: progguide={}, studio={}, {} bytes, sha256={})",
+            stats.out_path.display(),
+            stats.doc_count,
+            stats.progguide_count,
+            stats.studio_count,
+            stats.bytes,
+            stats.content_sha256
+        );
+    }
+    Ok(())
+}
+
+#[inline(never)]
+async fn handle_kb_sync(
+    from_file: Option<String>,
+    url: Option<String>,
+    sha256: Option<String>,
+    version: Option<String>,
+    out: Option<String>,
+    is_json: bool,
+) -> Result<(), DynErr> {
+    let outcome = crate::lifecycle::sync_kb(
+        from_file.as_deref().map(Path::new),
+        url.as_deref(),
+        sha256.as_deref(),
+        version.as_deref(),
+        out.as_deref().map(Path::new),
+        None,
+    )
+    .await?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!(
+            "[SUCCESS] Synced KB -> '{}' ({} docs, v{}, sha256={}, verified={})",
+            outcome.out_path,
+            outcome.meta.doc_count,
+            outcome.meta.version,
+            outcome.sha256,
+            outcome.sha256_verified
+        );
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_skill_install(
+    agent: &str,
+    global: bool,
+    target_dir: Option<&str>,
+    keep_legacy: bool,
+    is_json: bool,
+) -> Result<(), DynErr> {
+    let target_agent = crate::lifecycle::AgentTarget::from_str(agent)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let outcome = crate::lifecycle::install_skills(
+        target_agent,
+        global,
+        target_dir.map(Path::new),
+        keep_legacy,
+        None,
+        None,
+    )?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!(
+            "[SUCCESS] Installed {:?} into '{}' (written={}, unchanged={}, legacy_migrated={})",
+            outcome.skills,
+            outcome.target_dir,
+            outcome.files_written,
+            outcome.files_unchanged,
+            outcome.legacy_migrated
+        );
+        if let Some(ref w) = outcome.legacy_warning {
+            eprintln!("[WARN] {w}");
+        }
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_doctor(is_json: bool) -> Result<(), DynErr> {
+    let report = crate::lifecycle::collect_doctor_report(None, None, None);
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!("=== skill-ln Doctor (v{}) ===", report.binary_version);
+        println!("  Binary : {} (on_path={})", report.current_exe, report.on_path);
+        println!(
+            "  KB     : {} ({})",
+            report.kb_source,
+            report.kb_path.as_deref().unwrap_or("none")
+        );
+        if let Some(ref m) = report.kb_meta {
+            println!(
+                "  KB Meta: v{}, {} docs (progguide={}, studio={})",
+                m.version, m.doc_count, m.progguide_count, m.studio_count
+            );
+        }
+        println!("  MCP    :");
+        for mc in &report.mcp_clients {
+            println!(
+                "    - {:15} configured={} ({})",
+                mc.client, mc.configured, mc.config_path
+            );
+        }
+        println!("  Skills :");
+        if report.skill_locations.is_empty() {
+            println!("    (none installed yet; run `skill-ln skill-install --agent <agent> --global`)");
+        } else {
+            for sl in &report.skill_locations {
+                println!(
+                    "    - {} (in_sync={}, legacy_collision={})",
+                    sl.target_dir, sl.in_sync, sl.has_legacy_ln_studio_skill
+                );
+            }
+        }
+        for w in &report.warnings {
+            println!("  [WARN] {w}");
+        }
+    }
     Ok(())
 }
 

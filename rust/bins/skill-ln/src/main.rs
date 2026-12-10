@@ -16,6 +16,9 @@ fn main() {
             if let Some(ref mode) = cli.fallback_mode {
                 std::env::set_var("LN_FALLBACK_MODE", mode);
             }
+            if let Some(ref kb_p) = cli.kb_path {
+                std::env::set_var("SKILL_LN_KB_PATH", kb_p);
+            }
 
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()

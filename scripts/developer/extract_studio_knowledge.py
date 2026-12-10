@@ -556,21 +556,24 @@ def generate_enriched_function_index(functions_db: Dict[str, Any], skill_path: P
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extract LN Studio build 0640 knowledge into erp-ln-progguide.")
     parser.add_argument("--studio-path", default=None, help="Path to LN Studio root (or set LN_STUDIO_HOME)")
-    parser.add_argument("--skill-path", default=".agents/skills/erp-ln-progguide", help="Path to erp-ln-progguide skill root")
+    parser.add_argument("--skill-path", default=".agents/skills/erp-ln-progguide", help="Path to erp-ln-progguide light skill root")
+    parser.add_argument("--kb-path", default="knowledge/progguide", help="Path to progguide KB root")
     parser.add_argument("--skip-java", action="store_true", help="Skip Java reflection and use existing extracted json")
     args = parser.parse_args()
 
     studio_path = find_studio_path(args.studio_path)
     skill_path = Path(args.skill_path)
+    kb_path = Path(args.kb_path)
 
     print(f"=== LN Studio Knowledge Extraction Pipeline ===")
     print(f"Studio Root: {studio_path}")
     print(f"Skill Root : {skill_path}")
+    print(f"KB Root    : {kb_path}")
 
     # 1. Parse functionlist.xml -> functions_db.json
     print("\n[1/3] Parsing functionlist.xml (2,274 bshell functions)...")
-    functions_db = parse_functionlist_xml(studio_path, skill_path)
-    idx_dir = skill_path / "index"
+    functions_db = parse_functionlist_xml(studio_path, kb_path)
+    idx_dir = kb_path / "index"
     idx_dir.mkdir(parents=True, exist_ok=True)
     db_file = idx_dir / "functions_db.json"
     db_file.write_text(json.dumps(functions_db, indent=2, sort_keys=True, ensure_ascii=False), encoding="utf-8")
@@ -578,11 +581,9 @@ def main() -> int:
 
     # 2. Extract Syntax & Completion Dictionaries
     print("\n[2/3] Extracting editor dictionaries & code templates...")
-    fallback_json = Path(".agents/skills/ln_studio_skill/references/studio_syntax_completion.json")
+    fallback_json = kb_path / "references" / "studio_syntax_completion.json"
     if args.skip_java:
-        existing_json = skill_path / "references" / "studio_syntax_completion.json"
-        if not existing_json.exists():
-            existing_json = fallback_json
+        existing_json = fallback_json
         data = json.loads(existing_json.read_text(encoding="utf-8"))
     else:
         try:
@@ -596,13 +597,15 @@ def main() -> int:
     if ui_templates:
         data["templates"] = ui_templates
 
-    ref_dir = skill_path / "references"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    dict_json = ref_dir / "studio_syntax_completion.json"
+    kb_ref_dir = kb_path / "references"
+    kb_ref_dir.mkdir(parents=True, exist_ok=True)
+    dict_json = kb_ref_dir / "studio_syntax_completion.json"
     dict_json.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"-> Generated {dict_json}")
 
-    dict_md = ref_dir / "STUDIO_SYNTAX_COMPLETION.md"
+    skill_ref_dir = skill_path / "references"
+    skill_ref_dir.mkdir(parents=True, exist_ok=True)
+    dict_md = skill_ref_dir / "STUDIO_SYNTAX_COMPLETION.md"
     dict_md.write_text(generate_syntax_completion_markdown(data), encoding="utf-8")
     print(f"-> Generated {dict_md}")
 
@@ -616,8 +619,8 @@ def main() -> int:
 
     # 4. Generate Enriched FUNCTION_INDEX.md
     print("\n[4/4] Generating enriched FUNCTION_INDEX.md with Cloud Governance badges...")
-    func_index_md = generate_enriched_function_index(functions_db, skill_path)
-    func_index_file = ref_dir / "FUNCTION_INDEX.md"
+    func_index_md = generate_enriched_function_index(functions_db, kb_path)
+    func_index_file = kb_ref_dir / "FUNCTION_INDEX.md"
     func_index_file.write_text(func_index_md, encoding="utf-8")
     print(f"-> Generated {func_index_file}")
 

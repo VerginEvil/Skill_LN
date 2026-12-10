@@ -2,7 +2,7 @@
 
 > **Reference Specification**: Infor LN Extensions Development Guide (Release 2026.12)  
 > **Target Audience**: Infor LN Cloud Developers, Extension Engineers, and AI Coding Agents  
-> **Related Guides**: [DAL Architecture & Business Logic](02_dal_architecture_and_business_logic.md) | [SQL Optimization & Transactions](03_sql_query_optimization_and_transactions.md) | [Extension Guide Index](../EXTENSIONS_INDEX.md) | [OData REST API Index](../ODATA_INDEX.md) | [Integration Guide Index](../INTEGRATION_INDEX.md)
+> **Related Guides**: [DAL Architecture & Business Logic](02_dal_architecture_and_business_logic.md) | [SQL Optimization & Transactions](03_sql_query_optimization_and_transactions.md) | Full KB via `skill-ln doc-search "<topic>" --dir extensions\|odata\|integration`
 
 ---
 
@@ -11,7 +11,7 @@
 Infor LN Extensibility provides non-intrusive customization ("last-mile customization") without modifying standard source code. All extension components reside in customer-specific packages (conventionally `tx` or customer VRCs) and hook into standard business objects at predefined runtime extension points.
 
 ### The Cardinal Rules of Cloud Extensibility:
-1. **Never Modify Standard Components**: Always use Extension Modeler (`ttext1500m000`) or Infor LN Studio extension points rather than branching standard components. For OData REST APIs on Release 2026.12+, use **OData REST APIs (`ttadv2570m700`) / REST API Modeler** rather than Extension Modeler (see [OData REST API Index](../ODATA_INDEX.md)).
+1. **Never Modify Standard Components**: Always use Extension Modeler (`ttext1500m000`) or Infor LN Studio extension points rather than branching standard components. For OData REST APIs on Release 2026.12+, use **OData REST APIs (`ttadv2570m700`) / REST API Modeler** rather than Extension Modeler (search via `skill-ln doc-search "REST API Modeler" --dir odata`).
 2. **Deterministic Error Handling**: Always signal business logic failures via `dal.set.error.message("@...")` and return `DALHOOKERROR`. Never display interactive UI dialogs (`message()`, `ask.enum()`) in table hooks.
 3. **Comply with Cloud Governance**: Extensions run in a sandboxed runtime subject to execution time limits, query quotas, and trusted function restrictions.
 4. **Validate Query Extensions After Schema/CDF Changes**: After modifying CDFs or table definitions, run **Validate Query Extensions (`ttext1400m100`)** (`Tools > Application Extensibility > Validate Query Extensions`) to confirm session query extensions and calculated fields still load cleanly at startup.

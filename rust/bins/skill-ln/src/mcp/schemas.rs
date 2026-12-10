@@ -729,3 +729,68 @@ pub struct AdhocCompileArgs {
     #[serde(default)]
     pub mock: bool,
 }
+
+fn default_fn_limit() -> usize {
+    20
+}
+
+fn default_doc_limit() -> usize {
+    10
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FnSearchArgs {
+    /// Function name, syntax fragment, regex, or keyword query across 2,266 bshell APIs
+    pub query: String,
+    /// Return only Infor Cloud Multi-Tenant trusted functions
+    #[serde(default)]
+    pub cloud_only: bool,
+    /// Maximum number of results to return (default 20)
+    #[serde(default = "default_fn_limit")]
+    pub limit: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DocSearchArgs {
+    /// Search terms or regex query
+    pub query: String,
+    /// Target skill corpus: progguide, studio, or all (default progguide)
+    pub skill: Option<String>,
+    /// Optional subdirectory scope (e.g. guide, sql, extensions, odata, integration, public_interfaces, afs, dev_tools, studio_guide, studio_admin, report_designer)
+    pub dir: Option<String>,
+    /// Optional group path substring filter
+    pub group: Option<String>,
+    /// Maximum number of files to return (default 10)
+    #[serde(default = "default_doc_limit")]
+    pub limit: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DocReadArgs {
+    /// Relative KB document path (e.g. references/guide/progguide/functions_seq/seqopen.md)
+    pub path: String,
+    /// Optional 1-based start line (default 1)
+    pub start_line: Option<usize>,
+    /// Optional 1-based end line (defaults to start_line + 199)
+    pub end_line: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct Audit4glArgs {
+    /// Path to 4GL, DAL2, UEDLL, or Extension Modeler script or directory
+    pub path: String,
+    /// Audit mode: auto, general, dal2, or uedll (default auto)
+    pub mode: Option<String>,
+    /// Enforce Infor Cloud Multi-Tenant governance rules
+    #[serde(default)]
+    pub cloud: bool,
+    /// Optional single rule code filter (e.g. HDR001, DAL006)
+    pub rule: Option<String>,
+    /// Treat warnings as blocking violations
+    #[serde(default)]
+    pub strict: bool,
+    /// Optional path to .ln_dd_cache.json
+    pub dd_cache: Option<String>,
+    /// Optional path to Table Definitions directory
+    pub dd_dir: Option<String>,
+}

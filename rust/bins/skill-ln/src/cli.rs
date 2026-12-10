@@ -16,6 +16,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub workspace: Option<String>,
 
+    /// Optional Knowledge Base path (ln-kb.db SQLite file or ./knowledge directory)
+    #[arg(long = "kb-path", global = true)]
+    pub kb_path: Option<String>,
+
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -660,10 +664,14 @@ pub enum Commands {
         output: String,
     },
 
-    #[command(name = "mcp-setup", about = "Register Stdio MCP Server in client configuration")]
+    #[command(name = "mcp-setup", about = "Register Stdio MCP Server in client configuration (Safe JSON merge)")]
     McpSetup {
         #[arg(long, default_value = "generic")]
         client: String,
+        #[arg(long)]
+        global: bool,
+        #[arg(long)]
+        config_path: Option<String>,
         #[arg(long)]
         apply: bool,
     },
@@ -671,7 +679,7 @@ pub enum Commands {
     #[command(name = "mcp-stdio", about = "Start native JSON-RPC 2.0 MCP server over stdio")]
     McpStdio,
 
-    #[command(name = "export-mcp-schema", about = "Export authoritative JSON Schema manifest for all 28 Stdio MCP tools")]
+    #[command(name = "export-mcp-schema", about = "Export authoritative JSON Schema manifest for all 32 Stdio MCP tools")]
     ExportMcpSchema,
 
     // === Unified Native Rust Commands ===
@@ -708,6 +716,8 @@ pub enum Commands {
         query: String,
         #[arg(long)]
         category: Option<String>,
+        #[arg(long)]
+        cloud_only: bool,
         #[arg(long, default_value = "20")]
         limit: usize,
         #[arg(long)]
@@ -725,6 +735,63 @@ pub enum Commands {
         group: Option<String>,
         #[arg(long, default_value = "10")]
         limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(name = "doc-read", about = "Read a full documentation page or line range from ./knowledge or ln-kb.db")]
+    DocRead {
+        path: String,
+        #[arg(long)]
+        start_line: Option<usize>,
+        #[arg(long)]
+        end_line: Option<usize>,
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(name = "kb-build", about = "Compile ./knowledge Markdown corpus into a single SQLite FTS5 ln-kb.db bundle")]
+    KbBuild {
+        #[arg(long, default_value = "knowledge")]
+        source: String,
+        #[arg(long, default_value = "dist/ln-kb.db")]
+        out: String,
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(name = "kb-sync", about = "Install or update ln-kb.db into ~/.ln_studio/kb/ with SHA256 verification")]
+    KbSync {
+        #[arg(long)]
+        from_file: Option<String>,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        sha256: Option<String>,
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long)]
+        out: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(name = "skill-install", about = "Install embedded lightweight skills offline and migrate legacy ln_studio_skill")]
+    SkillInstall {
+        #[arg(long, value_parser = ["antigravity", "claude", "cursor", "gemini", "standard"])]
+        agent: String,
+        #[arg(long)]
+        global: bool,
+        #[arg(long)]
+        target_dir: Option<String>,
+        #[arg(long)]
+        keep_legacy: bool,
+        #[arg(long)]
+        json: bool,
+    },
+
+    #[command(about = "Check skill-ln PATH, binary/KB version sync, MCP configs, and agent skill status")]
+    Doctor {
         #[arg(long)]
         json: bool,
     },

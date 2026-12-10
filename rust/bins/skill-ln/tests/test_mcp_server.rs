@@ -46,7 +46,7 @@ async fn test_mcp_initialize_and_ping() {
 #[test]
 fn test_mcp_tools_list_schema_and_count() {
     let tools = list_registered_tools();
-    assert_eq!(tools.len(), 28, "Must expose exactly 28 MCP tools");
+    assert_eq!(tools.len(), 32, "Must expose exactly 32 MCP tools");
 
     let expected_tools = [
         "ln_list_environments",
@@ -77,6 +77,10 @@ fn test_mcp_tools_list_schema_and_count() {
         "ln_code_intelligence",
         "ln_version_diff",
         "ln_adhoc_compile",
+        "ln_fn_search",
+        "ln_doc_search",
+        "ln_doc_read",
+        "ln_audit_4gl",
     ];
 
     let names: Vec<String> = tools
@@ -504,7 +508,7 @@ fn test_mcp_stdio_child_process_roundtrip() {
         .collect();
     assert_eq!(lines.len(), 3, "Expected 3 responses, got: {}", stdout_str);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "infor-ln-studio-mcp");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 28);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 32);
     assert_eq!(lines[2]["result"]["isError"], false);
 }
 
@@ -522,9 +526,9 @@ fn test_export_mcp_schema_matches_tools_list_and_typed_schemas() {
 
     let manifest: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("export-mcp-schema must emit valid JSON");
-    assert_eq!(manifest["tool_count"], 28);
+    assert_eq!(manifest["tool_count"], 32);
     let exported_tools = manifest["tools"].as_array().expect("tools must be array");
-    assert_eq!(exported_tools.len(), 28);
+    assert_eq!(exported_tools.len(), 32);
 
     let in_proc_tools = list_registered_tools();
     assert_eq!(exported_tools, &in_proc_tools);
@@ -558,4 +562,40 @@ async fn test_mcp_typed_schemars_validation_rejects_invalid_payloads() {
     .await;
     assert_eq!(bad_enum["isError"], true);
     assert!(bad_enum["content"][0]["text"].as_str().unwrap().contains("Invalid arguments"));
+}
+
+#[tokio::test]
+async fn test_mcp_kb_and_audit_tools() {
+    // 1. ln_fn_search
+    let fn_res = execute_tool("ln_fn_search", &json!({"query": "seq.open", "limit": 5})).await;
+    assert_eq!(fn_res["isError"], false);
+    assert!(fn_res["content"][0]["text"].as_str().unwrap().contains("seq.open"));
+
+    // 2. ln_doc_search
+    let doc_res = execute_tool("ln_doc_search", &json!({"query": "seq.open", "limit": 3})).await;
+    assert_eq!(doc_res["isError"], false);
+    let doc_txt = doc_res["content"][0]["text"].as_str().unwrap();
+    assert!(doc_txt.contains("seq.open"), "Got: {doc_txt}");
+
+    // 3. ln_doc_read
+    let parsed: serde_json::Value = serde_json::from_str(doc_txt).unwrap();
+    let first_path = parsed["result"]["results"][0]["rel_path"].as_str().unwrap();
+    let read_res = execute_tool(
+        "ln_doc_read",
+        &json!({"path": first_path, "start_line": 1, "end_line": 10}),
+    )
+    .await;
+    assert_eq!(read_res["isError"], false, "Got: {:?}", read_res);
+
+    // 4. ln_audit_4gl
+    let td = tempfile::tempdir().unwrap();
+    let cln = td.path().join("sample_ok.cln");
+    std::fs::write(&cln, "declaration:\n\tlong\tg.ok\n").unwrap();
+    let audit_res = execute_tool(
+        "ln_audit_4gl",
+        &json!({"path": cln.to_string_lossy(), "mode": "general"}),
+    )
+    .await;
+    assert_eq!(audit_res["isError"], false);
+    assert!(audit_res["content"][0]["text"].as_str().unwrap().contains("\"passed\": true"));
 }

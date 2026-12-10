@@ -29,7 +29,10 @@ Single-context repo:
 │   ├── rules/
 │   └── skills/
 │       ├── erp-ln-progguide/
-│       └── ln_studio_skill/
+│       └── ln-studio/
+├── knowledge/
+│   ├── progguide/
+│   └── studio/
 └── scripts/
 ```
 

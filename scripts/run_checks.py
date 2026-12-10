@@ -38,7 +38,7 @@ def resolve_skill_dir(repo_root: Path, skill_name: str) -> Path:
     return repo_root / ".agents" / "skills" / skill_name
 
 
-STUDIO_DIR = resolve_skill_dir(REPO_ROOT, "ln_studio_skill")
+STUDIO_DIR = resolve_skill_dir(REPO_ROOT, "ln-studio")
 PROGGUIDE_DIR = resolve_skill_dir(REPO_ROOT, "erp-ln-progguide")
 
 LEGACY_PLURAL_DIRS = {
@@ -73,9 +73,10 @@ MANAGED_EXTENSIONS = {
 }
 
 SKILL_CONFIGS = {
-    "ln_studio_skill": ["SKILL.md", "README.md", "templates", "references"],
-    "erp-ln-progguide": ["SKILL.md", "README.md", "references", "index", "templates"],
+    "ln-studio": ["SKILL.md", "templates", "references"],
+    "erp-ln-progguide": ["SKILL.md", "references", "templates"],
 }
+LEGACY_SKILL_NAMES = ("ln_studio_skill",)
 RETIRED_SKILL_SUBDIRS = ("tools", "scripts", "tests")
 
 
@@ -83,15 +84,19 @@ def find_skill_ln_exe(
     repo_root: Optional[Path] = None,
     auto_build: bool = False,
 ) -> Optional[Path]:
-    """Locate newest compiled skill-ln.exe binary, rebuilding debug if missing or stale when auto_build=True."""
+    """Locate newest compiled skill-ln binary cross-platform, rebuilding debug if missing or stale when auto_build=True."""
     root = repo_root or REPO_ROOT
     rust_dir = root / "rust"
-    candidates = [
-        Path("C:/Temp/skill_ln_target/release/skill-ln.exe"),
-        Path("C:/Temp/skill_ln_target/debug/skill-ln.exe"),
-        rust_dir / "target" / "release" / "skill-ln.exe",
-        rust_dir / "target" / "debug" / "skill-ln.exe",
-    ]
+    bin_name = "skill-ln.exe" if os.name == "nt" else "skill-ln"
+    candidates: List[Path] = []
+    env_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    if env_target:
+        et = Path(env_target)
+        candidates.extend([et / "release" / bin_name, et / "debug" / bin_name])
+    candidates.extend([
+        rust_dir / "target" / "release" / bin_name,
+        rust_dir / "target" / "debug" / bin_name,
+    ])
     existing = [p for p in candidates if p.is_file()]
     newest_exe = max(existing, key=lambda p: p.stat().st_mtime) if existing else None
 
@@ -107,7 +112,8 @@ def find_skill_ln_exe(
     if not needs_build or not auto_build or not rust_dir.is_dir():
         return newest_exe
 
-    cargo_bin = Path(os.environ.get("USERPROFILE", "")) / ".cargo" / "bin" / "cargo.exe"
+    cargo_name = "cargo.exe" if os.name == "nt" else "cargo"
+    cargo_bin = Path.home() / ".cargo" / "bin" / cargo_name
     cargo_cmd = str(cargo_bin) if cargo_bin.exists() else "cargo"
     env_rust = os.environ.copy()
     if cargo_bin.parent.exists():
@@ -313,7 +319,7 @@ def _find_orphaned_top_level_refs(
                 queue.append(resolved)
 
     return [
-        f"ln_studio_skill/references/{p.name}: orphaned top-level reference (not linked from SKILL.md)"
+        f"{skill_file.parent.name}/references/{p.name}: orphaned top-level reference (not linked from SKILL.md)"
         for resolved, p in top_refs.items()
         if resolved not in visited
     ]
@@ -332,7 +338,7 @@ def check_skill_markdown(
         f"(SKILL <= {max_lines}L, desc <= {max_desc_words}w, steering/rules <= {max_steering_lines}L) ==="
     )
 
-    skill_names = ["ln_studio_skill", "erp-ln-progguide"]
+    skill_names = ["ln-studio", "erp-ln-progguide"]
     errors: List[str] = []
     link_re = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
     inline_code_re = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
@@ -367,15 +373,11 @@ def check_skill_markdown(
             errors.append(f"{sname}/SKILL.md: {line_count} lines exceeds maximum budget of {max_lines} lines.")
 
         targets = [skill_file]
-        if sname == "ln_studio_skill":
-            refs_dir = skill_dir / "references"
-            if refs_dir.is_dir():
-                targets.extend(sorted(refs_dir.glob("*.md")))
+        refs_dir = skill_dir / "references"
+        if refs_dir.is_dir():
+            targets.extend(sorted(refs_dir.rglob("*.md")))
+        if sname == "ln-studio":
             errors.extend(_find_orphaned_top_level_refs(skill_file, refs_dir, link_re, inline_code_re))
-        elif sname == "erp-ln-progguide":
-            bp_dir = skill_dir / "references" / "best_practices"
-            if bp_dir.is_dir():
-                targets.extend(sorted(bp_dir.glob("*.md")))
 
         for md_file in targets:
             rel_label = f"{sname}/{md_file.relative_to(skill_dir).as_posix()}"
@@ -465,7 +467,7 @@ def check_hygiene(repo_root: Optional[Path] = None) -> bool:
             return False
         if rel_path.endswith(".md") and (
             rel_path in ("README.md", "AGENTS.md")
-            or rel_path.startswith((".agents/rules/", ".agents/skills/ln_studio_skill/", ".agents/skills/erp-ln-progguide/"))
+            or rel_path.startswith((".agents/rules/", ".agents/skills/ln-studio/", ".agents/skills/erp-ln-progguide/"))
             and "/references/guide/" not in rel_path
             and "/references/public_interfaces/" not in rel_path
             and "/references/extensions/" not in rel_path
@@ -535,9 +537,9 @@ def check_parity(
 
     tools_list = schema_data.get("tools", [])
     tool_count = schema_data.get("tool_count")
-    if tool_count != 28 or len(tools_list) != 28:
+    if tool_count != 32 or len(tools_list) != 32:
         errors.append(
-            f"Expected 28 exported MCP tools, got tool_count={tool_count!r}, len(tools)={len(tools_list)}."
+            f"Expected 32 exported MCP tools, got tool_count={tool_count!r}, len(tools)={len(tools_list)}."
         )
 
     rs_tools = set()
@@ -556,7 +558,7 @@ def check_parity(
                 f"Exported MCP tool '{tname}' has invalid inputSchema (must have type=='object' and 'properties')."
             )
 
-    mcp_ref = root / ".agents" / "skills" / "ln_studio_skill" / "references" / "MCP_TOOLS_REFERENCE.md"
+    mcp_ref = root / ".agents" / "skills" / "ln-studio" / "references" / "MCP_TOOLS_REFERENCE.md"
     if not mcp_ref.is_file():
         errors.append(f"Missing MCP tools reference doc: {mcp_ref}")
     else:
@@ -576,6 +578,112 @@ def check_parity(
         return False
 
     print(f"[PASS] Rust-to-Doc MCP schema parity verified ({len(rs_tools)} tools exported & documented).")
+    return True
+
+
+def _extract_skill_frontmatter_name(skill_md: Path) -> Optional[str]:
+    try:
+        lines = skill_md.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        m = re.match(r"^name:\s*(.+)$", line.strip())
+        if m:
+            return m.group(1).strip().strip("\"'")
+    return None
+
+
+def check_manifests(repo_root: Optional[Path] = None) -> bool:
+    """Verifies version, skill names, and paths across Cargo.toml, SKILL.md, skills.sh.json, and .claude-plugin/plugin.json."""
+    root = repo_root or REPO_ROOT
+    print("\n=== [3d/5] Checking Ecosystem Manifests & Version Sync Gate ===")
+    errors: List[str] = []
+
+    cargo_toml = root / "rust" / "Cargo.toml"
+    cargo_version: Optional[str] = None
+    if not cargo_toml.is_file():
+        errors.append(f"Missing Cargo workspace manifest: {cargo_toml}")
+    else:
+        cargo_text = cargo_toml.read_text(encoding="utf-8")
+        m_ver = re.search(r'(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"', cargo_text)
+        if m_ver:
+            cargo_version = m_ver.group(1).strip()
+        else:
+            errors.append("rust/Cargo.toml missing [workspace.package] version.")
+
+    discovered_skills: dict = {}
+    skills_root = root / ".agents" / "skills"
+    if not skills_root.is_dir():
+        errors.append(f"Missing canonical skills directory: {skills_root}")
+    else:
+        for child in sorted(skills_root.iterdir()):
+            if child.is_dir() and (child / "SKILL.md").is_file():
+                fm_name = _extract_skill_frontmatter_name(child / "SKILL.md")
+                if fm_name != child.name:
+                    errors.append(
+                        f"Skill directory '{child.name}' frontmatter name '{fm_name}' does not match directory name."
+                    )
+                discovered_skills[child.name] = child
+
+    skills_sh = root / "skills.sh.json"
+    if not skills_sh.is_file():
+        errors.append("Missing root manifest: skills.sh.json")
+    else:
+        try:
+            sh_data = json.loads(skills_sh.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            errors.append(f"Invalid JSON in skills.sh.json: {e}")
+            sh_data = {}
+        sh_paths = sh_data.get("paths", [])
+        if not isinstance(sh_paths, list) or not sh_paths:
+            errors.append("skills.sh.json must define non-empty 'paths' list.")
+        else:
+            for rel_p in sh_paths:
+                if not (root / rel_p).is_dir():
+                    errors.append(f"skills.sh.json path does not exist: {rel_p}")
+        for grp in sh_data.get("groupings", []):
+            for sk in grp.get("skills", []):
+                if sk not in discovered_skills:
+                    errors.append(f"skills.sh.json references unknown skill '{sk}' (expected under .agents/skills/).")
+
+    claude_plugin = root / ".claude-plugin" / "plugin.json"
+    if not claude_plugin.is_file():
+        errors.append("Missing Claude plugin manifest: .claude-plugin/plugin.json")
+    else:
+        try:
+            cp_data = json.loads(claude_plugin.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            errors.append(f"Invalid JSON in .claude-plugin/plugin.json: {e}")
+            cp_data = {}
+        cp_version = cp_data.get("version")
+        if cargo_version and cp_version != cargo_version:
+            errors.append(
+                f".claude-plugin/plugin.json version '{cp_version}' != rust/Cargo.toml version '{cargo_version}'."
+            )
+        cp_skills = cp_data.get("skills", [])
+        if isinstance(cp_skills, str):
+            cp_skills = [cp_skills]
+        if not cp_skills:
+            errors.append(".claude-plugin/plugin.json missing 'skills' path(s).")
+        else:
+            for rel_p in cp_skills:
+                if not (root / rel_p).is_dir():
+                    errors.append(f".claude-plugin/plugin.json skills path does not exist: {rel_p}")
+
+    if errors:
+        for err in errors:
+            print(f"  [ERROR] {err}")
+        print(f"[FAIL] Manifest & version sync check failed with {len(errors)} violation(s).")
+        return False
+
+    print(
+        f"[PASS] Ecosystem manifests & version sync verified "
+        f"(v{cargo_version}, skills={sorted(discovered_skills.keys())})."
+    )
     return True
 
 
@@ -635,7 +743,8 @@ def run_unit_tests(
     if not run_rust:
         print("\n--- [4b/4] Skipped Rust Core Gate (no staged rust/ changes) ---")
     elif rust_dir.exists():
-        cargo_bin = Path(os.environ.get("USERPROFILE", "")) / ".cargo" / "bin" / "cargo.exe"
+        cargo_name = "cargo.exe" if os.name == "nt" else "cargo"
+        cargo_bin = Path.home() / ".cargo" / "bin" / cargo_name
         cargo_cmd = str(cargo_bin) if cargo_bin.exists() else "cargo"
         env_rust = os.environ.copy()
         if cargo_bin.parent.exists():
@@ -693,6 +802,7 @@ def run_unit_tests(
                 ["fn-search", "db.eq", "--limit", "3"],
                 ["doc-search", "connectivity", "--skill", "studio", "--limit", "3"],
                 ["audit-4gl", str(sample_cln)],
+                ["doctor", "--json"],
             ]
             for args in smoke_cmds:
                 p = subprocess.run([str(exe_path), *args], cwd=str(REPO_ROOT), capture_output=True, text=True)
@@ -711,8 +821,8 @@ def run_unit_tests(
                 return False
             try:
                 parsed = json.loads(p_schema.stdout)
-                if parsed.get("tool_count") != 28:
-                    print(f"[FAIL] export-mcp-schema returned tool_count={parsed.get('tool_count')!r}, expected 28")
+                if parsed.get("tool_count") != 32:
+                    print(f"[FAIL] export-mcp-schema returned tool_count={parsed.get('tool_count')!r}, expected 32")
                     return False
             except json.JSONDecodeError as e:
                 print(f"[FAIL] export-mcp-schema emitted invalid JSON: {e}")
@@ -842,6 +952,17 @@ def sync_global_skill(
                 retired_dest.unlink()
         print(f"[SUCCESS] Synchronized {sname} to: {dest}")
 
+    if not (target_dir and target_dir.name in SKILL_CONFIGS):
+        dest_base = target_dir or (Path.home() / ".gemini" / "config" / "skills")
+        for legacy_name in LEGACY_SKILL_NAMES:
+            legacy_dest = dest_base / legacy_name
+            if legacy_dest.is_dir():
+                _force_remove_tree(legacy_dest)
+                print(f"[CLEANUP] Removed legacy skill directory: {legacy_dest}")
+            elif legacy_dest.exists():
+                os.chmod(legacy_dest, stat.S_IWRITE)
+                legacy_dest.unlink()
+
     return True
 
 
@@ -883,14 +1004,15 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.install_bin:
-        import shutil
         rust_dir = REPO_ROOT / "rust"
         rc = subprocess.run(["cargo", "build", "--release", "--bin", "skill-ln"], cwd=str(rust_dir)).returncode
         if rc != 0:
             return rc
-        rel_exe = Path("C:/Temp/skill_ln_target/release/skill-ln.exe")
+        bin_name = "skill-ln.exe" if os.name == "nt" else "skill-ln"
+        env_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
+        rel_exe = (Path(env_target) / "release" / bin_name) if env_target else (rust_dir / "target" / "release" / bin_name)
         if not rel_exe.exists():
-            rel_exe = rust_dir / "target" / "release" / "skill-ln.exe"
+            rel_exe = rust_dir / "target" / "release" / bin_name
         dest_dir = Path.home() / ".cargo" / "bin"
         dest_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(rel_exe, dest_dir / rel_exe.name)
@@ -916,6 +1038,7 @@ def main() -> int:
     markdown_ok = check_skill_markdown()
     hygiene_ok = check_hygiene()
     parity_ok = check_parity()
+    manifests_ok = check_manifests()
     tests_ok = True
     if not args.skip_tests:
         if args.pre_commit:
@@ -927,7 +1050,7 @@ def main() -> int:
         else:
             tests_ok = run_unit_tests()
 
-    if syntax_ok and layout_ok and markdown_ok and hygiene_ok and parity_ok and tests_ok:
+    if syntax_ok and layout_ok and markdown_ok and hygiene_ok and parity_ok and manifests_ok and tests_ok:
         if args.sync_skill:
             sync_global_skill()
         else:

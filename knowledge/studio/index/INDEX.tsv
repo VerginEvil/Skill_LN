@@ -29,8 +29,3 @@ references/report_designer/ch06_troubleshooting_in_the_report_designer.md	Troubl
 references/report_designer/ch07_copying_or_deploying_personalizations.md	Copying or deploying personalizations
 references/report_designer/ch08_exporting_to_excel.md	Exporting to Excel
 references/report_designer/ch09_new_report_creation.md	New report creation
-references/AUTHORING_SCHEMA_GUIDE.md	Infor LN Studio Declarative Authoring Schema Guide
-references/CLI_REFERENCE.md	Infor LN Studio CLI Reference (`skill-ln`)
-references/COMPONENT_XML_SCHEMA.md	Infor LN Studio Component XML Schema Reference
-references/MCP_TOOLS_REFERENCE.md	Infor LN Studio MCP Tools Reference (`skill-ln mcp-stdio`)
-references/REPORT_DESIGNER_GUIDE.md	LNUI Report Designer Personalization Guide (`.zip` / `reportPersonalizations` XML)

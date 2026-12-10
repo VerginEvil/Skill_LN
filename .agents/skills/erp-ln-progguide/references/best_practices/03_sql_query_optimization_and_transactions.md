@@ -1,6 +1,6 @@
 # SQL Query Optimization & Transaction Management Guide
 
-> **Reference Documents**: [Baan SQL Reference](../sql/progguide/functions_database_handling/select_statement.md) | [Dev Tools Chapter 2: Software Components](../dev_tools/ch02_overview_of_software_components.md) | [Hints for using db.retry.point](../guide/progguide/functions_database_handling/hints_for_using_db.retry.point.md) | [4GL Coding Standards & Buffer Protection](06_4gl_coding_standards_and_caveats.md)  
+> **Reference Documents**: [4GL Coding Standards & Buffer Protection](06_4gl_coding_standards_and_caveats.md) | Deep KB: `skill-ln doc-search "<topic>" --dir sql\|guide\|dev_tools` (`select_statement`, `db.retry.point`, Dev Tools Ch. 2)  
 > **Target Audience**: Infor LN Database Engineers, Backend Developers, and AI Coding Agents
 
 ---

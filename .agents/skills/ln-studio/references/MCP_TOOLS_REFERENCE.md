@@ -1,6 +1,6 @@
 # Infor LN Studio MCP Tools Reference (`skill-ln mcp-stdio`)
 
-Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 28 total tools: 4 consolidated high-efficiency + 24 detailed backward-compatible). All 28 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
+Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 32 total tools: 4 consolidated high-efficiency + 24 detailed backward-compatible + 4 offline KB & 4GL auditor tools). All 32 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -47,6 +47,19 @@ Legacy granular tools supported across all MCP clients:
 | `ln_prepare_end_activity`| `activity`, `project`, `workspace`, `skip_vsc` | **ADR 0007 Human Gate**: Pre-commit verification gate (`ValidateDevelopmentActivity` + `VSC.executeVSC`) before handing delivery off to engineer. |
 | `ln_sync_activity` | `activity`, `project`, `workspace` | **VRC Sync**: Refreshes server-committed components (Read-Only + compact XML + `.admin` transition) preserving local Dirty/CheckedOut edits. |
 | `ln_end_activity` | `activity`, `project` | **Hard-blocked Pre-Commit Gate**: Raises `PreCommitBoundaryError` (human final delivery only). |
+
+---
+
+## 2b. Knowledge Base & Static Auditor Suite (4 Tools)
+
+Offline tools serving `erp-ln-progguide` Tier 2 lookups and 4GL verification (resolving KB via `--kb-path`, `SKILL_LN_KB_PATH`, `./knowledge`, or `~/.ln_studio/kb/ln-kb.db`):
+
+| Tool Name | Parameters | Purpose |
+|---|---|---|
+| `ln_fn_search` | `query`, `cloud_only`, `limit` | **Zero-Copy API Search**: Searches 2,266 Infor LN bshell functions with Cloud Trust flags. |
+| `ln_doc_search` | `query`, `skill`, `dir`, `group`, `limit` | **Full KB Search**: Searches Programmer's Guide, Extensions, OData, BII/BOD, Public Interfaces, AFS, Dev Tools, and Studio manuals. |
+| `ln_doc_read` | `path`, `start_line`, `end_line` | **KB Page Reader**: Reads a full documentation page or line range from `./knowledge` or `ln-kb.db`. |
+| `ln_audit_4gl` | `path`, `mode`, `cloud`, `rule`, `strict`, `dd_cache`, `dd_dir` | **Static 4GL Linter**: Executes the 26-rule offline 4GL/DAL2/Extension/Cloud static auditor. |
 
 ---
 

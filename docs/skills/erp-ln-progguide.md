@@ -1,4 +1,4 @@
-[⬅️ Back to Skill_LN Main Repository](../../../README.md)
+[⬅️ Back to Skill_LN Main Repository](../../README.md)
 
 ---
 
@@ -105,7 +105,7 @@ flowchart TD
 
 ## Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)
 
-A high-performance, **zero-dependency** native Rust static analyzer powered by [`ln-linter`](../../../rust/crates/ln-linter/) and invoked via `skill-ln audit-4gl`. Runs in milliseconds offline (no Python, Eclipse GUI, or Java required).
+A high-performance, **zero-dependency** native Rust static analyzer powered by [`ln-linter`](../../rust/crates/ln-linter/) and invoked via `skill-ln audit-4gl`. Runs in milliseconds offline (no Python, Eclipse GUI, or Java required).
 
 ### Industry-Standard Linter Rule Matrix
 
@@ -212,18 +212,18 @@ Instead of browsing arbitrary files, select the appropriate architectural cookbo
 
 | If You Are Developing... | Your Specific Challenge | Recommended Cookbook | Key Architectural Concepts Covered |
 |---|---|---|---|
-| **Last-Mile Customizations** | Writing Table (`est`) or Session (`ess`) extensions in Infor Cloud | [`01_extension_hooks_cookbook.md`](references/best_practices/01_extension_hooks_cookbook.md) | Hook lifecycles, CDF recipes, `DALHOOKERROR`, cloud governor limits (5,000ms, 5MB output) |
-| **Core Entity Business Logic** | Building new tables, validation hooks, or default values | [`02_dal_architecture_and_business_logic.md`](references/best_practices/02_dal_architecture_and_business_logic.md) | Separation of Concerns (SoC), DAL2 property hooks (`.update`, `.check`), business methods |
-| **High-Volume SQL Batch Jobs** | Eliminating slow queries, table scans, or lock deadlocks | [`03_sql_query_optimization_and_transactions.md`](references/best_practices/03_sql_query_optimization_and_transactions.md) | Index leading fields, array fetching (`as prepared set`), `db.retry.point()`, locking hierarchy |
-| **Data Models & Database Tables** | Defining domains, foreign keys, or running table `crdd` | [`04_data_model_and_domain_design.md`](references/best_practices/04_data_model_and_domain_design.md) | Domain typing, referential integrity, safe 2-step `crdd` reconfiguration (runtime vs app) |
-| **Multi-Table User Interfaces** | Designing parent/child forms with synced grid lines | [`05_session_and_mmt_patterns.md`](references/best_practices/05_session_and_mmt_patterns.md) | Session types 1-4, MMT Controller with Satellites, Form Commands, localized labels |
-| **Subshell & 4GL Logic** | Avoiding precision bugs, buffer collisions, or array bounds | [`06_4gl_coding_standards_and_caveats.md`](references/best_practices/06_4gl_coding_standards_and_caveats.md) | Domain vs primitive typing, buffer collision prevention, float equality (`double.cmp`), 1-based arrays |
+| **Last-Mile Customizations** | Writing Table (`est`) or Session (`ess`) extensions in Infor Cloud | [`01_extension_hooks_cookbook.md`](../../.agents/skills/erp-ln-progguide/references/best_practices/01_extension_hooks_cookbook.md) | Hook lifecycles, CDF recipes, `DALHOOKERROR`, cloud governor limits (5,000ms, 5MB output) |
+| **Core Entity Business Logic** | Building new tables, validation hooks, or default values | [`02_dal_architecture_and_business_logic.md`](../../.agents/skills/erp-ln-progguide/references/best_practices/02_dal_architecture_and_business_logic.md) | Separation of Concerns (SoC), DAL2 property hooks (`.update`, `.check`), business methods |
+| **High-Volume SQL Batch Jobs** | Eliminating slow queries, table scans, or lock deadlocks | [`03_sql_query_optimization_and_transactions.md`](../../.agents/skills/erp-ln-progguide/references/best_practices/03_sql_query_optimization_and_transactions.md) | Index leading fields, array fetching (`as prepared set`), `db.retry.point()`, locking hierarchy |
+| **Data Models & Database Tables** | Defining domains, foreign keys, or running table `crdd` | [`04_data_model_and_domain_design.md`](../../.agents/skills/erp-ln-progguide/references/best_practices/04_data_model_and_domain_design.md) | Domain typing, referential integrity, safe 2-step `crdd` reconfiguration (runtime vs app) |
+| **Multi-Table User Interfaces** | Designing parent/child forms with synced grid lines | [`05_session_and_mmt_patterns.md`](../../.agents/skills/erp-ln-progguide/references/best_practices/05_session_and_mmt_patterns.md) | Session types 1-4, MMT Controller with Satellites, Form Commands, localized labels |
+| **Subshell & 4GL Logic** | Avoiding precision bugs, buffer collisions, or array bounds | [`06_4gl_coding_standards_and_caveats.md`](../../.agents/skills/erp-ln-progguide/references/best_practices/06_4gl_coding_standards_and_caveats.md) | Domain vs primitive typing, buffer collision prevention, float equality (`double.cmp`), 1-based arrays |
 
 ---
 
 ## Why Single-Line Index? (AI Context Token Optimization)
 
-In [`references/FUNCTION_INDEX.md`](references/FUNCTION_INDEX.md), all **2,266 bshell functions** are deliberately constrained to a **single physical line** per function:
+In [`FUNCTION_INDEX.md`](../../knowledge/progguide/references/FUNCTION_INDEX.md), all **2,266 bshell functions** are deliberately constrained to a **single physical line** per function:
 
 ```markdown
 - **Json.getString** | [Cloud: Trusted] [Scope: all] [Inc: <bic_json>] | `string Json.getString( ... )` -> `references/guide/progguide/functions_json/jsongetstring.md`
@@ -239,26 +239,26 @@ In [`references/FUNCTION_INDEX.md`](references/FUNCTION_INDEX.md), all **2,266 b
 ## Knowledge Base Contents
 
 ### 1. Authoritative Bshell Functions Database (`functions_db.json`)
-Located in [`index/functions_db.json`](index/functions_db.json), indexing all 2,266 bshell functions from Infor LN Studio 10.8 Build 0640.
+Located in [`knowledge/progguide/index/functions_db.json`](../../knowledge/progguide/index/functions_db.json), indexing all 2,266 bshell functions from Infor LN Studio 10.8 Build 0640.
 
 ### 2. Development Tools (13 Complete Chapters)
-Located in [`references/DEV_TOOLS_INDEX.md`](references/DEV_TOOLS_INDEX.md), covering the full *Infor LN Development Tools (2016)* manual:
+Located in [`knowledge/progguide/references/DEV_TOOLS_INDEX.md`](../../knowledge/progguide/references/DEV_TOOLS_INDEX.md), covering the full *Infor LN Development Tools (2016)* manual:
 - Data Dictionaries (Application vs Runtime Data Dictionary)
 - Table Reconfiguration Procedures (`crdd`)
 - Software Component Administration & PMC Packaging
 
 ### 3. Public Interfaces & Process Extensions (1,896 Interfaces)
-Located in [`references/PUBLIC_INTERFACES_INDEX.md`](references/PUBLIC_INTERFACES_INDEX.md):
+Located in [`knowledge/progguide/references/PUBLIC_INTERFACES_INDEX.md`](../../knowledge/progguide/references/PUBLIC_INTERFACES_INDEX.md):
 - Core DLL libraries: `tdext`, `whext`, `tiext`, `tcext`, `tfext`, `ttext`
 - Standard business processes: `Address.Create`, `Item.GetData`, `SalesOrder.Create`, `Inventory.Adjust`, `MCP.ServiceCategoryMapping`
 - Release `2026.12` OData REST APIs (`ttadv2570m700`, `ODATA_INDEX.md`) and Studio Integration BII/BOD guides (`INTEGRATION_INDEX.md`)
 
 ### 4. Application Function Server (AFS `stpapi.*`)
-Located in [`references/AFS_INDEX.md`](references/AFS_INDEX.md):
+Located in [`knowledge/progguide/references/AFS_INDEX.md`](../../knowledge/progguide/references/AFS_INDEX.md):
 - `stpapi.put.field()`, `stpapi.get.field()`, `stpapi.insert()`, `stpapi.update()`, `stpapi.delete()`, `stpapi.find()`, `stpapi.end.session()`
 
 ### 5. Official Studio Script Templates
-Located in [`templates/`](templates/):
+Located in [`templates/`](../../.agents/skills/erp-ln-progguide/templates/):
 - `DalTwo.dal`: Modern DAL2 business logic template
 - `UIDatabase.cln`: Type 1-3 session script template
 - `UserExitDLL.ue`: User exit DLL for intercepting standard transactions
@@ -291,7 +291,7 @@ skill-ln doc-search "before.save.object" --dir best_practices --limit 5
 # Search bshell functions with optional cloud filter
 skill-ln fn-search "Json." --cloud-only
 
-# Search across both erp-ln-progguide and ln_studio_skill documentation
+# Search across both erp-ln-progguide and ln-studio documentation
 skill-ln doc-search "extension" --skill all --limit 10
 ```
 
@@ -315,32 +315,34 @@ python scripts/run_checks.py
 
 ## Directory Layout
 
-`erp-ln-progguide/` is a pure-data knowledge skill (runtime audit & search are executed by `skill-ln` under `rust/crates/ln-linter` and `rust/crates/ln-kb`):
+`erp-ln-progguide/` is a lightweight standalone skill backed by the shared `knowledge/progguide/` corpus and `skill-ln` under `rust/crates/ln-linter` & `rust/crates/ln-kb`:
 
 ```text
-erp-ln-progguide/
+.agents/skills/erp-ln-progguide/
 ├── SKILL.md                          # AI agent skill definition & instructions (<= 80 lines)
-├── README.md                         # Static Linter & Knowledge Base documentation
+├── references/
+│   ├── STUDIO_SYNTAX_COMPLETION.md   # Studio Build 0640 syntax dictionaries & sections
+│   └── best_practices/               # 6 Prescriptive architectural cookbooks (+ 06a-06d)
+└── templates/                        # 9 Official LN Studio script templates
+
+knowledge/progguide/
 ├── index/
 │   ├── functions_db.json             # 2,266 bshell functions machine-readable database
 │   └── INDEX.tsv                     # Full-text path-to-title mapping index
-├── references/
-│   ├── FUNCTION_INDEX.md             # Grep-friendly single-line bshell function index
-│   ├── DEV_TOOLS_INDEX.md            # Master index for Infor LN Development Tools (13 ch)
-│   ├── EXTENSIONS_INDEX.md           # Extension Modeler reference index (Release 2026.12)
-│   ├── ODATA_INDEX.md                # OData REST API Development Guide (ttadv2570m700)
-│   ├── INTEGRATION_INDEX.md          # Studio Integration Guide (BII / 4GL Hooks / BOD / BDE)
-│   ├── PUBLIC_INTERFACES_INDEX.md    # 1,896 Public interfaces & process extensions index
-│   ├── AFS_INDEX.md                  # AFS stpapi.* primitives index
-│   ├── STUDIO_SYNTAX_COMPLETION.md   # Studio Build 0640 syntax dictionaries & sections
-│   ├── best_practices/               # 6 Prescriptive architectural cookbooks
-│   ├── dev_tools/                    # Development Tools chapters (ch01 - ch13)
-│   ├── guide/progguide/              # Core Programmer's Guide (~130 function groups)
-│   ├── sql/progguide/                # Baan SQL reference & SQLSTATE error codes
-│   ├── extensions/                   # Extension Modeler documentation (Release 2026.12)
-│   ├── odata/                        # OData REST API & REST API Modeler chapters
-│   ├── integration/                  # Business Interface Implementation & BOD/BDE chapters
-│   ├── public_interfaces/            # Cloud Public Interfaces (102026) + On-Prem 10.8 matrix
-│   └── afs/                          # AFS Developer's Guide
-└── templates/                        # 9 Official LN Studio script templates
+└── references/
+    ├── FUNCTION_INDEX.md             # Grep-friendly single-line bshell function index
+    ├── DEV_TOOLS_INDEX.md            # Master index for Infor LN Development Tools (13 ch)
+    ├── EXTENSIONS_INDEX.md           # Extension Modeler reference index (Release 2026.12)
+    ├── ODATA_INDEX.md                # OData REST API Development Guide (ttadv2570m700)
+    ├── INTEGRATION_INDEX.md          # Studio Integration Guide (BII / 4GL Hooks / BOD / BDE)
+    ├── PUBLIC_INTERFACES_INDEX.md    # 1,896 Public interfaces & process extensions index
+    ├── AFS_INDEX.md                  # AFS stpapi.* primitives index
+    ├── dev_tools/                    # Development Tools chapters (ch01 - ch13)
+    ├── guide/progguide/              # Core Programmer's Guide (~130 function groups)
+    ├── sql/progguide/                # Baan SQL reference & SQLSTATE error codes
+    ├── extensions/                   # Extension Modeler documentation (Release 2026.12)
+    ├── odata/                        # OData REST API & REST API Modeler chapters
+    ├── integration/                  # Business Interface Implementation & BOD/BDE chapters
+    ├── public_interfaces/            # Cloud Public Interfaces (102026) + On-Prem 10.8 matrix
+    └── afs/                          # AFS Developer's Guide
 ```

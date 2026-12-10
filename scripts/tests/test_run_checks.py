@@ -4,6 +4,7 @@ Unit tests for CI and Unified Checks Gateway (scripts/run_checks.py).
 ADR 0014, ADR 0015 & ADR 0017: Quality Hardening, CI Guardrails, and Skill Markdown Lint Gate.
 """
 
+import os
 import sys
 import unittest
 import tempfile
@@ -59,7 +60,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             self.assertIn("run_checks.py --pre-commit", hook_content)
 
     def _create_sync_fixture(self, root: Path) -> None:
-        s_studio = self._create_mock_skill(root, "ln_studio_skill", "---\nname: ln_studio_skill\ndescription: s\n---\n")
+        s_studio = self._create_mock_skill(root, "ln-studio", "---\nname: ln-studio\ndescription: s\n---\n")
         (s_studio / "templates").mkdir(parents=True)
         (s_studio / "templates" / "table.xml").write_text("<xml/>\n", encoding="utf-8")
         (s_studio / "references").mkdir(parents=True)
@@ -77,7 +78,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td) / "repo"
             self._create_sync_fixture(fake_root)
-            target = Path(td) / "dest" / "ln_studio_skill"
+            target = Path(td) / "dest" / "ln-studio"
             retired_tools = target / "tools"
             retired_tools.mkdir(parents=True)
             (retired_tools / "legacy.py").write_text("old\n", encoding="utf-8")
@@ -90,13 +91,16 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             self.assertFalse(retired_tools.exists(), "Retired tools/ subdir must be pruned during sync")
 
     def test_dual_skill_sync_and_drift(self):
-        """Asserts dual-skill synchronization, retired subdir pruning, and drift detection for both skills."""
+        """Asserts dual-skill synchronization, retired subdir pruning, legacy skill cleanup, and drift detection."""
         from run_checks import sync_global_skill, check_skill_drift
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td) / "repo"
             self._create_sync_fixture(fake_root)
             skills_root = Path(td) / "dest"
-            stale_file = skills_root / "ln_studio_skill" / "references" / "STALE.md"
+            legacy_skill = skills_root / "ln_studio_skill"
+            legacy_skill.mkdir(parents=True, exist_ok=True)
+            (legacy_skill / "SKILL.md").write_text("legacy", encoding="utf-8")
+            stale_file = skills_root / "ln-studio" / "references" / "STALE.md"
             stale_file.parent.mkdir(parents=True, exist_ok=True)
             stale_file.write_text("old", encoding="utf-8")
             retired_scripts = skills_root / "erp-ln-progguide" / "scripts"
@@ -108,10 +112,11 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
 
             ok = sync_global_skill(target_dir=skills_root, repo_root=fake_root)
             self.assertTrue(ok)
+            self.assertFalse(legacy_skill.exists(), "Legacy ln_studio_skill directory must be pruned on sync")
             self.assertFalse(stale_file.exists())
             self.assertFalse(retired_scripts.exists())
             self.assertFalse(retired_tests.exists())
-            self.assertTrue((skills_root / "ln_studio_skill" / "SKILL.md").exists())
+            self.assertTrue((skills_root / "ln-studio" / "SKILL.md").exists())
             self.assertTrue((skills_root / "erp-ln-progguide" / "SKILL.md").exists())
 
             # Drift check should be 0 immediately after sync
@@ -119,9 +124,9 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             self.assertEqual(len(drifted), 0, f"Expected 0 drifted files, got: {drifted}")
 
             # Re-introducing a retired subdir must show up in drift check
-            (skills_root / "ln_studio_skill" / "tools").mkdir()
-            self.assertIn("ln_studio_skill/tools", check_skill_drift(target_dir=skills_root, repo_root=fake_root))
-            (skills_root / "ln_studio_skill" / "tools").rmdir()
+            (skills_root / "ln-studio" / "tools").mkdir()
+            self.assertIn("ln-studio/tools", check_skill_drift(target_dir=skills_root, repo_root=fake_root))
+            (skills_root / "ln-studio" / "tools").rmdir()
 
             # Mutate a file in erp-ln-progguide (both different size and same-size content change)
             progguide_skill = skills_root / "erp-ln-progguide" / "SKILL.md"
@@ -147,7 +152,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         from run_checks import check_skill_markdown
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            for sname in ("ln_studio_skill", "erp-ln-progguide"):
+            for sname in ("ln-studio", "erp-ln-progguide"):
                 sdir = fake_root / ".agents" / "skills" / sname
                 (sdir / "references").mkdir(parents=True)
                 ref_file = sdir / "references" / "REF.md"
@@ -170,9 +175,9 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         from run_checks import check_skill_markdown
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            lines = ["---", "name: ln_studio_skill", "description: Valid.", "---"]
+            lines = ["---", "name: ln-studio", "description: Valid.", "---"]
             lines.extend([f"Line {i}" for i in range(85)])
-            self._create_mock_skill(fake_root, "ln_studio_skill", "\n".join(lines))
+            self._create_mock_skill(fake_root, "ln-studio", "\n".join(lines))
             self._create_mock_skill(fake_root, "erp-ln-progguide", "---\nname: erp-ln-progguide\ndescription: Valid.\n---\n# Title\n")
 
             ok = check_skill_markdown(repo_root=fake_root, max_lines=80)
@@ -183,7 +188,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         from run_checks import check_skill_markdown
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            self._create_mock_skill(fake_root, "ln_studio_skill", "# Title Without Frontmatter\n")
+            self._create_mock_skill(fake_root, "ln-studio", "# Title Without Frontmatter\n")
             self._create_mock_skill(fake_root, "erp-ln-progguide", "---\nname: erp-ln-progguide\ndescription: Valid.\n---\n# Title\n")
 
             ok = check_skill_markdown(repo_root=fake_root, max_lines=80)
@@ -196,13 +201,13 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             fake_root = Path(td)
             content = (
                 "---\n"
-                "name: ln_studio_skill\n"
+                "name: ln-studio\n"
                 "description: Valid.\n"
                 "---\n\n"
                 "# Title\n\n"
                 "See [missing](references/NOT_FOUND.md).\n"
             )
-            self._create_mock_skill(fake_root, "ln_studio_skill", content)
+            self._create_mock_skill(fake_root, "ln-studio", content)
             self._create_mock_skill(fake_root, "erp-ln-progguide", "---\nname: erp-ln-progguide\ndescription: Valid.\n---\n# Title\n")
 
             ok = check_skill_markdown(repo_root=fake_root, max_lines=80)
@@ -224,8 +229,8 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
             self.assertEqual(
-                resolve_skill_dir(fake_root, "ln_studio_skill"),
-                fake_root / ".agents" / "skills" / "ln_studio_skill",
+                resolve_skill_dir(fake_root, "ln-studio"),
+                fake_root / ".agents" / "skills" / "ln-studio",
             )
 
     def test_check_skill_markdown_agents_layout(self):
@@ -233,7 +238,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         from run_checks import check_skill_markdown
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            for sname in ("ln_studio_skill", "erp-ln-progguide"):
+            for sname in ("ln-studio", "erp-ln-progguide"):
                 sdir = fake_root / ".agents" / "skills" / sname
                 (sdir / "references").mkdir(parents=True)
                 (sdir / "references" / "REF.md").write_text("# Reference\n", encoding="utf-8")
@@ -257,8 +262,8 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             long_desc = " ".join(f"word{i}" for i in range(46))
             self._create_mock_skill(
                 fake_root,
-                "ln_studio_skill",
-                f"---\nname: ln_studio_skill\ndescription: {long_desc}\n---\n# Title\n",
+                "ln-studio",
+                f"---\nname: ln-studio\ndescription: {long_desc}\n---\n# Title\n",
             )
             self._create_mock_skill(
                 fake_root,
@@ -272,7 +277,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         from run_checks import check_skill_markdown
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            for sname in ("ln_studio_skill", "erp-ln-progguide"):
+            for sname in ("ln-studio", "erp-ln-progguide"):
                 self._create_mock_skill(
                     fake_root, sname, f"---\nname: {sname}\ndescription: Valid.\n---\n# Title\n"
                 )
@@ -286,14 +291,14 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             self.assertFalse(check_skill_markdown(repo_root=fake_root))
 
     def test_check_skill_markdown_orphaned_top_level_reference(self):
-        """Asserts check_skill_markdown fails when a top-level ln_studio_skill/references/*.md is unlinked."""
+        """Asserts check_skill_markdown fails when a top-level ln-studio/references/*.md is unlinked."""
         from run_checks import check_skill_markdown
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
             sdir = self._create_mock_skill(
                 fake_root,
-                "ln_studio_skill",
-                "---\nname: ln_studio_skill\ndescription: Valid.\n---\n# Title\n",
+                "ln-studio",
+                "---\nname: ln-studio\ndescription: Valid.\n---\n# Title\n",
             )
             (sdir / "references").mkdir(parents=True)
             (sdir / "references" / "ORPHAN.md").write_text("# Orphan\n", encoding="utf-8")
@@ -311,8 +316,8 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             fake_root = Path(td)
             s_studio = self._create_mock_skill(
                 fake_root,
-                "ln_studio_skill",
-                "---\nname: ln_studio_skill\ndescription: Valid studio pointer.\n---\nSee [Ref](references/REF.md).\n",
+                "ln-studio",
+                "---\nname: ln-studio\ndescription: Valid studio pointer.\n---\nSee [Ref](references/REF.md).\n",
             )
             (s_studio / "references").mkdir(parents=True)
             (s_studio / "references" / "REF.md").write_text("See [Other](OTHER.md).\n", encoding="utf-8")
@@ -328,7 +333,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             (bp_dir / "06_hub.md").write_text("See [Pillar](06a_pillar.md).\n", encoding="utf-8")
             (bp_dir / "06a_pillar.md").write_text("# Pillar\n", encoding="utf-8")
 
-            (fake_root / "AGENTS.md").write_text("See [Studio](.agents/skills/ln_studio_skill/SKILL.md).\n", encoding="utf-8")
+            (fake_root / "AGENTS.md").write_text("See [Studio](.agents/skills/ln-studio/SKILL.md).\n", encoding="utf-8")
             rules_dir = fake_root / ".agents" / "rules"
             rules_dir.mkdir(parents=True)
             (rules_dir / "repos.example.md").write_text("# Example rule\n", encoding="utf-8")
@@ -343,7 +348,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         import package_release
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            for sname in ("erp-ln-progguide", "ln_studio_skill"):
+            for sname in ("erp-ln-progguide", "ln-studio"):
                 sdir = fake_root / ".agents" / "skills" / sname
                 sdir.mkdir(parents=True)
                 (sdir / "SKILL.md").write_text(f"---\nname: {sname}\ndescription: test\n---\n", encoding="utf-8")
@@ -353,13 +358,13 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             try:
                 package_release.REPO_ROOT = fake_root
                 z1 = package_release.package_erp_ln_progguide("v9.9.9", dist_dir)
-                z2 = package_release.package_ln_studio_skill("v9.9.9", dist_dir)
+                z2 = package_release.package_ln_studio("v9.9.9", dist_dir)
             finally:
                 package_release.REPO_ROOT = orig_root
             with zipfile.ZipFile(z1) as zf:
                 self.assertIn("erp-ln-progguide/SKILL.md", zf.namelist())
             with zipfile.ZipFile(z2) as zf:
-                self.assertIn("ln_studio_skill/SKILL.md", zf.namelist())
+                self.assertIn("ln-studio/SKILL.md", zf.namelist())
 
     def test_package_release_excludes_python_and_emits_binary_assets(self):
         """Asserts skill zips exclude .py/.class/.jar and binary packaging handles --require-binary."""
@@ -368,7 +373,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
         import package_release
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            for sname in ("erp-ln-progguide", "ln_studio_skill"):
+            for sname in ("erp-ln-progguide", "ln-studio"):
                 sdir = fake_root / ".agents" / "skills" / sname
                 sdir.mkdir(parents=True)
                 (sdir / "SKILL.md").write_text(f"---\nname: {sname}\ndescription: test\n---\n", encoding="utf-8")
@@ -381,27 +386,32 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             try:
                 package_release.REPO_ROOT = fake_root
                 z1 = package_release.package_erp_ln_progguide("v9.9.9", dist_dir)
-                z2 = package_release.package_ln_studio_skill("v9.9.9", dist_dir)
+                z2 = package_release.package_ln_studio("v9.9.9", dist_dir)
                 for zp in (z1, z2):
                     with zipfile.ZipFile(zp) as zf:
                         names = zf.namelist()
                         self.assertFalse(any(n.endswith((".py", ".class", ".jar")) for n in names), names)
 
                 # Missing binary raises when require_binary=True
-                orig_path = package_release.Path
-                with patch.object(package_release, "Path", side_effect=lambda *a: fake_root / "missing" if str(a[0]).startswith("C:/Temp") else orig_path(*a)):
+                with patch.dict("os.environ", {"CARGO_TARGET_DIR": ""}, clear=False):
                     with self.assertRaises(FileNotFoundError):
                         package_release.package_skill_ln_binary("v9.9.9", dist_dir, require_binary=True)
 
-                # Present release binary produces both zip and standalone skill-ln.exe
-                rel_bin = fake_root / "rust" / "target" / "release" / "skill-ln.exe"
+                # Present release binary produces zip, standalone exe (on Windows), and SHA256SUMS.txt
+                bin_name = "skill-ln.exe" if os.name == "nt" else "skill-ln"
+                rel_bin = fake_root / "rust" / "target" / "release" / bin_name
                 rel_bin.parent.mkdir(parents=True)
                 rel_bin.write_bytes(b"MZ-TEST")
-                with patch.object(package_release, "Path", side_effect=lambda *a: fake_root / "missing" if str(a[0]).startswith("C:/Temp") else orig_path(*a)):
-                    assets = package_release.package_skill_ln_binary("v9.9.9", dist_dir, require_binary=True)
+                with patch.dict("os.environ", {"CARGO_TARGET_DIR": ""}, clear=False):
+                    assets = package_release.package_skill_ln_binary(
+                        "v9.9.9", dist_dir, require_binary=True, target_triple="x86_64-pc-windows-msvc"
+                    )
                 self.assertEqual(len(assets), 2)
                 self.assertTrue((dist_dir / "skill-ln-v9.9.9-x86_64-pc-windows-msvc.zip").is_file())
                 self.assertTrue((dist_dir / "skill-ln.exe").is_file())
+                sums = package_release.write_sha256sums([z1, z2, *assets], dist_dir)
+                self.assertTrue(sums.is_file())
+                self.assertIn("skill-ln-v9.9.9-x86_64-pc-windows-msvc.zip", sums.read_text(encoding="utf-8"))
             finally:
                 package_release.REPO_ROOT = orig_root
 
@@ -469,7 +479,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             self.assertIn("invalid directory depth", errs_shallow[0])
 
     def test_check_parity_injected_schema_and_bidirectional_drift(self):
-        """Asserts check_parity validates 28-tool schemars payload bidirectionally against MCP_TOOLS_REFERENCE.md."""
+        """Asserts check_parity validates 32-tool schemars payload bidirectionally against MCP_TOOLS_REFERENCE.md."""
         from run_checks import check_parity
 
         def _make_schema(names):
@@ -485,14 +495,14 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
                 ],
             }
 
-        tool_names = [f"ln_tool_{i:02d}" for i in range(28)]
+        tool_names = [f"ln_tool_{i:02d}" for i in range(32)]
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
-            mcp_ref = fake_root / ".agents" / "skills" / "ln_studio_skill" / "references" / "MCP_TOOLS_REFERENCE.md"
+            mcp_ref = fake_root / ".agents" / "skills" / "ln-studio" / "references" / "MCP_TOOLS_REFERENCE.md"
             mcp_ref.parent.mkdir(parents=True)
             mcp_ref.write_text("\n".join(f"| `{n}` | ok |" for n in tool_names), encoding="utf-8")
 
-            # Valid 28-tool match
+            # Valid 32-tool match
             self.assertTrue(check_parity(repo_root=fake_root, schema_data=_make_schema(tool_names)))
 
             # Invalid inputSchema (missing properties)
@@ -510,6 +520,55 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertFalse(check_parity(repo_root=fake_root, schema_data=_make_schema(tool_names)))
+
+    def test_check_manifests_version_and_skill_sync(self):
+        """Asserts check_manifests enforces Cargo.toml, plugin.json, skills.sh.json, and SKILL.md parity."""
+        import json
+        from run_checks import check_manifests
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            (fake_root / "rust").mkdir(parents=True)
+            (fake_root / "rust" / "Cargo.toml").write_text(
+                '[workspace]\n[workspace.package]\nversion = "3.0.0"\n', encoding="utf-8"
+            )
+            self._create_mock_skill(fake_root, "ln-studio", "---\nname: ln-studio\ndescription: s\n---\n")
+            self._create_mock_skill(fake_root, "erp-ln-progguide", "---\nname: erp-ln-progguide\ndescription: p\n---\n")
+
+            (fake_root / "skills.sh.json").write_text(
+                json.dumps({
+                    "paths": ["./.agents/skills"],
+                    "groupings": [{"title": "LN", "skills": ["erp-ln-progguide", "ln-studio"]}],
+                }),
+                encoding="utf-8",
+            )
+            (fake_root / ".claude-plugin").mkdir(parents=True)
+            (fake_root / ".claude-plugin" / "plugin.json").write_text(
+                json.dumps({"name": "skill-ln", "version": "3.0.0", "skills": ["./.agents/skills"]}),
+                encoding="utf-8",
+            )
+            self.assertTrue(check_manifests(repo_root=fake_root))
+
+            # Version mismatch must fail
+            (fake_root / ".claude-plugin" / "plugin.json").write_text(
+                json.dumps({"name": "skill-ln", "version": "2.0.0", "skills": ["./.agents/skills"]}),
+                encoding="utf-8",
+            )
+            self.assertFalse(check_manifests(repo_root=fake_root))
+
+            # Unknown skill name in skills.sh.json must fail
+            (fake_root / ".claude-plugin" / "plugin.json").write_text(
+                json.dumps({"name": "skill-ln", "version": "3.0.0", "skills": ["./.agents/skills"]}),
+                encoding="utf-8",
+            )
+            (fake_root / "skills.sh.json").write_text(
+                json.dumps({
+                    "paths": ["./.agents/skills"],
+                    "groupings": [{"title": "LN", "skills": ["nonexistent-skill"]}],
+                }),
+                encoding="utf-8",
+            )
+            self.assertFalse(check_manifests(repo_root=fake_root))
 
 
 if __name__ == "__main__":

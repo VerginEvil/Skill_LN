@@ -153,6 +153,22 @@ pub fn list_registered_tools() -> Vec<Value> {
             "ln_adhoc_compile",
             "Ad-Hoc Server Compile via FglStudio.compileSource in SHOW mode (compiles 4GL code snippet directly on server bic6.2 without modifying workspace files or SCM state).",
         ),
+        tool_entry::<FnSearchArgs>(
+            "ln_fn_search",
+            "Instant offline search across 2,266 Infor LN bshell API signatures, includes, and Cloud Multi-Tenant Trust flags.",
+        ),
+        tool_entry::<DocSearchArgs>(
+            "ln_doc_search",
+            "Searches Infor LN Programmer's Guide, Extensions, OData, BII/BOD, Public Interfaces, AFS, Dev Tools, and LN Studio manuals (from ./knowledge or ln-kb.db).",
+        ),
+        tool_entry::<DocReadArgs>(
+            "ln_doc_read",
+            "Reads a full documentation page or line range from ./knowledge or ln-kb.db.",
+        ),
+        tool_entry::<Audit4glArgs>(
+            "ln_audit_4gl",
+            "Runs the 26-rule offline 4GL, DAL 2, Extension Modeler, and Cloud governance static auditor on a file or directory.",
+        ),
     ]
 }
 
@@ -1550,6 +1566,134 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 Ok(c) => mcp_ok(name, json!(c), "Ad-hoc compilation completed"),
                 Err(e) => mcp_err(name, &format!("compile_source_adhoc failed: {e}")),
             }
+        }
+
+        "ln_fn_search" => {
+            let args = match parse_args::<FnSearchArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let mut results = ln_kb::search_functions(&args.query);
+            if args.cloud_only {
+                results.retain(|r| r.is_cloud_trusted);
+            }
+            let total = results.len();
+            let limited: Vec<_> = results.into_iter().take(args.limit).collect();
+            mcp_ok(
+                name,
+                json!({
+                    "query": args.query,
+                    "total_matches": total,
+                    "returned": limited.len(),
+                    "functions": limited,
+                }),
+                &format!("Found {} bshell function(s) matching '{}'", total, args.query),
+            )
+        }
+
+        "ln_doc_search" => {
+            let args = match parse_args::<DocSearchArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let scope = match trim_opt(&args.skill) {
+                Some(s) => match ln_kb::DocSkillScope::from_str(s) {
+                    Ok(sc) => sc,
+                    Err(e) => return mcp_err(name, &e),
+                },
+                None if trim_opt(&args.dir) == Some("studio_guide") => ln_kb::DocSkillScope::Studio,
+                None => ln_kb::DocSkillScope::Progguide,
+            };
+            let (results, body_or_warn) = ln_kb::search_docs_scoped(
+                &args.query,
+                scope,
+                trim_opt(&args.dir),
+                trim_opt(&args.group),
+                args.limit,
+            );
+            if results.is_empty() && body_or_warn.starts_with("[WARN]") {
+                return mcp_err(name, &body_or_warn);
+            }
+            let count = results.len();
+            mcp_ok(
+                name,
+                json!({
+                    "query": args.query,
+                    "count": count,
+                    "summary": body_or_warn,
+                    "results": results,
+                }),
+                &format!("Found {} matching document(s) for '{}'", count, args.query),
+            )
+        }
+
+        "ln_doc_read" => {
+            let args = match parse_args::<DocReadArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            match ln_kb::read_doc_with_kb(None, &args.path, args.start_line, args.end_line) {
+                Ok(page) => mcp_ok(
+                    name,
+                    json!(page),
+                    &format!("Read {} ({}-{} of {} lines)", page.rel_path, page.start_line, page.end_line, page.total_lines),
+                ),
+                Err(e) => mcp_err(name, &e),
+            }
+        }
+
+        "ln_audit_4gl" => {
+            let args = match parse_args::<Audit4glArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let p = PathBuf::from(args.path.trim());
+            let effective_mode = trim_opt(&args.mode).or_else(|| {
+                trim_opt(&args.rule).filter(|r| {
+                    matches!(r.to_ascii_lowercase().as_str(), "auto" | "general" | "dal2" | "uedll")
+                })
+            });
+            let mut auditor = ln_linter::Auditor4GL::new().with_cloud_mode(args.cloud);
+            if let Some(cache_p) = trim_opt(&args.dd_cache) {
+                auditor = auditor.with_dd_cache(ln_linter::DataDictionaryCache::from_path(cache_p));
+            }
+            if let Some(dir_p) = trim_opt(&args.dd_dir) {
+                auditor = auditor.with_dd_dir(dir_p);
+            }
+            let mut diags = match auditor.audit_path(&p, effective_mode) {
+                Ok(d) => d,
+                Err(e) => return mcp_err(name, &format!("audit_path failed: {e}")),
+            };
+            if let Some(r) = trim_opt(&args.rule) {
+                if !matches!(r.to_ascii_lowercase().as_str(), "auto" | "general" | "dal2" | "uedll") {
+                    let r_up = r.to_ascii_uppercase();
+                    diags.retain(|d| d.code == r_up);
+                }
+            }
+            let error_count = diags
+                .iter()
+                .filter(|d| matches!(d.severity, ln_linter::Severity::Error))
+                .count();
+            let warning_count = diags
+                .iter()
+                .filter(|d| matches!(d.severity, ln_linter::Severity::Warning))
+                .count();
+            let blocking = error_count > 0 || (args.strict && warning_count > 0);
+            mcp_ok(
+                name,
+                json!({
+                    "path": args.path,
+                    "passed": !blocking,
+                    "error_count": error_count,
+                    "warning_count": warning_count,
+                    "total_diagnostics": diags.len(),
+                    "diagnostics": diags,
+                }),
+                &format!(
+                    "4GL audit completed: {} error(s), {} warning(s) (passed={})",
+                    error_count, warning_count, !blocking
+                ),
+            )
         }
 
         _ => mcp_err(name, &format!("Tool not found: '{}'", name)),

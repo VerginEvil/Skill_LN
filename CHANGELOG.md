@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.0] - 2026-12-10
+
+### Added
+- **Single-File SQLite FTS5 Knowledge Base (`ln-kb.db`) & Embedded Light Skills (ADR 0031)**:
+  - Split heavy Markdown/JSON/index knowledge corpus (`knowledge/progguide/`, `knowledge/studio/`) from lightweight embedded `.agents/skills/` (`32` files, `~205 KB`) via `rust-embed`.
+  - Added `skill-ln kb-build` (SQLite + FTS5 via `rusqlite` `bundled`), `skill-ln doc-read`, global `--kb-path`, and 4-tier Deterministic KB Resolution (`--kb-path` -> `SKILL_LN_KB_PATH` -> `./knowledge` -> `~/.ln_studio/kb/ln-kb.db`).
+  - Expanded Stdio MCP server from `28` to **`32` tools** by adding `ln_fn_search`, `ln_doc_search`, `ln_doc_read`, and `ln_audit_4gl`.
+- **Zero-Clone Lifecycle CLI & SHA256-Verified Bootstrap Installers**:
+  - Added `skill-ln skill-install --agent <antigravity|claude|cursor|gemini|standard> [--global]` (offline extraction + automatic legacy `ln_studio_skill` migration), `skill-ln kb-sync [--from-file]` (with SHA256 verification), and `skill-ln doctor`.
+  - Upgraded `skill-ln mcp-setup --apply` to Safe JSON Merge preserving existing `mcpServers` and unrelated settings across Windows/macOS/Linux.
+  - Added `install.ps1` and `install.sh` zero-clone bootstrappers with mandatory `SHA256SUMS.txt` verification and manual air-gapped fallback documentation.
+- **Ecosystem Manifests & Multi-OS Release Automation**:
+  - Added `skills.sh.json` (`vercel-labs/skills`), `.claude-plugin/plugin.json`, Manifest & Version Sync Gate (`check_manifests` in `scripts/run_checks.py`), cross-platform CI (`windows-latest`, `ubuntu-latest`), and multi-OS release matrix (`windows-x64`, `linux-x64`, `macos-arm64`) emitting `ln-kb.db` + `SHA256SUMS.txt`.
+
+### Changed
+- Renamed `.agents/skills/ln_studio_skill/` -> `.agents/skills/ln-studio/` (`name: ln-studio`) and updated `erp-ln-progguide/SKILL.md` for 2-Tier Graceful Degradation.
+- Moved verbose skill `README.md` docs to `docs/skills/{erp-ln-progguide,ln-studio}.md`.
+- Removed hardcoded `C:/Temp/skill_ln_target` from `rust/.cargo/config.toml` for portable builds and bumped workspace version to `3.0.0`.
+
+---
+
 ## [2.0.0] - 2026-12-02
 
 ### Added

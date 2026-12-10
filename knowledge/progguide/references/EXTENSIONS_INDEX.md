@@ -48,5 +48,5 @@ Background for DAL semantics (return values, `dal.set.error.message()`,
 ## Best Practices & Actionable Recipes
 
 For concrete recipes, lifecycle diagrams, standardized error handling, and cloud governance rules, refer to:
-- [Extension Hooks & Cloud Governance Cookbook](best_practices/01_extension_hooks_cookbook.md)
+- [Extension Hooks & Cloud Governance Cookbook](../../../.agents/skills/erp-ln-progguide/references/best_practices/01_extension_hooks_cookbook.md)
 

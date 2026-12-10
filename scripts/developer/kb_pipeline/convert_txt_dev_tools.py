@@ -392,12 +392,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--out-dir",
-        default=".agents/skills/erp-ln-progguide/references/dev_tools",
+        default="knowledge/progguide/references/dev_tools",
         help="Destination directory for chapter markdown files",
     )
     parser.add_argument(
         "--index",
-        default=".agents/skills/erp-ln-progguide/references/DEV_TOOLS_INDEX.md",
+        default="knowledge/progguide/references/DEV_TOOLS_INDEX.md",
         help="Destination path for DEV_TOOLS_INDEX.md",
     )
     args = parser.parse_args(argv)

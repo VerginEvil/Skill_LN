@@ -1,11 +1,11 @@
 ---
-name: ln_studio_skill
+name: ln-studio
 description: Infor LN Studio automation (`skill-ln` CLI/MCP) and LNUI Report Designer personalization (`.zip`/XML inspect, validate, pack). Use for workspaces, activities, JCA SCM, Single-Line TDE XML, validate, deploy-test, VRC sync, or `tx*` Extension packaging. Route 4GL/DAL rules and bshell APIs to `erp-ln-progguide`.
 ---
 
 # Infor LN Studio Assistant Skill
 
-Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Activity-Based Cloud SCM) via the native `skill-ln` CLI (with global `--workspace`) and Stdio MCP server (28 tools). Run `skill-ln --help` or `skill-ln <subcmd> --help` for options.
+Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Activity-Based Cloud SCM) via the native `skill-ln` CLI (with global `--workspace`) and Stdio MCP server (32 tools). Run `skill-ln --help` or `skill-ln <subcmd> --help` for options.
 
 ## Decision Tree
 
@@ -44,5 +44,5 @@ Headless automation engine for Infor LN Studio (Eclipse RCP 10.8 Build 0640, Act
 | **Multi-Component `schema.yaml` Spec** | [Authoring Schema Guide](references/AUTHORING_SCHEMA_GUIDE.md) |
 | **Single-XML TDE Facets (12 types)** | [Component XML Schema](references/COMPONENT_XML_SCHEMA.md) |
 | **LNUI Report Designer (`.zip`/XML)** | [Report Designer Guide](references/REPORT_DESIGNER_GUIDE.md) |
-| **LN Studio Workbench UI & Views** | [Official Studio Guide Index](references/STUDIO_INDEX.md) |
+| **LN Studio Workbench UI & Views** | `skill-ln doc-search "<topic>" --skill studio` (`studio_guide` / `studio_admin`) |
 | **4GL, DAL 2, UI & Bshell APIs** | [Programmer's Guide Skill](../erp-ln-progguide/SKILL.md) |

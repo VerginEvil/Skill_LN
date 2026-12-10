@@ -414,5 +414,5 @@ Full text of *Infor LN Studio Administration Guide (Cloud and On-premises)* (68 
 ## Cross-Skill Integration Reference
 
 The *Infor LN Studio Integration Development Guide (Release 2026.12)* (Business Interface Implementations, 4GL integration hooks, BDE events/web services, and OAGIS BODs) lives in `erp-ln-progguide` alongside Extensions and Public Interfaces:
-- [Infor LN Studio Integration Development Guide (BII / 4GL Hooks / BOD / BDE)](../../erp-ln-progguide/references/INTEGRATION_INDEX.md)
+- [Infor LN Studio Integration Development Guide (BII / 4GL Hooks / BOD / BDE)](../../progguide/references/INTEGRATION_INDEX.md)
 

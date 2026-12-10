@@ -1,6 +1,6 @@
 # DAL Architecture & Business Logic Guide
 
-> **Reference Documents**: [Dev Tools Chapter 2: Software Components](../dev_tools/ch02_overview_of_software_components.md) | [Dev Tools Chapter 5: Development Procedures](../dev_tools/ch05_software_development_procedures.md) | [Extension Hooks Cookbook](01_extension_hooks_cookbook.md)  
+> **Reference Documents**: [Extension Hooks Cookbook](01_extension_hooks_cookbook.md) | Deep KB: `skill-ln doc-search "<topic>" --dir dev_tools` (Chapters 2 & 5)  
 > **Target Audience**: Infor LN Solution Architects, 4GL Developers, and AI Coding Agents
 
 ---

@@ -2,8 +2,8 @@
 """Validate an ERP LN skill tree (progguide or studio).
 
 Usage:
-    python scripts/developer/kb_pipeline/validate_skill.py [--skill-dir erp-ln-progguide]
-    python scripts/developer/kb_pipeline/validate_skill.py --skill-dir ln_studio_skill
+    python scripts/developer/kb_pipeline/validate_skill.py [--skill-dir knowledge/progguide]
+    python scripts/developer/kb_pipeline/validate_skill.py --skill-dir knowledge/studio
 
 Checks (standard library only):
     1. Every path listed in ``index/INDEX.tsv`` exists on disk.
@@ -113,7 +113,7 @@ def check_page_links(skill: Path) -> tuple[int, list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Validate skill index/link integrity.")
-    ap.add_argument("--skill-dir", default=".agents/skills/erp-ln-progguide")
+    ap.add_argument("--skill-dir", default="knowledge/progguide")
     args = ap.parse_args(argv)
     skill = Path(args.skill_dir)
 

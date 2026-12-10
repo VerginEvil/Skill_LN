@@ -4,7 +4,7 @@
 
 ## Workspace `.agents/` Layout (Single-Source Skill Authority)
 
-- **Canonical Skills**: [erp-ln-progguide](.agents/skills/erp-ln-progguide/SKILL.md) (4GL/DAL/Extension coding guide, bshell APIs, `skill-ln audit-4gl`) and [ln_studio_skill](.agents/skills/ln_studio_skill/SKILL.md) (LN Studio CLI/MCP automation, TDE XML, SCM & Safety Tiers).
+- **Canonical Skills**: [erp-ln-progguide](.agents/skills/erp-ln-progguide/SKILL.md) (4GL/DAL/Extension coding guide, bshell APIs, `skill-ln audit-4gl`) and [ln-studio](.agents/skills/ln-studio/SKILL.md) (LN Studio CLI/MCP automation, TDE XML, SCM & Safety Tiers); full KB corpus lives under `knowledge/`.
 - **Modular Rules (`.agents/rules/`)**: Reserved strictly for `repos.local.md` (`always_on`, gitignored **Local Repo Pointer Overlay**) and [repos.example.md](.agents/rules/repos.example.md) (tracked template).
 - **Global Slash-Command Sync Cache**: Antigravity `/` discovery reads real directories (not junctions) from `~/.gemini/config/skills/`. Sync after editing `.agents/skills/`:
   ```powershell

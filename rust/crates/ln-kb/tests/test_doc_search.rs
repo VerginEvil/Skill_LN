@@ -41,11 +41,22 @@ fn test_find_progguide_references_dir_prefers_agents_layout_with_root_fallback()
     let resolved_agents = find_progguide_references_dir_from(Some(&nested), None).unwrap();
     assert_eq!(resolved_agents, agents_refs.canonicalize().unwrap());
 
-    // Studio guide resolution also prefers .agents/skills/ln_studio_skill/references
-    let studio_refs = root.join(".agents").join("skills").join("ln_studio_skill").join("references");
+    // Studio guide resolution also prefers .agents/skills/ln-studio/references over root fallback
+    let studio_refs = root.join(".agents").join("skills").join("ln-studio").join("references");
     std::fs::create_dir_all(&studio_refs).unwrap();
     let resolved_studio = find_studio_references_dir_from(Some(&nested), None).unwrap();
     assert_eq!(resolved_studio, studio_refs.canonicalize().unwrap());
+
+    // When knowledge/<scope>/references also exists -> prefers knowledge/ over .agents/skills/
+    let kb_prog_refs = root.join("knowledge").join("progguide").join("references");
+    std::fs::create_dir_all(&kb_prog_refs).unwrap();
+    let resolved_kb_prog = find_progguide_references_dir_from(Some(&nested), None).unwrap();
+    assert_eq!(resolved_kb_prog, kb_prog_refs.canonicalize().unwrap());
+
+    let kb_studio_refs = root.join("knowledge").join("studio").join("references");
+    std::fs::create_dir_all(&kb_studio_refs).unwrap();
+    let resolved_kb_studio = find_studio_references_dir_from(Some(&nested), None).unwrap();
+    assert_eq!(resolved_kb_studio, kb_studio_refs.canonicalize().unwrap());
 }
 
 #[test]
@@ -71,7 +82,7 @@ fn test_doc_search_multi_skill_studio_and_all_scopes() {
     assert!(!all_hits.is_empty(), "All-skill doc-search must return hits");
     assert!(
         all_hits.iter().any(|r| r.rel_path.starts_with("erp-ln-progguide/"))
-            && all_hits.iter().any(|r| r.rel_path.starts_with("ln_studio_skill/")),
+            && all_hits.iter().any(|r| r.rel_path.starts_with("ln-studio/")),
         "All-skill doc-search should include hits prefixed with both skill names: {:?}",
         all_hits.iter().map(|r| &r.rel_path).collect::<Vec<_>>()
     );

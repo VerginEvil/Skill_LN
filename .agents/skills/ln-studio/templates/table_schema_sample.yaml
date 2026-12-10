@@ -1,5 +1,5 @@
 # Sample Infor LN Table & Session Specification Schema
-# File: ln_studio_skill/templates/table_schema_sample.yaml
+# File: ln-studio/templates/table_schema_sample.yaml
 
 table:
   code: txptc200

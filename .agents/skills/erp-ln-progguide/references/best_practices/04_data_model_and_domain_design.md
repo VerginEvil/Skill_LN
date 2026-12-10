@@ -1,6 +1,6 @@
 # Data Model & Domain Design Guide
 
-> **Reference Documents**: [Dev Tools Chapter 2: Software Components](../dev_tools/ch02_overview_of_software_components.md) | [Dev Tools Chapter 3: Data Dictionaries](../dev_tools/ch03_data_dictionaries.md) | [Dev Tools Chapter 5: Development Procedures](../dev_tools/ch05_software_development_procedures.md) | [4GL Coding Standards & Truncation Prevention](06_4gl_coding_standards_and_caveats.md)  
+> **Reference Documents**: [4GL Coding Standards & Truncation Prevention](06_4gl_coding_standards_and_caveats.md) | Deep KB: `skill-ln doc-search "<topic>" --dir dev_tools` (Chapters 2, 3, 5)  
 > **Target Audience**: Infor LN Data Architects, Database Developers, and AI Coding Agents
 
 ---

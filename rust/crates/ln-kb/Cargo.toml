@@ -9,6 +9,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }
 thiserror = { workspace = true }
+rusqlite = { workspace = true }
+rust-embed = { workspace = true }
+sha2 = { workspace = true }
+dirs = { workspace = true }
 
 [build-dependencies]
 serde = { workspace = true }

@@ -1,4 +1,4 @@
-name: Release Automation & Skill Packaging
+name: Release Automation & Multi-OS Packaging
 
 on:
   push:
@@ -7,13 +7,80 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v2.0.0)"
+        description: "Release tag (e.g. v3.0.0)"
         required: true
-        default: "v2.0.0"
+        default: "v3.0.0"
 
 jobs:
-  build-and-release:
-    name: Package Skills & Publish Release
+  build-binaries:
+    name: Build skill-ln (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+        continue-on-error: true
+
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust"
+
+      - name: Build Native skill-ln Release Binary
+        working-directory: rust
+        run: cargo build --release --bin skill-ln
+
+      - name: Determine Version Tag
+        shell: python
+        run: |
+          import os
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          tag = ref if ref.startswith("v") else "${{ github.event.inputs.tag_name }}"
+          if not tag:
+              tag = "v3.0.0"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"RELEASE_TAG={tag}\n")
+
+      - name: Package Binary Archive
+        shell: python
+        run: |
+          import os, subprocess
+          tag = os.environ["RELEASE_TAG"]
+          subprocess.run(
+              ["python", "scripts/package_release.py", "--version", tag, "--output-dir", "dist-bin", "--target", "${{ matrix.target }}", "--skip-kb", "--require-binary"],
+              check=True,
+          )
+
+      - name: Upload Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: |
+            dist-bin/skill-ln-*
+            dist-bin/skill-ln.exe
+          if-no-files-found: error
+
+  publish-release:
+    name: Assemble Assets, ln-kb.db & Publish Release
+    needs: build-binaries
     runs-on: windows-latest
     permissions:
       contents: write
@@ -27,6 +94,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+        continue-on-error: true
 
       - name: Set up Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -36,15 +104,14 @@ jobs:
       - name: Cache Rust Build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "rust -> C:/Temp/skill_ln_target"
+          workspaces: "rust"
 
       - name: Build Native skill-ln Release Binary
         working-directory: rust
         run: cargo build --release --bin skill-ln
 
       - name: Verify Quality Gate
-        run: |
-          python scripts/run_checks.py
+        run: python scripts/run_checks.py
 
       - name: Determine Version Tag
         id: version_tag
@@ -55,15 +122,38 @@ jobs:
             $ver = "${{ github.event.inputs.tag_name }}"
           }
           if (-not $ver) {
-            $ver = "v2.0.0"
+            $ver = "v3.0.0"
           }
           Write-Output "RELEASE_TAG=$ver" >> $env:GITHUB_ENV
-          Write-Host "Resolved Release Tag: $ver"
 
-      - name: Package Release Assets
+      - name: Package Skills, ln-kb.db & Windows Binary
         shell: pwsh
         run: |
           python scripts/package_release.py --version $env:RELEASE_TAG --output-dir dist --require-binary
+
+      - name: Download All Multi-OS Binary Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-multi
+          merge-multiple: true
+
+      - name: Merge Multi-OS Binaries & Regenerate Unified SHA256SUMS.txt
+        shell: python
+        run: |
+          import shutil
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          import package_release
+
+          dist = Path("dist")
+          multi = Path("dist-multi")
+          if multi.is_dir():
+              for f in multi.iterdir():
+                  if f.is_file() and f.name != "SHA256SUMS.txt":
+                      shutil.copy2(f, dist / f.name)
+          assets = [p for p in dist.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt"]
+          package_release.write_sha256sums(assets, dist)
 
       - name: Extract Release Notes from CHANGELOG.md
         id: changelog_reader
@@ -91,7 +181,6 @@ jobs:
             $notes = "Automated release packaging for Skill_LN $env:RELEASE_TAG."
           }
           $notes | Out-File -FilePath release_notes.md -Encoding utf8
-          Write-Host "Release Notes prepared."
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -104,4 +193,7 @@ jobs:
           generate_release_notes: true
           files: |
             dist/*.zip
+            dist/*.tar.gz
             dist/skill-ln.exe
+            dist/ln-kb.db
+            dist/SHA256SUMS.txt

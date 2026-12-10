@@ -1,6 +1,6 @@
 # Session & MMT Patterns Guide
 
-> **Reference Documents**: [Dev Tools Chapter 2: Software Components](../dev_tools/ch02_overview_of_software_components.md) | [Dev Tools Chapter 5: Development Procedures](../dev_tools/ch05_software_development_procedures.md) | [DAL Architecture Guide](02_dal_architecture_and_business_logic.md)  
+> **Reference Documents**: [DAL Architecture Guide](02_dal_architecture_and_business_logic.md) | Deep KB: `skill-ln doc-search "<topic>" --dir dev_tools` (Chapters 2 & 5)  
 > **Target Audience**: Infor LN UI/UX Developers, Session Engineers, and AI Coding Agents
 
 ---

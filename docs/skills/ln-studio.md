@@ -1,15 +1,15 @@
-[⬅️ Back to Skill_LN Main Repository](../../../README.md)
+[⬅️ Back to Skill_LN Main Repository](../../README.md)
 
 ---
 
-# Infor LN Studio Automation Toolset & Assistant Skill (`ln_studio_skill`)
+# Infor LN Studio Automation Toolset & Assistant Skill (`ln-studio`)
 
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20Build%200640-0052CC?style=flat)](https://www.infor.com)
-[![MCP Server](https://img.shields.io/badge/MCP-28%20Tools-FF6F00?style=flat)](#5-stage-lifecycle-matrix)
+[![MCP Server](https://img.shields.io/badge/MCP-32%20Tools-FF6F00?style=flat)](#5-stage-lifecycle-matrix)
 [![Rust Binary](https://img.shields.io/badge/CLI-skill--ln%20Rust-DEA584?style=flat)](#overview--modern-architecture)
 [![Generators](https://img.shields.io/badge/Generators-12%20Components-9C27B0?style=flat)](#12-component-archetype-matrix)
 
-> **Self-contained, production-grade intelligence, headless HTTPS/JCA connectivity, declarative 12-component modeling, Single-Line TDE XML & label parity, pre-commit SCM automation, and native Model Context Protocol (MCP) server (`skill-ln mcp-stdio`) powered by Rust Single Source of Truth ([ADR 0028](../../../docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)) for Infor LN Studio 10.8 (Build 0640, April 2026 tree, Eclipse RCP).**
+> **Self-contained, production-grade intelligence, headless HTTPS/JCA connectivity, declarative 12-component modeling, Single-Line TDE XML & label parity, pre-commit SCM automation, and native Model Context Protocol (MCP) server (`skill-ln mcp-stdio`) powered by Rust Single Source of Truth ([ADR 0028](../adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)) for Infor LN Studio 10.8 (Build 0640, April 2026 tree, Eclipse RCP).**
 
 ---
 
@@ -18,7 +18,7 @@
 - [Overview & Modern Architecture](#overview--modern-architecture)
 - [Headless JCA Architecture](#headless-jca-architecture)
 - [AI Agent Configuration Matrix (Claude Desktop, Cursor, Antigravity)](#ai-agent-configuration-matrix)
-- [5-Stage Lifecycle Matrix (28 MCP Tools & 60+ CLI Subcommands)](#5-stage-lifecycle-matrix)
+- [5-Stage Lifecycle Matrix (32 MCP Tools & 60+ CLI Subcommands)](#5-stage-lifecycle-matrix)
 - [12-Component Archetype Matrix & Declarative Modeling](#12-component-archetype-matrix)
 - [Enterprise Safety Guardrails & Callouts](#enterprise-safety-guardrails)
   - [Extension Modeler Cloud UI Boundary (ADR 0006)](#extension-modeler-boundary)
@@ -33,15 +33,15 @@
 
 Historically, developing applications and extensions in Infor LN Studio required repetitive manual clicks across heavy Eclipse RCP wizards, modal dialogs, and fragile UI keystrokes. 
 
-`ln_studio_skill` is a pure-data AI skill backed by the pure-Rust Single Source of Truth binary (`skill-ln`) under `rust/` ([ADR 0021](../../../docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0028](../../../docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)):
+`ln-studio` is a lightweight AI skill backed by the pure-Rust Single Source of Truth binary (`skill-ln`) under `rust/` ([ADR 0021](../adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0028](../adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)):
 
 1. **Pure-Rust Single Binary (`skill-ln`) & Headless JCA Transport (`ln-jca`)**: Direct BDE XML communication over HTTPS via native Rust (`ln-jca` / `ln-scm` / `ln-model`, zero runtime Python or Java required). Supports workspace auto-inference from `--activity` or CWD with fast fail when ambiguous. Oracle diffing against Eclipse Studio JARs is available offline via `skill-ln verify-studio-build` and `scripts/developer/java_bridge/LNStudioJcaBridge.java`.
 2. **3-Tier Automated OAuth2 Token Lifecycle (`ln-auth`)**: Persistent per-workspace token cache at `~/.ln_studio/tokens/<workspace>.json` with a 5-minute safety buffer, silent `refresh_token` renewal in `login --status` / `ln_login`, `cloudenv.prefs` fallback, `connectivity.prefs` sync, Service Account (`saak`/`sask`), and interactive browser / `oob://` capture fallback.
 3. **Remote Server Explorers & Workspace Reference Sync (`ln-scm`)**: Browse remote Applications, Software Projects, Activities, and Components across all 12 types with activity `context_xml` and `*` -> `%` filters, inspect components in-memory, or pull Read-Only copies into `.reference/<type>/` (`sync-reference`) indexing `.tbl`/`.dmn` into `.ln_dd_cache.json`.
-4. **Complete 12-Component Single-Line TDE XML Modeling & Label Parity ([ADR 0023](../../../docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Declarative generation for `.tbl`, `.ses`, `.dmn`, `.lib`, `.mnu`, `.lbl`, `.rpt`, `.msg`, `.qst`/`.que`, `.fnc`/`.fun`, `.add`, and `.bus` with `standalone="no"` Single-Line TDE XML, CDATA-safe compaction, `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` prefix stripping, and cross-package label probing.
+4. **Complete 12-Component Single-Line TDE XML Modeling & Label Parity ([ADR 0023](../adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Declarative generation for `.tbl`, `.ses`, `.dmn`, `.lib`, `.mnu`, `.lbl`, `.rpt`, `.msg`, `.qst`/`.que`, `.fnc`/`.fun`, `.add`, and `.bus` with `standalone="no"` Single-Line TDE XML, CDATA-safe compaction, `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` prefix stripping, and cross-package label probing.
 5. **Pre-Commit SCM Engine, `deploy-test`, `prepare-end-activity` & `sync-activity`**: Recognizes Activity-Based Cloud SCM (`.indexes/properties.index`), automatically runs `DR_Create -> CheckOut -> Put/CheckIn` for new components, executes `VSC.executeVSC` (`<packageCombination>` + `ValidateDevelopmentActivity`), supports `--mode compile-only|schema-crdd`, and refreshes server-committed VRC components post-commit via `sync-activity` without overwriting local `CheckedOut`/`Dirty` edits.
-6. **Strict Human-in-the-Loop Commit Gate ([ADR 0007](../../../docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))**: Hard-blocks `End Activity` / `CloseTask` / `FinalizeActivity` in CLI and MCP layers.
-7. **28-Tool Schema-Driven Stdio MCP Server (`skill-ln mcp-stdio`)**: Generates JSON Schema (`schemars`) for all 28 tools (4 consolidated high-efficiency tools + 24 granular tools) over JSON-RPC 2.0 stdio, verifiable via `skill-ln export-mcp-schema`.
+6. **Strict Human-in-the-Loop Commit Gate ([ADR 0007](../adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))**: Hard-blocks `End Activity` / `CloseTask` / `FinalizeActivity` in CLI and MCP layers.
+7. **32-Tool Schema-Driven Stdio MCP Server (`skill-ln mcp-stdio`)**: Generates JSON Schema (`schemars`) for all 32 tools (4 consolidated high-efficiency + 24 granular Studio/SCM + 4 offline KB & 4GL auditor tools) over JSON-RPC 2.0 stdio, verifiable via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TD
     end
 
     subgraph EntryLayers["Native Rust Single Binary (skill-ln)"]
-        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 28 schemars Tools)"]
+        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 32 schemars Tools)"]
         CLI["Master Orchestrator CLI\n(skill-ln <subcommand>)"]
     end
 
@@ -134,7 +134,7 @@ skill-ln mcp-setup --client claude --apply   # or cursor | antigravity | generic
 
 ## 5-Stage Lifecycle Matrix
 
-All **28 MCP tools** (4 consolidated high-efficiency + 24 granular tools; see [MCP Tools Reference](references/MCP_TOOLS_REFERENCE.md)) and native `skill-ln` CLI subcommands (see [CLI Reference](references/CLI_REFERENCE.md)) map across 5 lifecycle phases:
+All **32 MCP tools** (4 consolidated + 24 granular Studio/SCM + 4 offline KB & 4GL auditor tools; see [MCP Tools Reference](../../.agents/skills/ln-studio/references/MCP_TOOLS_REFERENCE.md)) and native `skill-ln` CLI subcommands (see [CLI Reference](../../.agents/skills/ln-studio/references/CLI_REFERENCE.md)) map across 5 lifecycle phases:
 
 | Stage / Lifecycle | MCP Tool Name | CLI Subcommand (`skill-ln`) | Description & Safety Guardrail |
 |---|---|---|---|
@@ -157,7 +157,7 @@ All **28 MCP tools** (4 consolidated high-efficiency + 24 granular tools; see [M
 
 ## 12-Component Archetype Matrix
 
-`ln_studio_skill` supports high-fidelity declarative XML generation matching official Infor LN Studio Build 0640 schemas across all 12 component archetypes:
+`ln-studio` supports high-fidelity declarative XML generation matching official Infor LN Studio Build 0640 schemas across all 12 component archetypes:
 
 | Component Type | Extension | Ecore Datatype ID | CLI Generator Flag | CLI Command Example |
 |---|---|---|---|---|
@@ -244,7 +244,7 @@ sessions:
 > ### Extension Modeler Boundary (Cloud UI Workflow)
 > In Infor LN CloudSuite, **Extension Modeler objects** (`ttext1500m000`, components named `tx*` in `ess`, `est`, `esb`, `esm`, `esr`) **cannot be checked out or checked in via Eclipse Studio SCM**. Attempting to do so corrupts server-side repository locks.  
 > 
-> `ln_studio_skill` enforces the **Agent Guide-and-Paste Protocol**:
+> `ln-studio` enforces the **Agent Guide-and-Paste Protocol**:
 > 1. Writes to Extension Modeler components are intercepted with `ReadOnlyComponentError`.
 > 2. Use `new-extension` to scaffold cohesive 4GL extension scripts locally.
 > 3. Use `import-extension` to pull standard extension hooks read-only.
@@ -253,7 +253,7 @@ sessions:
 
 > [!WARNING]
 > <a id="human-commit-gate"></a>
-> ### Strict Human-in-the-Loop Commit Gate ([ADR 0007](../../../docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))
+> ### Strict Human-in-the-Loop Commit Gate ([ADR 0007](../adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))
 > To protect enterprise environments against accidental or automated delivery closures:
 > - Calling `end-activity` in CLI, MCP, or Java bridge raises `PreCommitBoundaryError` and is **hard-blocked**.
 > - Automated agents must run `prepare-end-activity` to verify activity readiness, synchronize `.project` and `.admin`, and generate a structured commit handoff report.
@@ -313,7 +313,7 @@ skill-ln sync-activity --activity ACT_DEV_001
 
 ## Automated Test Suite
 
-Run the unified repository checks (syntax, layout, markdown/hygiene lint, 28-tool `export-mcp-schema` parity, Clippy `-D warnings`, full Rust workspace tests, Dev/CI Python tests, and `skill-ln.exe` smoke checks):
+Run the unified repository checks (syntax, layout, markdown/hygiene lint, 32-tool `export-mcp-schema` parity, manifest sync, Clippy `-D warnings`, full Rust workspace tests, Dev/CI Python tests, and `skill-ln` smoke checks):
 
 ```bash
 python scripts/run_checks.py --sync-skill
@@ -329,12 +329,15 @@ Push-Location rust; cargo test --workspace; Pop-Location
 
 ## Directory Layout
 
-`ln_studio_skill/` is a pure-data skill consumed by `skill-ln` (Rust runtime lives in `rust/`):
+`ln-studio/` is a lightweight skill consumed by `skill-ln` (Rust runtime lives in `rust/` and full manuals live in `knowledge/studio/`):
 
 ```text
-ln_studio_skill/
+.agents/skills/ln-studio/
 ├── SKILL.md                          # AI agent skill definition (<= 80 lines)
-├── README.md                         # Dedicated toolset & MCP documentation
-├── references/                       # CLI, MCP, Schema, XML, Studio App/Admin (2026.12) & Report Designer docs
+├── references/                       # CLI, MCP, Authoring Schema, Component XML & Report Designer quick guides
 └── templates/                        # Component YAML & XML authoring templates
+
+knowledge/studio/
+├── index/INDEX.tsv                   # Studio manual path-to-title mapping index
+└── references/                       # Studio App/Admin (2026.12) & Report Designer full manuals
 ```

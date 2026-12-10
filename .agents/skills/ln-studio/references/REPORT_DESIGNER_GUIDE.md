@@ -104,17 +104,17 @@ skill-ln report-pers unpack <file.zip> [--out <dir>]
 
 ## 6. Official Report Designer Development Guide (Release 2026.12)
 
-Full text of *Infor LN Report Designer Development Guide (Cloud and On-premises)* (59 pages, Release 2026.12):
+Full text of *Infor LN Report Designer Development Guide (Cloud and On-premises)* (59 pages, Release 2026.12). Query any chapter via `skill-ln doc-search "<topic>" --skill studio --dir report_designer`:
 
-| # | Chapter | Key Topics | Reference |
+| # | Chapter | Key Topics | KB Path |
 |---|---|---|---|
-| 1 | About this guide | Scope, audience, related guides | [report_designer/ch01_about_this_guide.md](report_designer/ch01_about_this_guide.md) |
-| 2 | Introduction | LNUI Report Designer overview and concepts | [report_designer/ch02_introduction.md](report_designer/ch02_introduction.md) |
-| 3 | General tasks | Opening, saving, previewing, managing layouts | [report_designer/ch03_general_tasks.md](report_designer/ch03_general_tasks.md) |
-| 4 | Personalizing reports - basics | Page properties, fields, labels, formatting, sort order | [report_designer/ch04_personalizing_reports_basics.md](report_designer/ch04_personalizing_reports_basics.md) |
-| 5 | Personalizing reports - advanced | Expressions, datasets, conditions, custom formulas | [report_designer/ch05_personalizing_reports_advanced.md](report_designer/ch05_personalizing_reports_advanced.md) |
-| 6 | Troubleshooting in the Report Designer | Common diagnostics and resolution steps | [report_designer/ch06_troubleshooting_in_the_report_designer.md](report_designer/ch06_troubleshooting_in_the_report_designer.md) |
-| 7 | Copying or deploying personalizations | Exporting, importing, copying across levels | [report_designer/ch07_copying_or_deploying_personalizations.md](report_designer/ch07_copying_or_deploying_personalizations.md) |
-| 8 | Exporting to Excel | Excel export layout rules and cell mapping | [report_designer/ch08_exporting_to_excel.md](report_designer/ch08_exporting_to_excel.md) |
-| 9 | New report creation | Creating reports from scratch in Report Designer | [report_designer/ch09_new_report_creation.md](report_designer/ch09_new_report_creation.md) |
+| 1 | About this guide | Scope, audience, related guides | `report_designer/ch01_about_this_guide.md` |
+| 2 | Introduction | LNUI Report Designer overview and concepts | `report_designer/ch02_introduction.md` |
+| 3 | General tasks | Opening, saving, previewing, managing layouts | `report_designer/ch03_general_tasks.md` |
+| 4 | Personalizing reports - basics | Page properties, fields, labels, formatting, sort order | `report_designer/ch04_personalizing_reports_basics.md` |
+| 5 | Personalizing reports - advanced | Expressions, datasets, conditions, custom formulas | `report_designer/ch05_personalizing_reports_advanced.md` |
+| 6 | Troubleshooting in the Report Designer | Common diagnostics and resolution steps | `report_designer/ch06_troubleshooting_in_the_report_designer.md` |
+| 7 | Copying or deploying personalizations | Exporting, importing, copying across levels | `report_designer/ch07_copying_or_deploying_personalizations.md` |
+| 8 | Exporting to Excel | Excel export layout rules and cell mapping | `report_designer/ch08_exporting_to_excel.md` |
+| 9 | New report creation | Creating reports from scratch in Report Designer | `report_designer/ch09_new_report_creation.md` |
 

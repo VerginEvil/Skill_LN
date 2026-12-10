@@ -1,6 +1,6 @@
 # Baan 4GL Coding Standards, Anti-Patterns & Runtime Caveats (Router Hub)
 
-> **Reference Documents**: [Dev Tools Chapter 2](../dev_tools/ch02_overview_of_software_components.md) | [Dev Tools Chapter 3](../dev_tools/ch03_data_dictionaries.md) | [Dev Tools Chapter 5](../dev_tools/ch05_software_development_procedures.md) | [SQL Query Optimization](03_sql_query_optimization_and_transactions.md) | [Data Model & Domain Design](04_data_model_and_domain_design.md)  
+> **Reference Documents**: [SQL Query Optimization](03_sql_query_optimization_and_transactions.md) | [Data Model & Domain Design](04_data_model_and_domain_design.md) | Deep KB: `skill-ln doc-search "<topic>" --dir dev_tools` (Chapters 2, 3, 5)  
 > **Scope**: Language-level 4GL fundamentals, buffer protection, array mechanics, and bshell runtime caveats for LN Cloud and On-Premises environments.
 
 Open **only** the pillar matching your task:

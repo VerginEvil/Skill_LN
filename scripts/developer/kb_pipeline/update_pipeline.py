@@ -110,7 +110,7 @@ def prune_stale(dst_root: Path, expected: set[Path]) -> list[Path]:
 
 def git_change_summary(repo: Path, limit: int = 40) -> list[str]:
     try:
-        proc = subprocess.run(["git", "status", "--short", "--", "erp-ln-progguide", "ln_studio_skill", "docs"],
+        proc = subprocess.run(["git", "status", "--short", "--", "knowledge", ".agents/skills", "docs"],
                               capture_output=True, text=True, cwd=str(repo), timeout=120)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -232,7 +232,7 @@ def run_pipeline(args) -> int:
         after["total"] - before["total"], time.time() - t0))
     changes = git_change_summary(repo)
     if changes:
-        print("git changes (erp-ln-progguide/ln_studio_skill/docs):")
+        print("git changes (knowledge/.agents/skills/docs):")
         for line in changes:
             print("  %s" % line)
     print("pipeline: DONE")
@@ -242,7 +242,7 @@ def run_pipeline(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Update the ERP LN skill from update/ artifacts.")
     ap.add_argument("--update-dir", default="update")
-    ap.add_argument("--skill-dir", default=".agents/skills/erp-ln-progguide")
+    ap.add_argument("--skill-dir", default="knowledge/progguide")
     ap.add_argument("--output-dir", default=None,
                     help="alias for --skill-dir (ticket 01 CLI contract)")
     ap.add_argument("--workdir", default=None)

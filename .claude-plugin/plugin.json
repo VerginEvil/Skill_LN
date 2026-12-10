@@ -1,0 +1,28 @@
+{
+  "name": "skill-ln",
+  "version": "3.0.0",
+  "description": "Infor ERP LN / Baan 4GL programmer's guide, 26-rule static 4GL auditor, and headless Infor LN Studio 10.8 automation & 32-tool MCP server.",
+  "author": {
+    "name": "Skill_LN Team"
+  },
+  "homepage": "https://github.com/VerginEvil/Skill_LN",
+  "license": "MIT",
+  "keywords": [
+    "infor-ln",
+    "baan-4gl",
+    "erp-ln",
+    "dal2",
+    "mcp"
+  ],
+  "skills": [
+    "./.agents/skills"
+  ],
+  "mcpServers": {
+    "infor-ln-studio": {
+      "command": "skill-ln",
+      "args": [
+        "mcp-stdio"
+      ]
+    }
+  }
+}

@@ -18,13 +18,13 @@ class TestReadmeLinks(unittest.TestCase):
             here.parents[3],
         )
 
-        def _skill_readme(name: str) -> Path:
-            return cls.repo_root / ".agents" / "skills" / name / "README.md"
+        def _skill_doc(name: str) -> Path:
+            return cls.repo_root / "docs" / "skills" / f"{name}.md"
 
         cls.readme_files = [
             cls.repo_root / "README.md",
-            _skill_readme("ln_studio_skill"),
-            _skill_readme("erp-ln-progguide"),
+            _skill_doc("ln-studio"),
+            _skill_doc("erp-ln-progguide"),
         ]
 
     def _slugify_heading(self, text: str) -> str:

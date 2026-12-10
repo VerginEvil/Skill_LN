@@ -26,4 +26,4 @@ Source PDF: `Infor LN Studio IntegrationDevelopment Guide (Cloud andOn-premises)
 
 - Extension Modeler BOD/BDE hook macros: [bod_bde_extension_point.md](extensions/bod_bde_extension_point.md)
 - Cloud BOD/BDE Public Interfaces: [PUBLIC_INTERFACES_INDEX.md](PUBLIC_INTERFACES_INDEX.md)
-- LN Studio Workbench & Activities: [STUDIO_INDEX.md](../../ln_studio_skill/references/STUDIO_INDEX.md)
+- LN Studio Workbench & Activities: [STUDIO_INDEX.md](../../studio/references/STUDIO_INDEX.md)

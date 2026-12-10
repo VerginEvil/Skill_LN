@@ -97,16 +97,33 @@ fn escape_rust_string(s: &str) -> String {
         .replace('\t', "\\t")
 }
 
+fn emit_rerun_for_dir(dir: &PathBuf) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        println!("cargo:rerun-if-changed={}", path.display());
+        if path.is_dir() {
+            emit_rerun_for_dir(&path);
+        }
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let repo_root = manifest_dir.join("../../../");
 
-    let fn_db_path = repo_root.join(".agents/skills/erp-ln-progguide/index/functions_db.json");
-    let syntax_path = repo_root.join(".agents/skills/erp-ln-progguide/references/studio_syntax_completion.json");
+    let fn_db_path = repo_root.join("knowledge/progguide/index/functions_db.json");
+    let syntax_path = repo_root.join("knowledge/progguide/references/studio_syntax_completion.json");
 
     println!("cargo:rerun-if-changed={}", fn_db_path.display());
     println!("cargo:rerun-if-changed={}", syntax_path.display());
+
+    let embedded_skills_dir = repo_root.join(".agents/skills");
+    println!("cargo:rerun-if-changed={}", embedded_skills_dir.display());
+    emit_rerun_for_dir(&embedded_skills_dir);
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let dest_path = out_dir.join("codegen_kb.rs");

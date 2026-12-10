@@ -3,7 +3,7 @@
 [![CI](https://github.com/VerginEvil/Skill_LN/actions/workflows/ci.yml/badge.svg)](https://github.com/VerginEvil/Skill_LN/actions/workflows/ci.yml)
 [![Releases](https://img.shields.io/github/v/release/VerginEvil/Skill_LN?style=flat&logo=github)](https://github.com/VerginEvil/Skill_LN/releases)
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20Build%200640-0052CC?style=flat)](https://www.infor.com)
-[![MCP Server](https://img.shields.io/badge/MCP-28%20Tools-FF6F00?style=flat)](.agents/skills/ln_studio_skill/README.md#5-stage-lifecycle-matrix)
+[![MCP Server](https://img.shields.io/badge/MCP-32%20Tools-FF6F00?style=flat)](docs/skills/ln-studio.md#5-stage-lifecycle-matrix)
 [![Rust Binary](https://img.shields.io/badge/CLI-skill--ln%20Rust-DEA584?style=flat)](#end-to-end-system-architecture)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat)](LICENSE)
 
@@ -12,20 +12,22 @@
 
 ---
 
-### 📦 Pre-Packaged Release Bundles
-Download standalone zip packages and native Windows x64 binary ready for immediate use without cloning the full repository:  
+### 📦 Pre-Packaged Release Bundles (v3.0.0)
+Download standalone binaries, single-file SQLite KB (`ln-kb.db`), SHA256 checksums, or lightweight skill zips without cloning the full repository:  
 [⚡ **skill-ln.exe (Windows x64)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/skill-ln.exe) • 
-[📚 **Guide & Knowledge (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v2.0.0/erp-ln-progguide-v2.0.0.zip) • 
-[🛠 **Studio Skill & MCP Docs (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v2.0.0/ln_studio_skill-v2.0.0.zip) • 
-[🎨 **VS Code Grammar (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v2.0.0/skill-ln-vscode-v2.0.0.zip) • 
+[🗄️ **SQLite FTS5 KB (`ln-kb.db`)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/ln-kb.db) • 
+[🔐 **SHA256SUMS.txt**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/SHA256SUMS.txt) • 
+[📚 **Light Progguide Skill (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.0.0/erp-ln-progguide-v3.0.0.zip) • 
+[🛠 **Light Studio Skill (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.0.0/ln-studio-v3.0.0.zip) • 
+[🎨 **VS Code Grammar (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.0.0/skill-ln-vscode-v3.0.0.zip) • 
 [🏷️ **All Release Notes**](CHANGELOG.md)
 
 ---
 
 ### ⚡ Quick Navigation
 [⚡ 60-Second Quick Start](#-60-second-quick-start) • 
-[🛠 Pillar 1: Studio MCP Skill](.agents/skills/ln_studio_skill/README.md) • 
-[📚 Pillar 2: 4GL Audit & Guide](.agents/skills/erp-ln-progguide/README.md) • 
+[🛠 Pillar 1: Studio MCP Skill](docs/skills/ln-studio.md) • 
+[📚 Pillar 2: 4GL Audit & Guide](docs/skills/erp-ln-progguide.md) • 
 [🎨 Pillar 3: VS Code Assets](export/vscode/README.md) • 
 [⚖️ Feature Matrix](#feature-matrix-eclipse-gui-vs-skill_ln-headless) • 
 [📖 Architecture Docs & ADRs](docs/)
@@ -36,7 +38,7 @@ Download standalone zip packages and native Windows x64 binary ready for immedia
 
 Skill_LN solves the high complexity, friction, and fragility of developing on **Infor ERP LN** by establishing three interconnected, enterprise-hardened pillars:
 
-| 🛠 [Pillar 1: Studio Automation & MCP](.agents/skills/ln_studio_skill/README.md) | 📚 [Pillar 2: Knowledge Base & Linter](.agents/skills/erp-ln-progguide/README.md) | 🎨 [Pillar 3: VS Code Assets](export/vscode/README.md) |
+| 🛠 [Pillar 1: Studio Automation & MCP](docs/skills/ln-studio.md) | 📚 [Pillar 2: Knowledge Base & Linter](docs/skills/erp-ln-progguide.md) | 🎨 [Pillar 3: VS Code Assets](export/vscode/README.md) |
 |---|---|---|
 | **Headless JCA & AI Agent Orchestration** | **5,700+ Pages Reference & Static Linter** | **Production IDE Language Pack** |
 | • Native Rust `skill-ln` CLI (Single Source of Truth) | • 5,700+ Pages Converted Markdown | • TextMate Syntax Grammar (`.tmLanguage.json`) |
@@ -44,11 +46,11 @@ Skill_LN solves the high complexity, friction, and fragility of developing on **
 | • Remote Server Explorers & `.reference/` DD Sync | • Static Linter (`skill-ln audit-4gl`) | • Language Configuration (Folding/Pairs) |
 | • 12-Component Single-Line TDE XML Generators | • 26 AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
 | • Pre-Commit SCM, `deploy-test`, `VSC`, `sync-activity` | • 6 Architectural Cookbooks (DAL2, SoC) | • Ready to Package into VSIX / Language Server |
-| • Schema-Driven Stdio MCP Server (28 `schemars` Tools) | • Multi-Skill Search (`fn-search` / `doc-search`) | • Full Preprocessor & Embedded SQL Support |
+| • Schema-Driven Stdio MCP Server (32 `schemars` Tools) | • Multi-Skill Search (`fn-search` / `doc-search`) | • Full Preprocessor & Embedded SQL Support |
 
-1. **[Infor LN Studio Automation Toolset & Native MCP Server](.agents/skills/ln_studio_skill/README.md)** (`.agents/skills/ln_studio_skill/` & `rust/`):  
-   Native Rust CLI/MCP single binary (`skill-ln`, 28 `schemars`-validated Stdio MCP tools) with zero runtime Python or Java dependency ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md)).
-2. **[Baan 4GL Programmer's Guide, Dev Tools & Standalone Audit Engine](.agents/skills/erp-ln-progguide/README.md)** (`.agents/skills/erp-ln-progguide/`):  
+1. **[Infor LN Studio Automation Toolset & Native MCP Server](docs/skills/ln-studio.md)** (`.agents/skills/ln-studio/`, `knowledge/studio/` & `rust/`):  
+   Native Rust CLI/MCP single binary (`skill-ln`, 32 `schemars`-validated Stdio MCP tools) with zero runtime Python or Java dependency ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md)).
+2. **[Baan 4GL Programmer's Guide, Dev Tools & Standalone Audit Engine](docs/skills/erp-ln-progguide.md)** (`.agents/skills/erp-ln-progguide/` & `knowledge/progguide/`):  
    Over 5,700 converted Markdown reference pages covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, **1,896 public interfaces / process extensions** (Cloud `102026` through `2027.01` + On-Premises ES 10.8 availability matrix), Release `2026.12` Extensions, OData REST APIs (`ttadv2570m700`), Studio Integration (`BII` / BOD / BDE), AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools, a 6-part Best Practices Cookbook suite, official Studio script templates, and the native Rust **4GL & DAL Audit Engine** (`skill-ln audit-4gl` via `ln-linter`) enforcing 26 static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md), [ADR 0029](docs/adr/0029-kb-2026-12-update-and-toc-pdf-etl.md)).
 3. **[VS Code Extension Production-Ready Assets](export/vscode/README.md)** (`export/vscode/`):  
    Production-grade TextMate grammar (`tmLanguage.json`), 19 rich code snippets (`.code-snippets`), language configuration, and hover/completion catalog covering 2,491 symbols, ready for immediate packaging into VS Code extensions or language servers.
@@ -157,7 +159,7 @@ flowchart TD
 | **Extension Modeler Boundary** | ❌ Confusing SCM error when checking out extensions | ✅ Authoritative guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md)) & local hook extractor |
 | **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 25-rule 4GL linter |
 | **Post-Commit VRC Sync** | ❌ Manual re-fetch risking overwrite of local edits | ✅ `sync-activity` refreshes committed files keeping `Dirty`/`CheckedOut` edits |
-| **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 28 `schemars` tools (`skill-ln mcp-stdio`) |
+| **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 32 `schemars` tools (`skill-ln mcp-stdio`) |
 
 ---
 
@@ -181,19 +183,20 @@ skill-ln login --workspace PRD_ENV --status
 *Validates HTTPS BDE connectivity, refreshes OAuth2 tokens silently when possible, syncs Eclipse `cloudenv`/`connectivity.prefs`, and caches credentials at `~/.ln_studio/tokens/`.*
 
 ### Step 3: Launch Native AI Agent MCP Server
-Connect your AI Coding Agent (Claude Desktop, Cursor, Antigravity) to Infor LN via 28 Stdio MCP tools:
+Connect your AI Coding Agent (Claude Desktop, Cursor, Antigravity) to Infor LN via 32 Stdio MCP tools:
 ```bash
 skill-ln mcp-setup --client claude --apply
 # or
 skill-ln mcp-setup --client cursor --apply
 ```
-👉 *See the [AI Agent Configuration Matrix](.agents/skills/ln_studio_skill/README.md#ai-agent-configuration-matrix) for ready-to-copy JSON configuration blocks.*
+👉 *See the [AI Agent Configuration Matrix](docs/skills/ln-studio.md#ai-agent-configuration-matrix) for ready-to-copy JSON configuration blocks.*
 
 ---
 
 ## What's New in Recent Major Updates
 
-- **100% Native Rust Single Source of Truth (`skill-ln`) ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md))**: Retired Python runtime parity under `.agents/skills/`, introduced `schemars`-driven 28-tool MCP schema validation + `export-mcp-schema`, multi-skill `doc-search` (`progguide`/`studio`/`all`), Pure-Rust golden fixtures, and automated Windows x64 `skill-ln.exe` release packaging.
+- **Zero-Clone Distribution, Single-File SQLite KB & 32 MCP Tools ([ADR 0031](docs/adr/0031-production-grade-skill-distribution-and-sqlite-kb.md))**: Split heavy `knowledge/` corpus from lightweight embedded skills (~205 KB, 32 files), normalized `ln-studio` naming, added `ln-kb.db` SQLite FTS5 bundling (`kb-build`, `kb-sync --from-file`, `doc-read`), offline `skill-install` + `doctor`, Safe JSON Merge `mcp-setup`, `install.ps1`/`install.sh` with SHA256 verification, `skills.sh.json` + `.claude-plugin/plugin.json`, and 4 new MCP KB/auditor tools (`ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl`).
+- **100% Native Rust Single Source of Truth (`skill-ln`) ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md))**: Retired Python runtime parity under `.agents/skills/`, introduced `schemars`-driven MCP schema validation + `export-mcp-schema`, multi-skill `doc-search` (`progguide`/`studio`/`all`), Pure-Rust golden fixtures, and automated multi-OS release packaging.
 - **Label Parity, Cloud SCM & VRC Sync Hardening ([ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Single-Line TDE XML invariant, parameterized `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` stripping, Activity-Based Cloud SCM detection, seamless `DR_Create -> CheckOut -> Put/CheckIn`, `VSC.executeVSC`, and post-End-Activity `sync-activity`.
 - **Enterprise Safety Hardening**: Authoritative Extension Modeler read-only guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md)) and hard-blocked human commit gates ([ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md)).
 
@@ -223,9 +226,9 @@ skill-ln mcp-setup --client cursor --apply
 
 ---
 
-## Pillar 1: Infor LN Studio Automation & MCP Skill (`ln_studio_skill`)
+## Pillar 1: Infor LN Studio Automation & MCP Skill (`ln-studio`)
 
-Located in [`.agents/skills/ln_studio_skill/`](.agents/skills/ln_studio_skill/README.md).
+Located in [`.agents/skills/ln-studio/`](docs/skills/ln-studio.md).
 
 ### Key Capabilities
 - **Headless JCA 1.6 Connectivity**: Connects directly to Infor LN Enterprise Server / CloudSuite via native Rust HTTPS BDE XML (`ln-jca`, zero JDK required).
@@ -284,14 +287,14 @@ skill-ln deploy-test --type table --name txcmg011 --mode compile-only --activity
 skill-ln prepare-end-activity --activity ACT_DEV_001
 ```
 
-👉 *See the full [ln_studio_skill README](.agents/skills/ln_studio_skill/README.md) for detailed CLI commands, schema specifications, and MCP configuration.*
+👉 *See the full [ln-studio Guide](docs/skills/ln-studio.md) for detailed CLI commands, schema specifications, and MCP configuration.*
 </details>
 
 ---
 
 ## Pillar 2: Programmer's Guide, Dev Tools & Audit Engine (`erp-ln-progguide`)
 
-Located in [`.agents/skills/erp-ln-progguide/`](.agents/skills/erp-ln-progguide/README.md).
+Located in [`.agents/skills/erp-ln-progguide/`](docs/skills/erp-ln-progguide.md) (backed by `knowledge/progguide/`).
 
 ### Key Capabilities
 - **5,700+ Reference Pages**: Comprehensive Markdown reference covering bshell functions, SQL, Extension Modeler, public interfaces, and dev tools.
@@ -330,7 +333,7 @@ Located in [`.agents/skills/erp-ln-progguide/`](.agents/skills/erp-ln-progguide/
 5. [`05_session_and_mmt_patterns.md`](.agents/skills/erp-ln-progguide/references/best_practices/05_session_and_mmt_patterns.md): Session types 1-4, MMT Controller & Satellite synchronization.
 6. [`06_4gl_coding_standards_and_caveats.md`](.agents/skills/erp-ln-progguide/references/best_practices/06_4gl_coding_standards_and_caveats.md): Domains vs primitives, buffer collision prevention, float equality caveats (`double.cmp`), 1-based arrays.
 
-👉 *See the full [erp-ln-progguide README](.agents/skills/erp-ln-progguide/README.md) for detailed reference documentation and audit engine usage.*
+👉 *See the full [erp-ln-progguide Guide](docs/skills/erp-ln-progguide.md) for detailed reference documentation and audit engine usage.*
 </details>
 
 ---
@@ -346,26 +349,70 @@ Located in [`export/vscode/`](export/vscode/README.md). Ready-to-use artifacts f
 
 ---
 
-## Installation & Agent Configuration
+## Zero-Clone Installation & Agent Setup
 
-Copy or link the skill folders to your agent's configuration directory:
+Install `skill-ln`, lightweight embedded skills (~205 KB), and the single-file SQLite knowledge base (`ln-kb.db`) without cloning the repository:
 
-| Agent Platform | Reference & Audit Skill (`erp-ln-progguide`) | Studio Assistant Skill (`ln_studio_skill`) |
+### 1. One-Liner Installers (with SHA256 Verification)
+```powershell
+# Windows PowerShell (installs binary to %LOCALAPPDATA%\skill-ln\bin, verifies SHA256, syncs ln-kb.db, runs doctor)
+irm https://raw.githubusercontent.com/VerginEvil/Skill_LN/main/install.ps1 | iex
+
+# If PowerShell ExecutionPolicy blocks local scripts, download and run with -ExecutionPolicy Bypass:
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/VerginEvil/Skill_LN/main/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Agent antigravity
+```
+
+```sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/VerginEvil/Skill_LN/main/install.sh | sh
+```
+
+### 2. Install Lightweight Skills & Register MCP (Offline-Ready)
+```bash
+# Extract embedded lightweight skills (also auto-migrates legacy ln_studio_skill/)
+skill-ln skill-install --agent antigravity --global   # or claude | cursor | gemini | standard
+
+# Register MCP server safely (merges only 'infor-ln-studio' into existing config)
+skill-ln mcp-setup --client claude --apply
+skill-ln doctor
+```
+
+### 3. Ecosystem Package Managers (`vercel-labs/skills` & Claude Code)
+```bash
+# Install lightweight skills via vercel-labs/skills (skills.sh.json)
+npx skills add VerginEvil/Skill_LN
+
+# Or add as a Claude Code plugin (.claude-plugin/plugin.json)
+```
+
+### 4. Manual ZIP & Air-Gapped / Firewall Fallback (Enterprise Windows)
+If corporate firewall, proxy, or PowerShell policy blocks bootstrap scripts:
+1. Download `skill-ln-v3.0.0-x86_64-pc-windows-msvc.zip`, `ln-kb.db`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/VerginEvil/Skill_LN/releases/latest).
+2. Verify SHA256 in PowerShell: `Get-FileHash .\skill-ln-v3.0.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256` and `Get-FileHash .\ln-kb.db -Algorithm SHA256`.
+3. Extract `skill-ln.exe` to a folder on `PATH` (e.g. `%LOCALAPPDATA%\skill-ln\bin`), then run:
+```powershell
+skill-ln kb-sync --from-file .\ln-kb.db
+skill-ln skill-install --agent antigravity --global
+skill-ln doctor
+```
+
+| Agent Platform | Reference & Audit Skill (`erp-ln-progguide`) | Studio Assistant Skill (`ln-studio`) |
 |---|---|---|
-| **Claude Code** | `~/.claude/skills/erp-ln-progguide/` | `~/.claude/skills/ln_studio_skill/` |
-| **OpenClaw** | `~/.openclaw/skills/erp-ln-progguide/` | `~/.openclaw/skills/ln_studio_skill/` |
-| **Cursor** | `.cursor/skills/erp-ln-progguide/` | `.cursor/skills/ln_studio_skill/` |
-| **Antigravity (Global Cache)** | `~/.gemini/config/skills/erp-ln-progguide/` | `~/.gemini/config/skills/ln_studio_skill/` |
-| **Antigravity (Home Repo Workspace)** | `.agents/skills/erp-ln-progguide/` | `.agents/skills/ln_studio_skill/` |
+| **Claude Code** | `~/.claude/skills/erp-ln-progguide/` | `~/.claude/skills/ln-studio/` |
+| **OpenClaw** | `~/.openclaw/skills/erp-ln-progguide/` | `~/.openclaw/skills/ln-studio/` |
+| **Cursor** | `.cursor/skills/erp-ln-progguide/` | `.cursor/skills/ln-studio/` |
+| **Antigravity (Global Cache)** | `~/.gemini/config/skills/erp-ln-progguide/` | `~/.gemini/config/skills/ln-studio/` |
+| **Antigravity (Home Repo Workspace)** | `.agents/skills/erp-ln-progguide/` | `.agents/skills/ln-studio/` |
 
 ---
 
 ## Automated Test Suite
 
-The repository includes an automated 4-pillar verification gateway combining hermetic Rust workspace tests + `clippy`, `skill-ln` black-box checks, `schemars` 28-tool parity verification, and Dev/CI Python tests (`scripts/tests/`):
+The repository includes an automated verification gateway combining hermetic Rust workspace tests + `clippy`, `skill-ln` black-box checks, `schemars` 32-tool parity verification, manifest version sync, and Dev/CI Python tests (`scripts/tests/`):
 
 ```bash
-# Run unified repository checks (syntax, layout, lint, hygiene, 28-tool parity, Clippy, Rust + Dev/CI Python tests) and sync skills:
+# Run unified repository checks (syntax, layout, lint, hygiene, 32-tool parity, manifests, Clippy, Rust + Dev/CI Python tests) and sync skills:
 python scripts/run_checks.py --sync-skill
 ```
 
@@ -383,7 +430,10 @@ python scripts/run_checks.py --sync-skill
 [PASS] Hygiene scan clean.
 
 === [3c/5] Checking Rust-to-Doc MCP Schema Parity ===
-[PASS] Rust-to-Doc MCP schema parity verified (28 tools exported & documented).
+[PASS] Rust-to-Doc MCP schema parity verified (32 tools exported & documented).
+
+=== [3d/5] Checking Ecosystem Manifests & Version Sync Gate ===
+[PASS] Ecosystem manifests & version sync verified (v3.0.0, skills=['erp-ln-progguide', 'ln-studio']).
 
 === [4/4] Running Rust Core & Dev/CI Test Suites ===
 [PASS] Full verification suite passed cleanly.
@@ -409,20 +459,21 @@ Skill_LN/
 │   ├── crates/                       # ln-auth, ln-daemon, ln-eclipse-compat, ln-jca, ln-kb, ln-linter, ln-model, ln-scm, ln-verify
 │   └── bins/skill-ln/                # Native CLI, 28-tool schemars MCP server & schema exporter
 │
-├── .agents/                          # Antigravity-first workspace rules & pure-data skills
+├── .agents/                          # Antigravity-first workspace rules & lightweight skills
 │   ├── rules/                        # Modular progressive-disclosure rules (always_on / model_decision)
 │   └── skills/
-│       ├── ln_studio_skill/          # PILLAR 1: Infor LN Studio Documentation & Templates
-│       │   ├── README.md             # Toolset & MCP documentation
+│       ├── ln-studio/                # PILLAR 1: Lightweight Studio CLI/MCP Skill & Templates
 │       │   ├── SKILL.md              # AI agent skill definition (<= 80 lines)
-│       │   ├── references/           # CLI, MCP, Schema, XML, Studio Guide & UI Script docs
+│       │   ├── references/           # CLI, MCP, Schema, XML & Report Designer quick guides
 │       │   └── templates/            # Component YAML & XML authoring templates
-│       └── erp-ln-progguide/         # PILLAR 2: Programmer's Guide Knowledge Base
-│           ├── README.md             # Static Linter & Knowledge Base platform documentation
+│       └── erp-ln-progguide/         # PILLAR 2: Lightweight 4GL Cookbooks & Script Templates
 │           ├── SKILL.md              # AI agent skill definition (<= 80 lines)
-│           ├── index/                # 2,266 bshell functions database (functions_db.json)
-│           ├── references/           # 5,700+ MD pages, 6 cookbooks, 13 dev tools ch
+│           ├── references/           # 6 Cookbooks (01-06d) & Studio Syntax Completion
 │           └── templates/            # Official Studio script templates
+│
+├── knowledge/                        # Full Infor LN Knowledge Base (5,100+ MD pages & JSON DBs)
+│   ├── progguide/                    # functions_db.json, guide, sql, extensions, odata, integration, public_interfaces, afs, dev_tools
+│   └── studio/                       # Studio App/Admin (2026.12) & Report Designer full manuals
 │
 ├── export/vscode/                    # PILLAR 3: VS Code Extension Production Assets
 │   ├── README.md                     # VS Code package wiring guide

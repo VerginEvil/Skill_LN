@@ -1,0 +1,17 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "notGrouped": "bottom",
+  "paths": [
+    "./.agents/skills"
+  ],
+  "groupings": [
+    {
+      "title": "Infor ERP LN Development & Studio Automation",
+      "description": "Production-grade Baan 4GL / DAL 2 / Extension Modeler coding guide and headless Infor LN Studio 10.8 SCM/MCP toolchain.",
+      "skills": [
+        "erp-ln-progguide",
+        "ln-studio"
+      ]
+    }
+  ]
+}

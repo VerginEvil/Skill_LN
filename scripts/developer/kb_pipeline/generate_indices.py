@@ -2,11 +2,11 @@
 """Regenerate search indices for the ERP LN skills.
 
 Usage:
-    python scripts/developer/kb_pipeline/generate_indices.py [--skill-dir erp-ln-progguide]
+    python scripts/developer/kb_pipeline/generate_indices.py [--skill-dir knowledge/progguide]
         [--edition 25082026] [--pages 2361]
         [--source-pdf "Infor LN Public Interfaces & Process Extensions Reference Guide (Cloud) 25082026.pdf"]
 
-    python scripts/developer/kb_pipeline/generate_indices.py --skill-dir ln_studio_skill
+    python scripts/developer/kb_pipeline/generate_indices.py --skill-dir knowledge/studio
 
 Regenerates (standard library only):
     index/INDEX.tsv                          every reference page: path TAB title
@@ -227,7 +227,7 @@ def generate_public_interfaces_index(skill: Path, edition: str, pages: int,
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Regenerate skill indices.")
-    ap.add_argument("--skill-dir", default=".agents/skills/erp-ln-progguide")
+    ap.add_argument("--skill-dir", default="knowledge/progguide")
     ap.add_argument("--edition", default="25082026")
     ap.add_argument("--pages", type=int, default=2361)
     ap.add_argument("--source-pdf",
@@ -241,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     print("INDEX.tsv: %d pages" % n_pages)
 
     # Progguide-only catalogs: regenerate only when the source trees exist,
-    # so `--skill-dir ln_studio_skill` yields INDEX.tsv alone.
+    # so `--skill-dir knowledge/studio` yields INDEX.tsv alone.
     if (skill / "references" / "guide").is_dir():
         func_index, n_funcs = generate_function_index(skill)
         (skill / "references" / "FUNCTION_INDEX.md").write_text(func_index, encoding="utf-8")
