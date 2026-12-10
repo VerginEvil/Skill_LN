@@ -27,6 +27,7 @@ pub const DEPENDENCY_ORDER: &[&str] = &[
     "message",
     "question",
     "additional",
+    "businessobject",
     "extension",
 ];
 
@@ -1144,6 +1145,7 @@ pub fn get_component_type_from_extension(ext: &str) -> Option<String> {
         ".qst" | ".que" => Some("question".to_string()),
         ".fnc" | ".fun" => Some("function".to_string()),
         ".add" => Some("additional".to_string()),
+        ".bus" => Some("businessobject".to_string()),
         _ => None,
     }
 }

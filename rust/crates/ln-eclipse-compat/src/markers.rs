@@ -1,12 +1,14 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Cursor, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const VERSION: u32 = 3;
+pub const LN_PROBLEM_MARKER_TYPE: &str = "com.infor.ln.studio.common.core.problem";
 
 #[derive(Error, Debug)]
 pub enum MarkerError {
@@ -77,6 +79,68 @@ pub struct ProblemMarker {
     pub attributes: HashMap<String, AttributeValue>,
 }
 
+impl ProblemMarker {
+    /// Builds an Eclipse `com.infor.ln.studio.common.core.problem` (`Script Problem`) marker
+    /// matching `BuildResultEntry.createMarker()`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_ln_script_problem(
+        id: u64,
+        resource_path: impl Into<String>,
+        scope_path: impl Into<String>,
+        line_number: i32,
+        severity: MarkerSeverity,
+        message: impl Into<String>,
+        context: Option<&str>,
+        creation_time: Option<u64>,
+    ) -> Self {
+        let res = resource_path.into();
+        let norm_res = if res.starts_with('/') {
+            res
+        } else {
+            format!("/{res}")
+        };
+        let clean_res = norm_res.trim_start_matches('/');
+        let file = if let Some(slash) = clean_res.find('/') {
+            clean_res[slash + 1..].to_string()
+        } else {
+            clean_res.to_string()
+        };
+        let msg = message.into();
+        let scope = scope_path.into();
+        let ts = creation_time.unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0)
+        });
+
+        let mut attributes = HashMap::new();
+        attributes.insert("severity".to_string(), AttributeValue::Int(severity.to_code()));
+        attributes.insert("scope".to_string(), AttributeValue::String(scope));
+        attributes.insert(
+            "sourceID".to_string(),
+            AttributeValue::String(context.unwrap_or("").to_string()),
+        );
+        attributes.insert("isScriptProblem".to_string(), AttributeValue::Bool(true));
+        attributes.insert("message".to_string(), AttributeValue::String(msg.clone()));
+        attributes.insert("lineNumber".to_string(), AttributeValue::Int(line_number));
+        attributes.insert("userEditable".to_string(), AttributeValue::Bool(false));
+
+        Self {
+            id,
+            marker_type: LN_PROBLEM_MARKER_TYPE.to_string(),
+            resource_path: norm_res,
+            file,
+            line_number,
+            severity,
+            message: msg,
+            is_script_problem: true,
+            creation_time: ts,
+            attributes,
+        }
+    }
+}
+
 /// In-memory representation of an Eclipse `.markers` file.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MarkersFile {
@@ -109,6 +173,36 @@ impl MarkersFile {
         let bytes = self.serialize()?;
         std::fs::write(path, bytes)?;
         Ok(())
+    }
+
+    /// Removes all `com.infor.ln.studio.common.core.problem` markers for `resource_path`
+    /// while leaving markers for other resources and non-LN marker types intact.
+    pub fn clear_markers_for_resource(&mut self, resource_path: &str) {
+        let target = resource_path.trim_start_matches('/');
+        self.markers.retain(|m| {
+            !(m.marker_type == LN_PROBLEM_MARKER_TYPE
+                && m.resource_path.trim_start_matches('/') == target)
+        });
+    }
+
+    /// Replaces `com.infor.ln.studio.common.core.problem` markers for `resource_path`
+    /// with `new_markers`, assigning monotonically unique marker IDs.
+    pub fn replace_markers_for_resource(
+        &mut self,
+        resource_path: &str,
+        mut new_markers: Vec<ProblemMarker>,
+    ) {
+        self.clear_markers_for_resource(resource_path);
+        let mut next_id = self.markers.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+        for m in &mut new_markers {
+            if m.id == 0 || self.markers.iter().any(|existing| existing.id == m.id) {
+                m.id = next_id;
+                next_id += 1;
+            } else {
+                next_id = next_id.max(m.id + 1);
+            }
+        }
+        self.markers.extend(new_markers);
     }
 
     /// Serializes to the exact MarkerReader_3 v3 binary format.
@@ -311,4 +405,23 @@ fn read_utf<R: Read>(r: &mut R) -> io::Result<String> {
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf)?;
     Ok(String::from_utf8_lossy(&buf).to_string())
+}
+
+/// Resolves `(Option<workspace_dir>, markers_file_path)` for an activity directory.
+/// When the activity lives inside an Eclipse workspace (parent contains `.metadata/`),
+/// markers live at `<ws>/.metadata/.plugins/org.eclipse.core.resources/.projects/<folder>/.markers`.
+pub fn resolve_markers_file_path(activity_dir: &Path) -> (Option<PathBuf>, PathBuf) {
+    if let (Some(ws_dir), Some(folder)) = (activity_dir.parent(), activity_dir.file_name()) {
+        if ws_dir.join(".metadata").is_dir() {
+            let meta_markers = ws_dir
+                .join(".metadata")
+                .join(".plugins")
+                .join("org.eclipse.core.resources")
+                .join(".projects")
+                .join(folder)
+                .join(".markers");
+            return (Some(ws_dir.to_path_buf()), meta_markers);
+        }
+    }
+    (None, activity_dir.join(".markers"))
 }

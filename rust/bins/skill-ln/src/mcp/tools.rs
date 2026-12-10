@@ -10,6 +10,7 @@ use ln_scm::activity::{
     move_activity_components, open_remote_activity, ComponentRef, CreateActivityOptions,
 };
 use ln_scm::build::{compile_component, deploy_test, prepare_end_activity};
+use ln_scm::save::{save_component, SaveComponentOptions};
 use ln_scm::code_intel::{
     compile_source_adhoc, get_call_hierarchy, get_related_script_components, open_declaration,
     search_server_pattern,
@@ -97,6 +98,10 @@ pub fn list_registered_tools() -> Vec<Value> {
             "ln_compile_component",
             "Compiles a single component on the LN server without checking it in.",
         ),
+        tool_entry::<SaveComponentArgs>(
+            "ln_save_component",
+            "Eclipse Ctrl+S save-build parity: Injects optional 4GL, fast pre-validates, runs DR_*.Put to Activity VRC preserving CheckedOut, compiles compilable types, syncs metadata/lock-safe .markers, and optionally runs VSC.",
+        ),
         tool_entry::<CheckinComponentArgs>(
             "ln_checkin_component",
             "Puts component and checks in with comment to update server and enable LN UI Cloud testing.",
@@ -151,7 +156,7 @@ pub fn list_registered_tools() -> Vec<Value> {
         ),
         tool_entry::<AdhocCompileArgs>(
             "ln_adhoc_compile",
-            "Ad-Hoc Server Compile via FglStudio.compileSource in SHOW mode (compiles 4GL code snippet directly on server bic6.2 without modifying workspace files or SCM state).",
+            "Ad-Hoc Server Compile via FglStudio.compileSource in BDE mode (compiles 4GL code snippet directly on server bic6.2 without modifying workspace files or SCM state).",
         ),
         tool_entry::<FnSearchArgs>(
             "ln_fn_search",
@@ -946,6 +951,79 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
         }
 
+        "ln_save_component" => {
+            let args = match parse_args::<SaveComponentArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let ctype = args.comp_type.trim();
+            let cname = args.name.trim();
+            if ctype.eq_ignore_ascii_case("extension")
+                || matches!(ctype.to_ascii_lowercase().as_str(), "ess" | "est" | "esb" | "esm" | "esr")
+                || is_extension_component(cname)
+            {
+                return mcp_err(
+                    name,
+                    &format!(
+                        "[GET_ONLY_EXTENSION] Extension Modeler Rule (ADR 0006): '{cname}' cannot be saved or checked out via LN Studio SCM. Use LN UI session ttext1500m000 (Agent Guide-and-Paste Protocol)."
+                    ),
+                );
+            }
+            if args.mock {
+                return mcp_ok(
+                    name,
+                    json!({
+                        "success": true,
+                        "type": ctype,
+                        "name": cname,
+                        "checked_out": true,
+                        "errors_count": 0,
+                        "warnings_count": 0
+                    }),
+                    "Component saved and compiled (mock)",
+                );
+            }
+            let source_code = if let Some(sf) = trim_opt(&args.source_file) {
+                match std::fs::read_to_string(sf) {
+                    Ok(s) => Some(s),
+                    Err(e) => return mcp_err(name, &format!("Failed reading source_file '{sf}': {e}")),
+                }
+            } else {
+                args.source_code.clone()
+            };
+            let act_str = args.activity.trim();
+            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &e),
+            };
+            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
+            let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
+            let opts = SaveComponentOptions {
+                comp_type: ctype.to_string(),
+                comp_name: cname.to_string(),
+                source_code,
+                auto_checkout: args.auto_checkout,
+                strict: args.strict,
+                vsc: args.vsc,
+                audit: args.audit,
+                online_precheck: args.online_precheck,
+                no_dependents: args.no_dependents,
+            };
+            let res = save_component(&client, &dir, &proj_name, &opts).await;
+            let _ = client.disconnect_all().await;
+            match res {
+                Ok(sr) => {
+                    let msg = sr.message.clone();
+                    if sr.success {
+                        mcp_ok(name, json!(sr), &msg)
+                    } else {
+                        format_mcp_response(make_envelope(name, json!(sr), &msg, "error"), true)
+                    }
+                }
+                Err(e) => mcp_err(name, &format!("save_component failed: {e}")),
+            }
+        }
+
         "ln_checkin_component" => {
             let args = match parse_args::<CheckinComponentArgs>(name, arguments) {
                 Ok(a) => a,
@@ -1563,7 +1641,18 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let res = compile_source_adhoc(&client, pkg, src, flags, &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
             match res {
-                Ok(c) => mcp_ok(name, json!(c), "Ad-hoc compilation completed"),
+                Ok(c) => {
+                    if c.success {
+                        mcp_ok(name, json!(c), "Ad-hoc compilation completed")
+                    } else {
+                        let msg = format!(
+                            "Ad-hoc compilation failed for package '{}' with {} error(s).",
+                            c.package_code,
+                            c.errors.len()
+                        );
+                        format_mcp_response(make_envelope(name, json!(c), &msg, "error"), true)
+                    }
+                }
                 Err(e) => mcp_err(name, &format!("compile_source_adhoc failed: {e}")),
             }
         }

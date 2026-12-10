@@ -160,3 +160,121 @@ async fn test_fglstudio_code_intel_mock_suite() {
     assert_eq!(rel_res.components[1].name, "itccom0001");
     assert_eq!(rel_res.components[1].comp_type, "include");
 }
+
+#[tokio::test]
+async fn test_compile_source_adhoc_bde_mode_default_flags_escaping_and_faults() {
+    use tempfile::tempdir;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let captured: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let cap_clone = captured.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            cap_clone.lock().await.push(req.clone());
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>3</conid></ConnectResponse>"
+            } else if req.contains("bdename=FglStudio") && req.contains("bdemethod=compileSource") {
+                assert!(req.contains("<compileSourceRequest>"), "Must execute in Bde mode (<compileSourceRequest>), got: {req}");
+                assert!(req_line.contains("conid=3"), "Must route via <project>_dev shared conid");
+                assert!(req.contains("<ActivityID>"), "Must include <ActivityID> when activity supplied");
+                if req.contains("<flags>-u</flags>") {
+                    "<FglStudio><compileResult/></FglStudio>"
+                } else if req.contains("invalid_code") {
+                    "<FglStudioResponse><DataArea><error><message>Can't open input file '2610'</message></error></DataArea></FglStudioResponse>"
+                } else if req.contains("basename_error") {
+                    "<FglStudio><compileResult rootFileName=\"c:\\bse\\tmp/tmp426480369\"><error source=\"tmp426480369\" line=\"4\">'undeclared' not declared</error><summary numberOfErrors=\"1\"/><bicCommand>bic6.2 -w ${BSE_TMP}/tmp426480369</bicCommand></compileResult></FglStudio>"
+                } else {
+                    assert!(req.contains("<flags>-w</flags>"), "Empty flags must default to -w so bic6.2 executes cleanly");
+                    assert!(req.contains("&lt;itccom0001&gt;"), "XML special chars in source must be entity-escaped");
+                    "<FglStudioResponse><DataArea><compileResult rootFileName=\"adhoc.4gl\"><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></FglStudioResponse>"
+                }
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_CI [PROJ_CI]");
+    std::fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    std::fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_CI [PROJ_CI]</name></projectDescription>").unwrap();
+    std::fs::write(act_dir.join(".settings/properties.index"), "activityUUID=uuid-ci-1\nDevelopmentTimeRepositoryAddress=PROJ_CI_dev\n").unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    // 1. Valid source with empty flags and XML chars (`<itccom0001>`)
+    let ok_res = compile_source_adhoc(
+        &client,
+        "tx",
+        "#include <itccom0001>\nfunction extern void ok() {}",
+        "",
+        "PROJ_CI",
+        Some(&act_dir),
+    )
+    .await
+    .unwrap();
+    assert!(ok_res.success);
+    assert!(ok_res.errors.is_empty());
+
+    // 2. Server fault without <compileResult> must report success=false
+    let err_res = compile_source_adhoc(
+        &client,
+        "tx",
+        "invalid_code",
+        "",
+        "PROJ_CI",
+        Some(&act_dir),
+    )
+    .await
+    .unwrap();
+    assert!(!err_res.success, "Fault response must never falsely report success=true");
+    assert!(!err_res.errors.is_empty());
+
+    // 3. Empty <compileResult/> with no bicCommand (e.g. -u flag rejected by bic6.2) must fail
+    let empty_res = compile_source_adhoc(
+        &client,
+        "tc",
+        "function extern void ok() {}",
+        "-u",
+        "PROJ_CI",
+        Some(&act_dir),
+    )
+    .await
+    .unwrap();
+    assert!(!empty_res.success, "Empty <compileResult/> without bicCommand must report success=false");
+    assert_eq!(empty_res.errors.len(), 1);
+    assert_eq!(empty_res.errors[0].code, "COMPILE_SOURCE_EMPTY_RESULT");
+
+    // 4. Full-path rootFileName vs basename source must set is_include=false
+    let base_res = compile_source_adhoc(
+        &client,
+        "tc",
+        "basename_error",
+        "",
+        "PROJ_CI",
+        Some(&act_dir),
+    )
+    .await
+    .unwrap();
+    assert!(!base_res.success);
+    assert_eq!(base_res.errors.len(), 1);
+    assert!(!base_res.errors[0].is_include, "Basename matching full-path rootFileName is not an #include");
+}

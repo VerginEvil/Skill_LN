@@ -46,7 +46,7 @@ async fn test_mcp_initialize_and_ping() {
 #[test]
 fn test_mcp_tools_list_schema_and_count() {
     let tools = list_registered_tools();
-    assert_eq!(tools.len(), 32, "Must expose exactly 32 MCP tools");
+    assert_eq!(tools.len(), 33, "Must expose exactly 33 MCP tools");
 
     let expected_tools = [
         "ln_list_environments",
@@ -63,6 +63,7 @@ fn test_mcp_tools_list_schema_and_count() {
         "ln_uncheckout_component",
         "ln_put_component",
         "ln_compile_component",
+        "ln_save_component",
         "ln_checkin_component",
         "ln_checkout_activity",
         "ln_checkin_activity",
@@ -101,11 +102,16 @@ async fn test_mcp_execute_tools_parity_and_envelope() {
     let text = res["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("workspaces"));
 
-    // 1b. ln_put_component & ln_compile_component (mock)
+    // 1b. ln_put_component, ln_compile_component & ln_save_component (mock + ADR 0006 block)
     let res_put = execute_tool("ln_put_component", &json!({"type": "library", "name": "txlib001", "activity": ".", "mock": true})).await;
     assert_eq!(res_put["isError"], false);
     let res_comp = execute_tool("ln_compile_component", &json!({"type": "library", "name": "txlib001", "activity": ".", "mock": true})).await;
     assert_eq!(res_comp["isError"], false);
+    let res_save = execute_tool("ln_save_component", &json!({"type": "library", "name": "txlib001", "activity": ".", "mock": true})).await;
+    assert_eq!(res_save["isError"], false);
+    let res_save_ext = execute_tool("ln_save_component", &json!({"type": "library", "name": "txesttcibd001", "activity": ".", "mock": true})).await;
+    assert_eq!(res_save_ext["isError"], true);
+    assert!(res_save_ext["content"][0]["text"].as_str().unwrap().contains("GET_ONLY_EXTENSION"));
 
     // 2. ln_explore_projects
     let res = execute_tool("ln_explore_projects", &json!({"mock": true})).await;
@@ -359,7 +365,8 @@ async fn start_mcp_mock_jca() -> (String, Arc<Mutex<McpMockJcaState>>) {
                                 ("SoftwareProject", "List") => "<SoftwareProjectListResponse><DataArea><SoftwareProject><projectName>LIVE_PROJ_88</projectName><projectDescription>Live Stateful Project</projectDescription><projectStatus>active</projectStatus><typeOfProject>standard</typeOfProject><Task><taskName>LIVE_TASK_99</taskName><taskStatus>opened</taskStatus><typeOfTask>feature</typeOfTask><assignedTo>u</assignedTo></Task></SoftwareProject></DataArea></SoftwareProjectListResponse>".to_string(),
                                 ("SoftwareProject_V2", "Show") => "<SoftwareProject_V2ShowResponse><DataArea><SoftwareProject_V2><projectName>LIVE_PROJ_88</projectName><projectDescription>Live Stateful Project</projectDescription><projectVersionID>B61O_a_ext</projectVersionID><developmentEnvironment>DEV</developmentEnvironment><developmentRepositoryAddress>LIVE_PROJ_88_dev</developmentRepositoryAddress><runtimeRepositoryAddress>LIVE_PROJ_88_rt</runtimeRepositoryAddress><integrationWithPMC>false</integrationWithPMC><Package>tx</Package><Task><taskName>LIVE_TASK_99</taskName><labelUUID>uuid-lbl-99</labelUUID><taskUUID>uuid-tsk-99</taskUUID><taskVersionID>1</taskVersionID><taskDescription>Live Task</taskDescription><typeOfTask>feature</typeOfTask><assignedTo>u</assignedTo><taskStatus>opened</taskStatus><taskSeverity>medium</taskSeverity><functionalChange>no</functionalChange></Task></SoftwareProject_V2></DataArea></SoftwareProject_V2ShowResponse>".to_string(),
                                 ("StudioComponent", "GetProjectSource") | ("StudioComponent", "GetActivitySource") => "<StudioComponentResponse><DataArea><DR_Table xmlns=\"http://www.infor.com/businessline/application/dr\" version=\"1.0\"><description>Item</description><name>tcibd001</name><Column><name>item</name></Column><Source><expression><![CDATA[function extern void dummy() {}]]></expression></Source></DR_Table></DataArea></StudioComponentResponse>".to_string(),
-                                ("FglStudio", "compileSource") => "<FglStudioShowResponse><DataArea><compileResult><summary totalErrors=\"0\" totalWarnings=\"0\"/></compileResult></DataArea></FglStudioShowResponse>".to_string(),
+                                ("FglStudio", "compileSource") => "<FglStudioResponse><DataArea><compileResult><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></FglStudioResponse>".to_string(),
+                                (_, "Compile") => format!("<{bde}ShowResponse><DataArea><compileResult rootFileName=\"ptxlib01\"><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></{bde}ShowResponse>"),
                                 (_, "GetRevisions") => "<FglStudioResponse><DataArea><revisions><revision number=\"7\" versionID=\"B61O_a_ext\" date=\"2026-01-01\" time=\"00:00:00\" author=\"dev\" comment=\"Live rev\" task=\"LIVE_TASK_99\"/></revisions></DataArea></FglStudioResponse>".to_string(),
                                 _ => format!("<{}Response><DataArea><Ok/></DataArea></{}Response>", bde, bde),
                             };
@@ -467,11 +474,42 @@ async fn test_mcp_tools_against_stateful_mock_jca_server() {
     .await;
     assert_eq!(res["isError"], false, "ln_version_diff failed: {:?}", res);
 
-    let st = state.lock().unwrap();
-    assert!(!st.non_numeric_conid_seen, "JCA server rejected non-numeric conid");
-    assert!(st.bde_calls.iter().any(|b| b == "SoftwareProject.List"));
-    assert!(st.bde_calls.iter().any(|b| b == "FglStudio.compileSource"));
-    assert!(st.disconnects >= 1, "Expected cleanup disconnect calls");
+    {
+        let st = state.lock().unwrap();
+        assert!(!st.non_numeric_conid_seen, "JCA server rejected non-numeric conid");
+        assert!(st.bde_calls.iter().any(|b| b == "SoftwareProject.List"));
+        assert!(st.bde_calls.iter().any(|b| b == "FglStudio.compileSource"));
+        assert!(st.disconnects >= 1, "Expected cleanup disconnect calls");
+    }
+
+    // 6. ln_save_component against stateful mock JCA server
+    std::fs::create_dir_all(act_dir.join("tx/library/cmg")).unwrap();
+    let lib_file = act_dir.join("tx/library/cmg/txcmglib01.lib");
+    std::fs::write(
+        &lib_file,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Module><name>txcmglib01</name><Source><expression><![CDATA[function extern void ok() {}]]></expression></Source></DR_Module>",
+    )
+    .unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/library/cmg/txcmglib01.lib");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let res_save = execute_tool(
+        "ln_save_component",
+        &json!({
+            "type": "library",
+            "name": "txcmglib01",
+            "activity": act_dir.to_string_lossy(),
+            "project": "LIVE_PROJ_88",
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": dir.path().to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_save["isError"], false, "ln_save_component failed: {:?}", res_save);
+    let save_txt = res_save["content"][0]["text"].as_str().unwrap();
+    assert!(save_txt.contains("editor_save_batch_nr"));
 }
 
 #[test]
@@ -508,7 +546,7 @@ fn test_mcp_stdio_child_process_roundtrip() {
         .collect();
     assert_eq!(lines.len(), 3, "Expected 3 responses, got: {}", stdout_str);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "infor-ln-studio-mcp");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 32);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 33);
     assert_eq!(lines[2]["result"]["isError"], false);
 }
 
@@ -526,9 +564,9 @@ fn test_export_mcp_schema_matches_tools_list_and_typed_schemas() {
 
     let manifest: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("export-mcp-schema must emit valid JSON");
-    assert_eq!(manifest["tool_count"], 32);
+    assert_eq!(manifest["tool_count"], 33);
     let exported_tools = manifest["tools"].as_array().expect("tools must be array");
-    assert_eq!(exported_tools.len(), 32);
+    assert_eq!(exported_tools.len(), 33);
 
     let in_proc_tools = list_registered_tools();
     assert_eq!(exported_tools, &in_proc_tools);

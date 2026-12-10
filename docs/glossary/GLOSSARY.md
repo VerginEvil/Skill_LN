@@ -218,4 +218,10 @@ Consistent vocabulary for developing, extending, and structuring Infor ERP LN de
 - **`Deterministic KB Resolution`**: Ordered 4-step KB lookup precedence in `skill-ln` (`--kb-path` CLI flag -> `SKILL_LN_KB_PATH` env -> local `./knowledge` repo directory -> `~/.ln_studio/kb/ln-kb.db` global cache).
 - **`Zero-Clone Bootstrap Installer`**: Native `install.ps1` / `install.sh` one-liner and `skill-ln skill-install` / `kb-sync` / `doctor` lifecycle commands with mandatory SHA256 verification and `--from-file` air-gapped offline support.
 
+### Eclipse Ctrl+S Save-Build Parity (ADR 0032)
+- **`Ctrl+S Save-Build Loop (save-component)`**: Single-step headless workflow (`skill-ln save-component` / `save` and MCP `ln_save_component`) mirroring Eclipse `IncrementalProjectBuilderBIC`: optional 4GL inject, fast local pre-validate, `<editorSaveBatchNr>` stamp, `DR_*.Put`, `DR_*.Compile` (5 compilable types), `.rptdsrc`/`.fnc` builder actions, lock-safe `.markers` sync, and optional `VSC`.
+- **`Activity VRC Isolation`**: Execution model routing `DR_*.Put`, `DR_*.Compile`, and `FglStudio.compileSource` through `<project>_dev` into the checked-out Activity VRC while preserving `CheckedOut` status so the committed Project VRC and other users remain unaffected until human `End Activity`.
+- **`Report Debug Script (.rptdsrc)`**: Read-only 4GL source extracted from `<Source><expression>` in `DR_Report.Compile` responses and written alongside `.rpt` files, receiving report compiler problem markers instead of the base `.rpt`.
+- **`Lock-Safe Problem Marker Sync`**: Coexistence protocol probing `<workspace>/.metadata/.lock` before writing `com.infor.ln.studio.common.core.problem` entries into `.markers`, skipping gracefully (`markers_synced: false`) when Eclipse holds the workspace lock.
+
 

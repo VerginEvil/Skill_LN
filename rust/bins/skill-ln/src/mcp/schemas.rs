@@ -290,6 +290,46 @@ pub struct CompileComponentArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SaveComponentArgs {
+    /// Standard TDE component type (extension types are strictly hard-blocked per ADR 0006)
+    #[serde(rename = "type")]
+    pub comp_type: String,
+    /// Component name
+    pub name: String,
+    /// Target activity directory or name
+    pub activity: String,
+    /// Software Project name
+    pub project: Option<String>,
+    /// Workspace name
+    pub workspace: Option<String>,
+    /// Optional path to external 4GL source file to inject before Put
+    pub source_file: Option<String>,
+    /// Optional inline 4GL source code buffer to inject before Put
+    pub source_code: Option<String>,
+    /// Explicitly run DR_*.CheckOut first if component is read-only / uncommitted
+    #[serde(default)]
+    pub auto_checkout: bool,
+    /// Treat compiler/audit warnings as blocking failures
+    #[serde(default)]
+    pub strict: bool,
+    /// Run VSC.executeVSC after a zero-error compile and update m_isVSCHappy
+    #[serde(default)]
+    pub vsc: bool,
+    /// Run offline audit-4gl check prior to Put
+    #[serde(default)]
+    pub audit: bool,
+    /// Run online TDE cross-reference check prior to Put
+    #[serde(default)]
+    pub online_precheck: bool,
+    /// Skip automatic recompilation of dependent components when saving a .fnc include function
+    #[serde(default)]
+    pub no_dependents: bool,
+    /// Use mock transport for testing
+    #[serde(default)]
+    pub mock: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CheckinComponentArgs {
     /// Component type
     #[serde(rename = "type")]

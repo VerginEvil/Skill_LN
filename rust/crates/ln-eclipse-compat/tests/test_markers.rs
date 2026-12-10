@@ -1,5 +1,5 @@
 use ln_eclipse_compat::{
-    MarkersFile, ProblemMarker, MarkerSeverity, AttributeValue,
+    AttributeValue, MarkerSeverity, MarkersFile, ProblemMarker, LN_PROBLEM_MARKER_TYPE,
 };
 use std::collections::HashMap;
 use tempfile::tempdir;
@@ -85,4 +85,60 @@ fn test_markers_golden_binary_codec_roundtrip() {
     let reserialized = loaded.serialize().unwrap();
     let reloaded_again = MarkersFile::deserialize(&reserialized).unwrap();
     assert_eq!(reloaded_again, loaded);
+}
+
+#[test]
+fn test_markers_replace_and_clear_for_resource() {
+    let mut mf = MarkersFile::new();
+    let other = ProblemMarker::new_ln_script_problem(
+        1,
+        "/act/tx/library/cmg/other.lib",
+        "/act/tx/library/cmg/other.lib",
+        5,
+        MarkerSeverity::Warning,
+        "Other warning",
+        None,
+        Some(1700000000),
+    );
+    let old_target = ProblemMarker::new_ln_script_problem(
+        2,
+        "/act/tx/library/cmg/target.lib",
+        "/act/tx/library/cmg/target.lib",
+        10,
+        MarkerSeverity::Error,
+        "Old error",
+        Some("before.save.object"),
+        Some(1700000001),
+    );
+    mf.markers.push(other);
+    mf.markers.push(old_target);
+
+    let new_m = ProblemMarker::new_ln_script_problem(
+        0,
+        "/act/tx/library/cmg/target.lib",
+        "/act/tx/library/cmg/target.lib",
+        14,
+        MarkerSeverity::Error,
+        "New error",
+        None,
+        Some(1700000002),
+    );
+    mf.replace_markers_for_resource("/act/tx/library/cmg/target.lib", vec![new_m]);
+
+    assert_eq!(mf.markers.len(), 2);
+    assert!(mf.markers.iter().any(|m| m.file == "tx/library/cmg/other.lib"));
+    let replaced = mf
+        .markers
+        .iter()
+        .find(|m| m.file == "tx/library/cmg/target.lib")
+        .unwrap();
+    assert_eq!(replaced.marker_type, LN_PROBLEM_MARKER_TYPE);
+    assert_eq!(replaced.line_number, 14);
+    assert_eq!(replaced.message, "New error");
+    assert_eq!(replaced.attributes.get("isScriptProblem"), Some(&AttributeValue::Bool(true)));
+    assert_eq!(replaced.attributes.get("userEditable"), Some(&AttributeValue::Bool(false)));
+
+    mf.clear_markers_for_resource("/act/tx/library/cmg/target.lib");
+    assert_eq!(mf.markers.len(), 1);
+    assert_eq!(mf.markers[0].file, "tx/library/cmg/other.lib");
 }

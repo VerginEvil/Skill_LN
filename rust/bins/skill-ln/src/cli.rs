@@ -275,6 +275,34 @@ pub enum Commands {
         json: bool,
     },
 
+    #[command(name = "save-component", visible_alias = "save", about = "Eclipse Ctrl+S save-build loop (Inject -> Pre-Validate -> Put -> Compile -> Sync metadata/markers -> Optional VSC)")]
+    SaveComponent {
+        #[arg(long = "type")]
+        comp_type: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        activity: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        source_file: Option<String>,
+        #[arg(long)]
+        auto_checkout: bool,
+        #[arg(long)]
+        strict: bool,
+        #[arg(long)]
+        vsc: bool,
+        #[arg(long)]
+        audit: bool,
+        #[arg(long)]
+        online_precheck: bool,
+        #[arg(long)]
+        no_dependents: bool,
+        #[arg(long)]
+        json: bool,
+    },
+
     #[command(name = "checkin-component", about = "Put component to server and check in for LN UI Cloud testing")]
     CheckinComponent {
         #[arg(long = "type")]
@@ -346,8 +374,14 @@ pub enum Commands {
         source_file: Option<String>,
         #[arg(long)]
         code: Option<String>,
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         flags: Option<String>,
+        #[arg(long)]
+        activity: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
 
     #[command(name = "search-server", about = "Global server regex search across packages via FglStudio")]
@@ -679,7 +713,7 @@ pub enum Commands {
     #[command(name = "mcp-stdio", about = "Start native JSON-RPC 2.0 MCP server over stdio")]
     McpStdio,
 
-    #[command(name = "export-mcp-schema", about = "Export authoritative JSON Schema manifest for all 32 Stdio MCP tools")]
+    #[command(name = "export-mcp-schema", about = "Export authoritative JSON Schema manifest for all 33 Stdio MCP tools")]
     ExportMcpSchema,
 
     // === Unified Native Rust Commands ===

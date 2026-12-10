@@ -479,7 +479,7 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
             self.assertIn("invalid directory depth", errs_shallow[0])
 
     def test_check_parity_injected_schema_and_bidirectional_drift(self):
-        """Asserts check_parity validates 32-tool schemars payload bidirectionally against MCP_TOOLS_REFERENCE.md."""
+        """Asserts check_parity validates 33-tool schemars payload bidirectionally against MCP_TOOLS_REFERENCE.md."""
         from run_checks import check_parity
 
         def _make_schema(names):
@@ -495,14 +495,14 @@ class TestUnifiedChecksAndCi(unittest.TestCase):
                 ],
             }
 
-        tool_names = [f"ln_tool_{i:02d}" for i in range(32)]
+        tool_names = [f"ln_tool_{i:02d}" for i in range(33)]
         with tempfile.TemporaryDirectory() as td:
             fake_root = Path(td)
             mcp_ref = fake_root / ".agents" / "skills" / "ln-studio" / "references" / "MCP_TOOLS_REFERENCE.md"
             mcp_ref.parent.mkdir(parents=True)
             mcp_ref.write_text("\n".join(f"| `{n}` | ok |" for n in tool_names), encoding="utf-8")
 
-            # Valid 32-tool match
+            # Valid 33-tool match
             self.assertTrue(check_parity(repo_root=fake_root, schema_data=_make_schema(tool_names)))
 
             # Invalid inputSchema (missing properties)

@@ -1,6 +1,6 @@
 # Infor LN Studio MCP Tools Reference (`skill-ln mcp-stdio`)
 
-Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 32 total tools: 4 consolidated high-efficiency + 24 detailed backward-compatible + 4 offline KB & 4GL auditor tools). All 32 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
+Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 33 total tools: 4 consolidated high-efficiency + 25 detailed backward-compatible + 4 offline KB & 4GL auditor tools). All 33 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -13,11 +13,11 @@ Designed for low-context token consumption while providing full project, code in
 | `ln_project_activity` | `action`: `project_info`, `list_activities`, `new_activity`, `open_activity`, `clean_activity`, `move_components`, `clean_components`<br>Parameters: `project`, `task`, `description`, `activity`, `components`, `workspace` | Remote project and activity lifecycle management with Single-XML TDE Layout bootstrapping. |
 | `ln_code_intelligence`| `action`: `search_server`, `call_hierarchy`, `open_declaration`, `compile_source`, `related_components`, `generate_report_server`<br>Parameters: `pattern`, `package_code`, `source_file`, `function_name`, `comp_type`, `comp_code`, `report_name`, `table_name` | Remote code intelligence via `FglStudio` (search, callers/callees, jump to definition, report generation wizard). |
 | `ln_version_diff` | `action`: `list_revisions`, `get_revision`, `diff_component`<br>Parameters: `comp_type`, `comp_name`, `version_id`, `rev_number`, `activity` | Server revision history and structural XML + 4GL script diff against committed server versions. |
-| `ln_adhoc_compile` | Parameters: `package_code`, `source_code`, `flags`, `activity`, `project`, `workspace` | Ad-hoc server compilation via `FglStudio.compileSource` without requiring check-out or commit. |
+| `ln_adhoc_compile` | Parameters: `package_code`, `source_code`, `flags`, `activity`, `project`, `workspace` | Ad-hoc server compilation via `FglStudio.compileSource` (`Bde` mode) without requiring check-out or commit. |
 
 ---
 
-## 2. Detailed Backward-Compatible Suite (24 Tools)
+## 2. Detailed Backward-Compatible Suite (25 Tools)
 
 Legacy granular tools supported across all MCP clients:
 
@@ -37,6 +37,7 @@ Legacy granular tools supported across all MCP clients:
 | `ln_uncheckout_component`| `type`, `name`, `activity`, `project`, `workspace` | **Safe Revert**: Reverts component check-out on server and restores read-only copy. |
 | `ln_put_component` | `type`, `name`, `activity`, `project`, `workspace` | **Safe Upload**: Uploads modified XML to server workarea (`DR_*.Put`) preserving `CheckedOut` state. |
 | `ln_compile_component` | `type`, `name`, `activity`, `project`, `workspace`, `is_checked_out` | **Safe Compile**: Compiles component on LN server without checking in. |
+| `ln_save_component` | `type`, `name`, `activity`, `project`, `workspace`, `source_file`, `source_code`, `auto_checkout`, `strict`, `vsc`, `audit`, `online_precheck`, `no_dependents` | **Eclipse Ctrl+S Save-Build**: Inject -> Pre-Validate -> `Put` -> `Compile` (5 compilable types) -> `<editorSaveBatchNr>`, `.admin`, lock-safe `.markers`, `.rptdsrc`, `.fnc` dependents -> Optional `VSC`. Hard-blocks `tx*` extensions. |
 | `ln_checkin_component` | `type`, `name`, `activity`, `project`, `workspace`, `comment` | **Safe Check-In**: Puts component to server and checks in for LN UI Cloud testing. |
 | `ln_checkout_activity` | `activity`, `project`, `workspace` | **Bulk SCM**: Checks out all components within an activity. |
 | `ln_checkin_activity` | `activity`, `project`, `workspace`, `comment` | **Bulk SCM**: Checks in all components within an activity. |

@@ -2,8 +2,8 @@ use std::fs;
 use tempfile::tempdir;
 
 use ln_model::dom_surgery::{
-    clone_component_xml, extract_script, inject_script, pre_put_merge_and_guard,
-    PrePutGuardError,
+    clone_component_xml, extract_script, increment_editor_save_batch_nr, inject_script,
+    pre_put_merge_and_guard, PrePutGuardError,
 };
 
 #[test]
@@ -162,4 +162,28 @@ function extern long old_code() { return(0) }
         }
         _ => panic!("Expected EmptyScriptOverwrite error, got {:?}", err),
     }
+}
+
+#[test]
+fn test_increment_editor_save_batch_nr_and_lib_self_merge_guard() {
+    let raw = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<DR_Module>\n  <name>txcmglib01</name>\n  <Source><expression><![CDATA[\nfunction extern void ok() {}\n]]></expression></Source>\n</DR_Module>";
+    let (s1, n1) = increment_editor_save_batch_nr(raw);
+    assert_eq!(n1, 1);
+    assert!(s1.contains("<DR_Module><editorSaveBatchNr>1</editorSaveBatchNr>"));
+    assert!(!s1.contains("<cmSaveBatchNr>"));
+    assert!(!ln_model::generators::label::has_multiline_outside_script(&s1));
+
+    let (s2, n2) = increment_editor_save_batch_nr(&s1);
+    assert_eq!(n2, 2);
+    assert!(s2.contains("<editorSaveBatchNr>2</editorSaveBatchNr>"));
+
+    // Verify pre_put_merge_and_guard does not mistake a .lib Single-XML file for a standalone script
+    let tmp = tempdir().unwrap();
+    let lib_dir = tmp.path().join("tx/library/cmg");
+    fs::create_dir_all(&lib_dir).unwrap();
+    let lib_path = lib_dir.join("txcmglib01.lib");
+    fs::write(&lib_path, &s2).unwrap();
+    let merged = pre_put_merge_and_guard(&lib_path, "txcmglib01", "library", tmp.path()).unwrap();
+    assert!(merged.contains("function extern void ok() {}"));
+    assert!(!merged.contains("<DR_Module><editorSaveBatchNr>2</editorSaveBatchNr><name>txcmglib01</name><Source><expression><![CDATA[\n<?xml"));
 }

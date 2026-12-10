@@ -39,12 +39,13 @@ Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-pa
 | `uncheckout-component`| `--type <t> --name <n> --activity <a>` | Revert component check-out on server and restore read-only copy |
 | `put-component` (`put`)| `[--type <t> --name <n>] [--all-created] [--all-dirty] [--activity <a>] [--json]` | Upload modified component(s) to server Activity workarea preserving `CheckedOut` state; `--all-created`/`--all-dirty` auto-orders `label -> domain -> table -> library/function -> ... -> report -> session -> menu` |
 | `compile-component` (`compile`)| `--type <t> --name <n> [--activity <a>] [--is-checked-out] [--json]` | Trigger server compile for a single component without checking in |
+| `save-component` (`save`)| `--type <t> --name <n> [--activity <a>] [--project <p>] [--source-file <f>] [--auto-checkout] [--strict] [--vsc] [--audit] [--online-precheck] [--no-dependents] [--json]` | Eclipse `Ctrl+S` save-build parity: Inject -> Pre-Validate -> `<editorSaveBatchNr>` -> `Put` -> `Compile` (5 compilable types) -> `.rptdsrc`/`.fnc` dependents -> lock-safe `.markers` -> Optional `VSC` |
 | `checkin-component`| `--type <t> --name <n> --activity <a> [--comment <c>]` | Put component to server and check in for LN UI Cloud testing |
 
 ### 1.4 Code Intelligence, Revision History & Diff
 | Command | Options / Arguments | Description |
 |---|---|---|
-| `compile-source`| `--package <pkg> [--source-file <f>\|--code <code>] [--flags <f>]` | Ad-hoc server compilation via `FglStudio` without committing |
+| `compile-source`| `--package <pkg> [--source-file <f>\|--code <code>] [--flags <f>] [--activity <a>] [--project <p>] [--json]` | Ad-hoc server compilation via `FglStudio.compileSource` (`Bde` mode, default `--flags -w`; resolves `-pacc` from base packages e.g. `tc` — use `save` for custom `tx` Activity VRC components) |
 | `search-server` | `--pattern <regex> [--package <pkg>]` | Global server regex search across packages via `FglStudio` |
 | `call-hierarchy`| `--source-file <f> --function <fn> [--mode callers\|callees]` | Call hierarchy and where-used analysis |
 | `open-declaration`| `--comp <c> --type <t> --function <fn>` | Jump to symbol declaration on server |
@@ -83,16 +84,16 @@ Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-pa
 | `validate` | `[<activity_path>] [--filter <glob>] [--files <p>] [--strict] [--fix] [--online] [--json]` | 4-layer activity validation (`.admin`, XML single-line, `<LabelVariant>`/`totalDigits`, cross-ref & unpushed `.lbl`/`.dmn` blocks, `.ses` UI/parity, 4GL; `--fix` compacts XML & syncs `.admin` without fabricating offline `.lbl` stubs) |
 | `sync-admin` | `--activity "<act>" [--prune]` | Non-destructive `.admin` merge + `.admin.bak` backup (deletes missing entries only with `--prune`) |
 | `diagnose` | `--activity "<act>" [--errors-only]` | Decode Eclipse `.markers` (activity folder or workspace `.metadata/.projects/`), or guide if unbuilt |
-| `build` | `--activity "<act>" [--ui-bridge]` | Trigger JCA remote compile or workbench UI build |
+| `build` | `--activity "<act>" [--ui-bridge]` | Upload dirty standard components (`DR_*.Put` in dependency order) then trigger `DR_*.Compile` (`tx*` segregated) + `prepare-end-activity` |
 | `deploy-test` | `--type <t> --name <n> --activity <a> [--mode compile-only\|schema-crdd] [--no-checkin] [--dry-run]` | Push local component changes to server Activity VRC (`--no-checkin` preserves `CheckedOut`) |
 | `prepare-end-activity`| `--activity <a> [--project <p>] [--skip-vsc] [--json]` | Pre-commit verification gate (`ValidateDevelopmentActivity` + `VSC.executeVSC`) before human handoff |
 | `sync-activity` | `[--activity <a>] [--project <p>] [--workspace <w>] [--json]` | Post-End-Activity VRC sync: refreshes server-committed components (Read-Only + compact XML + `admin_after_get`) preserving local Dirty/CheckedOut files |
 | `end-activity` | `--task <act> --project <p>` | Hard-blocked pre-commit delivery gate (raises error) |
 | `inject` | `--source <f.dal> --target <f.tbl>` | Inject 4GL script into Single-XML `<expression>` |
 | `extract` | `--source <f.tbl> --output <f.dal>` | Extract 4GL script from Single-XML `<expression>` |
-| `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (32 tools) |
+| `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (33 tools) |
 | `mcp-setup` | `[--client claude\|cursor\|antigravity\|gemini\|generic] [--global] [--config-path <p>] [--apply]` | Safe JSON merge registering `infor-ln-studio` into client MCP config without overwriting other servers |
-| `export-mcp-schema` | _(no arguments)_ | Export canonical JSON Schema (`schemars`) manifest for all 32 MCP tools (`{"tool_count": 32, "tools": [...]}`) |
+| `export-mcp-schema` | _(no arguments)_ | Export canonical JSON Schema (`schemars`) manifest for all 33 MCP tools (`{"tool_count": 33, "tools": [...]}`) |
 | `verify-studio-build` | `--studio-home <path>` | Verify Studio Build 0640 plugin JARs vs pure-Rust crate coverage |
 | `audit-4gl` | `<file> [--mode auto\|general\|dal2\|uedll] [--cloud] [--strict] [--dd-cache <p>] [--dd-dir <dir>] [--json]` | Run offline 4GL/DAL/Extension static code audit (`--strict` also blocks warnings) |
 | `report-pers` | `inspect\|validate\|pack\|unpack <target> [--layout <id>] [--active-only] [--rpt <f.rpt>] [--out <p>] [--skip-validate] [--strict] [--json]` | Inspect, validate (`RPD001`–`RPD011`), pack (root-level `.zip`), and unpack LNUI Report Designer bundles |

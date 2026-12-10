@@ -22,6 +22,12 @@ pub struct CompileDiagnostic {
     pub code: String,
     pub message: String,
     pub source: String,
+    #[serde(default)]
+    pub level: String,
+    #[serde(default)]
+    pub is_include: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +37,12 @@ pub struct CompileResult {
     pub errors: Vec<CompileDiagnostic>,
     pub warnings: Vec<CompileDiagnostic>,
     pub bic_command: String,
+    #[serde(default)]
+    pub root_file_name: String,
+    #[serde(default)]
+    pub suppressed_warnings: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_debug_script: Option<String>,
     pub summary: HashMap<String, String>,
     pub raw_xml: String,
 }
@@ -147,85 +159,469 @@ pub struct SyncActivityResult {
     pub skipped_count: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildActivityResult {
+    pub activity: String,
+    pub project: String,
+    pub put_count: usize,
+    pub compiled_count: usize,
+    pub segregated_extensions: usize,
+    pub success: bool,
+    pub errors: Vec<CompileDiagnostic>,
+    pub warnings: Vec<CompileDiagnostic>,
+    pub markers_synced: bool,
+    pub markers_notice: Option<String>,
+    pub report_debug_scripts: Vec<String>,
+}
+
+/// Builds an activity in Eclipse `IncrementalProjectBuilderBIC` parity:
+/// 1. Discovers dirty/checked-out standard components (segregating `tx*` extensions).
+/// 2. Sorts standard components in strict LN DD dependency order (`label -> domain -> table -> library/function -> ... -> report -> session -> menu`).
+/// 3. Phase 1 (`Put`-Before-`Compile`): stamps `<editorSaveBatchNr>`, compacts XML, and executes `DR_*.Put` for all dirty standard components.
+/// 4. Phase 2 (`Compile`): compiles compilable types (`library`, `report`, `session`, `menu`, `table` with DAL source), extracts `.rptdsrc` for reports, and syncs lock-safe `.markers`.
+pub async fn build_activity(
+    client: &HttpClient,
+    activity_dir: &Path,
+    project_name: &str,
+) -> Result<BuildActivityResult, ScmError> {
+    let meta = resolve_activity_scm_metadata(activity_dir);
+    let act_name = if !meta.task_name.is_empty() {
+        meta.task_name
+    } else {
+        activity_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Activity")
+            .to_string()
+    };
+    let dev_cp = if !meta.task_context.is_empty() {
+        meta.task_context
+    } else {
+        format!("{project_name}_dev")
+    };
+
+    let discovered = crate::scm_engine::discover_dirty_components(activity_dir);
+    let (mut standard, extensions) = crate::scm_engine::segregate_extension_components(discovered);
+    standard.sort_by(|a, b| {
+        crate::scm_engine::component_dependency_rank(&a.comp_type)
+            .cmp(&crate::scm_engine::component_dependency_rank(&b.comp_type))
+            .then_with(|| a.comp_type.to_ascii_lowercase().cmp(&b.comp_type.to_ascii_lowercase()))
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
+
+    // Phase 1: Put all dirty standard components in dependency order before compiling any
+    let mut put_count = 0usize;
+    for c in &standard {
+        if c.path.is_file() {
+            if let Ok(raw_xml) = fs::read_to_string(&c.path) {
+                let (stamped_xml, _) = ln_model::increment_editor_save_batch_nr(&raw_xml);
+                let _ = fs::write(&c.path, stamped_xml);
+            }
+        }
+        put_component(
+            client,
+            &c.comp_type,
+            &c.name,
+            activity_dir,
+            project_name,
+            None,
+            Some(&dev_cp),
+        )
+        .await?;
+        put_count += 1;
+    }
+
+    // Phase 2: Compile compilable components after all Puts have succeeded
+    let mut compiled_count = 0usize;
+    let mut all_errors = Vec::new();
+    let mut all_warnings = Vec::new();
+    let mut report_debug_scripts = Vec::new();
+    let mut marker_updates: Vec<(String, Vec<CompileDiagnostic>, Option<String>)> = Vec::new();
+
+    for c in &standard {
+        let xml = fs::read_to_string(&c.path).unwrap_or_default();
+        let rel_path = c
+            .path
+            .strip_prefix(activity_dir)
+            .unwrap_or(&c.path)
+            .to_string_lossy()
+            .replace('\\', "/");
+
+        if !crate::save::is_compilable_component(&c.comp_type, &xml) {
+            marker_updates.push((rel_path, Vec::new(), None));
+            continue;
+        }
+
+        let cr = compile_component(
+            client,
+            &c.comp_type,
+            &c.name,
+            project_name,
+            Some(activity_dir),
+            true,
+        )
+        .await?;
+        compiled_count += 1;
+        all_errors.extend(cr.errors.clone());
+        all_warnings.extend(cr.warnings.clone());
+
+        if c.comp_type.eq_ignore_ascii_case("report") {
+            if let Some(ref dbg_src) = cr.report_debug_script {
+                let rptdsrc_path = crate::save::write_report_debug_script(&c.path, dbg_src)?;
+                let dbg_rel = rptdsrc_path
+                    .strip_prefix(activity_dir)
+                    .unwrap_or(&rptdsrc_path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                report_debug_scripts.push(rptdsrc_path.to_string_lossy().to_string());
+                marker_updates.push((dbg_rel, cr.diagnostics.clone(), Some(rel_path)));
+                continue;
+            }
+        }
+        marker_updates.push((rel_path, cr.diagnostics.clone(), None));
+    }
+
+    let marker_refs: Vec<(&str, &[CompileDiagnostic], Option<&str>)> = marker_updates
+        .iter()
+        .map(|(r, d, clr)| (r.as_str(), d.as_slice(), clr.as_deref()))
+        .collect();
+    let (markers_synced, markers_notice) =
+        crate::save::sync_markers_safely(activity_dir, &marker_refs);
+
+    Ok(BuildActivityResult {
+        activity: act_name,
+        project: project_name.to_string(),
+        put_count,
+        compiled_count,
+        segregated_extensions: extensions.len(),
+        success: all_errors.is_empty(),
+        errors: all_errors,
+        warnings: all_warnings,
+        markers_synced,
+        markers_notice,
+        report_debug_scripts,
+    })
+}
+
+#[derive(Debug, Clone)]
+struct ContextBlockSpan {
+    line_on: usize,
+    line_off: usize,
+    has_func_header: bool,
+}
+
+fn extract_diagnostic_context(msg: &str) -> Option<String> {
+    let marker = "context: ";
+    let idx = msg.rfind(marker)?;
+    let rest = msg[idx + marker.len()..].trim();
+    let trimmed = rest.trim_end_matches([')', '.', ' ']).trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn collect_context_blocks(source_code: &str) -> HashMap<String, ContextBlockSpan> {
+    let mut blocks = HashMap::new();
+    let lines: Vec<&str> = source_code.lines().collect();
+    let mut active_name: Option<String> = None;
+    let mut active_on: usize = 0;
+
+    for (idx, raw_line) in lines.iter().enumerate() {
+        let line_num = idx + 1;
+        let trimmed = raw_line.trim();
+        if let Some(rest) = trimmed.strip_prefix("#context_on") {
+            if let Some(q1) = rest.find('"') {
+                if let Some(q2) = rest[q1 + 1..].find('"') {
+                    let name = rest[q1 + 1..q1 + 1 + q2].trim().to_string();
+                    if !name.is_empty() {
+                        active_name = Some(name);
+                        active_on = line_num;
+                    }
+                }
+            }
+        } else if trimmed.starts_with("#context_off") {
+            if let Some(name) = active_name.take() {
+                let next_line = lines.get(active_on).map(|l| l.trim()).unwrap_or("");
+                let normalized_fn = name.replace('#', "_");
+                let has_func_header = next_line.starts_with("function ")
+                    && next_line.contains(&normalized_fn);
+                blocks.insert(
+                    name,
+                    ContextBlockSpan {
+                        line_on: active_on,
+                        line_off: line_num,
+                        has_func_header,
+                    },
+                );
+            }
+        }
+    }
+
+    blocks
+}
+
+fn remap_context_line(raw_line: usize, span: &ContextBlockSpan) -> usize {
+    if raw_line <= span.line_on {
+        return raw_line;
+    }
+    let mut line = raw_line - span.line_on;
+    if span.has_func_header {
+        if raw_line < span.line_off.saturating_sub(1) {
+            line = line.saturating_sub(2).max(1);
+        } else if raw_line == span.line_off.saturating_sub(1) {
+            line = line.saturating_sub(3).max(1);
+        } else if raw_line >= span.line_off {
+            line = span.line_off.saturating_sub(2).max(1);
+        }
+    }
+    line
+}
+
+/// Returns `true` when `src` identifies an `#include` file rather than `root_file_name`
+/// (comparing both full path and basename, since `FglStudio.compileSource` emits a full server
+/// temp path in `rootFileName` and only the filename in `<error source="..."/>`).
+fn is_include_source(src: &str, root_file_name: &str) -> bool {
+    if src.is_empty() || root_file_name.is_empty() {
+        return false;
+    }
+    let root_base = root_file_name.rsplit(['/', '\\']).next().unwrap_or(root_file_name);
+    !src.eq_ignore_ascii_case(root_file_name) && !src.eq_ignore_ascii_case(root_base)
+}
+
+/// Parses a full server `<compileResult>` or `<CompileResponse>` XML payload into a structured
+/// `CompileResult` with `rootFileName`, `#include` attribution, warning `level`,
+/// `suppressedWarnings`, `#context_on` line remapping, `bicCommand`, and optional `.rptdsrc` script.
+pub fn parse_compile_response(
+    response_xml: &str,
+    source_for_context_remap: Option<&str>,
+) -> CompileResult {
+    let mut diagnostics = Vec::new();
+    let mut bic_command = String::new();
+    let mut root_file_name = String::new();
+    let mut suppressed_warnings = 0usize;
+    let mut summary = HashMap::new();
+    let mut report_debug_script: Option<String> = None;
+
+    let trimmed = response_xml.trim();
+    if trimmed.is_empty() {
+        return CompileResult {
+            success: true,
+            diagnostics,
+            errors: Vec::new(),
+            warnings: Vec::new(),
+            bic_command,
+            root_file_name,
+            suppressed_warnings,
+            report_debug_script,
+            summary,
+            raw_xml: response_xml.to_string(),
+        };
+    }
+
+    let context_blocks = source_for_context_remap
+        .map(collect_context_blocks)
+        .unwrap_or_default();
+
+    let mut has_compile_result = false;
+    let mut is_fault_root = false;
+    let mut fault_msg = String::new();
+
+    if let Ok(tree) = parse_xml_to_tree(trimmed) {
+        if let Some(cr_node) = tree.find_first("compileResult") {
+            has_compile_result = true;
+            if let Some(rfn) = cr_node.attr("rootFileName") {
+                root_file_name = rfn.trim().to_string();
+            }
+        }
+
+        if let Some(cmd) = tree.find_text("bicCommand") {
+            bic_command = cmd.trim().to_string();
+        }
+
+        if let Some(sum_node) = tree.find_first("summary") {
+            summary = sum_node.attributes.clone();
+            suppressed_warnings = sum_node
+                .attr("numberOfSuppressedWarnings")
+                .or_else(|| sum_node.attr("suppressedWarnings"))
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+        }
+
+        if let Some(src_node) = tree.find_first("Source") {
+            if let Some(expr) = src_node.find_text("expression") {
+                let clean = expr.trim();
+                if !clean.is_empty() {
+                    report_debug_script = Some(clean.to_string());
+                }
+            }
+        }
+
+        // 1. Authentic <compileResult> schema
+        for err in tree.find_all("error") {
+            // Skip synthetic or outer fault nodes that have no compile attributes and contain child <message>
+            let has_line_or_src = err.attr("line").is_some() || err.attr("source").is_some();
+            if !has_compile_result && !has_line_or_src && (err.child("message").is_some() || err.child("description").is_some()) {
+                is_fault_root = true;
+                fault_msg = err
+                    .child_text("message")
+                    .or_else(|| err.child_text("description"))
+                    .unwrap_or(err.text.trim())
+                    .to_string();
+                continue;
+            }
+            let raw_line = err.attr("line").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let src = err.attr("source").unwrap_or("").trim().to_string();
+            let msg = err.text.trim().to_string();
+            let ctx = extract_diagnostic_context(&msg);
+            let line = ctx
+                .as_deref()
+                .and_then(|c| context_blocks.get(c))
+                .map(|span| remap_context_line(raw_line, span))
+                .unwrap_or(raw_line);
+            let is_include = is_include_source(&src, &root_file_name);
+            diagnostics.push(CompileDiagnostic {
+                severity: "error".to_string(),
+                line,
+                column: 0,
+                code: String::new(),
+                message: msg,
+                source: src,
+                level: String::new(),
+                is_include,
+                context: ctx,
+            });
+        }
+
+        for warn in tree.find_all("warning") {
+            let raw_line = warn.attr("line").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let src = warn.attr("source").unwrap_or("").trim().to_string();
+            let lvl = warn.attr("level").unwrap_or("").trim().to_string();
+            let msg = warn.text.trim().to_string();
+            let ctx = extract_diagnostic_context(&msg);
+            let line = ctx
+                .as_deref()
+                .and_then(|c| context_blocks.get(c))
+                .map(|span| remap_context_line(raw_line, span))
+                .unwrap_or(raw_line);
+            let is_include = is_include_source(&src, &root_file_name);
+            diagnostics.push(CompileDiagnostic {
+                severity: "warning".to_string(),
+                line,
+                column: 0,
+                code: lvl.clone(),
+                message: msg,
+                source: src,
+                level: lvl,
+                is_include,
+                context: ctx,
+            });
+        }
+
+        // 2. Legacy <CompileResponse> schema fallback
+        for err in tree.find_all("CompileResponseError") {
+            let line = err.attr("line").or_else(|| err.child_text("line")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let col = err.attr("column").or_else(|| err.child_text("column")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let code = err.attr("code").or_else(|| err.child_text("code")).unwrap_or("").to_string();
+            let msg = err.attr("message").or_else(|| err.child_text("message")).unwrap_or(&err.text).trim().to_string();
+            let ctx = extract_diagnostic_context(&msg);
+            diagnostics.push(CompileDiagnostic {
+                severity: "error".to_string(),
+                line,
+                column: col,
+                code,
+                message: msg,
+                source: String::new(),
+                level: String::new(),
+                is_include: false,
+                context: ctx,
+            });
+        }
+
+        for warn in tree.find_all("CompileResponseWarning") {
+            let line = warn.attr("line").or_else(|| warn.child_text("line")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let col = warn.attr("column").or_else(|| warn.child_text("column")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            let code = warn.attr("code").or_else(|| warn.child_text("code")).unwrap_or("").to_string();
+            let msg = warn.attr("message").or_else(|| warn.child_text("message")).unwrap_or(&warn.text).trim().to_string();
+            let ctx = extract_diagnostic_context(&msg);
+            diagnostics.push(CompileDiagnostic {
+                severity: "warning".to_string(),
+                line,
+                column: col,
+                code: code.clone(),
+                message: msg,
+                source: String::new(),
+                level: code,
+                is_include: false,
+                context: ctx,
+            });
+        }
+
+        let root_lower = tree.tag.to_ascii_lowercase();
+        if !has_compile_result && matches!(root_lower.as_str(), "error" | "fault" | "exception") {
+            is_fault_root = true;
+            if fault_msg.is_empty() {
+                fault_msg = tree
+                    .find_text("message")
+                    .or_else(|| tree.find_text("description"))
+                    .unwrap_or(trimmed)
+                    .to_string();
+            }
+        }
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let has_fault_marker = is_fault_root
+        || lower.contains("jcabderesultexception")
+        || lower.contains("bdeexecutionerror")
+        || lower.contains("can't open input file")
+        || lower.contains("xml handling error");
+
+    if has_fault_marker && !diagnostics.iter().any(|d| d.severity == "error") {
+        let msg = if fault_msg.trim().is_empty() {
+            trimmed.to_string()
+        } else {
+            fault_msg.trim().to_string()
+        };
+        diagnostics.push(CompileDiagnostic {
+            severity: "error".to_string(),
+            line: 0,
+            column: 0,
+            code: "SERVER_FAULT".to_string(),
+            message: msg,
+            source: root_file_name.clone(),
+            level: String::new(),
+            is_include: false,
+            context: None,
+        });
+    }
+
+    let errors: Vec<_> = diagnostics.iter().filter(|d| d.severity == "error").cloned().collect();
+    let warnings: Vec<_> = diagnostics.iter().filter(|d| d.severity == "warning").cloned().collect();
+
+    CompileResult {
+        success: errors.is_empty() && !has_fault_marker,
+        diagnostics,
+        errors,
+        warnings,
+        bic_command,
+        root_file_name,
+        suppressed_warnings,
+        report_debug_script,
+        summary,
+        raw_xml: response_xml.to_string(),
+    }
+}
+
 /// Parses compiler diagnostics from server Compile XML response into structured line,
 /// column, error code, message, and source.
 pub fn parse_compile_diagnostics(response_xml: &str) -> Vec<CompileDiagnostic> {
-    let mut diagnostics = Vec::new();
-    if response_xml.trim().is_empty() {
-        return diagnostics;
-    }
-
-    let tree = match parse_xml_to_tree(response_xml) {
-        Ok(t) => t,
-        Err(_) => return diagnostics,
-    };
-
-    // 1. Authentic <compileResult> schema
-    for err in tree.find_all("error") {
-        let line = err.attr("line").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-        let src = err.attr("source").unwrap_or("").to_string();
-        let msg = err.text.trim().to_string();
-        diagnostics.push(CompileDiagnostic {
-            severity: "error".to_string(),
-            line,
-            column: 0,
-            code: String::new(),
-            message: msg,
-            source: src,
-        });
-    }
-
-    for warn in tree.find_all("warning") {
-        let line = warn.attr("line").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-        let src = warn.attr("source").unwrap_or("").to_string();
-        let lvl = warn.attr("level").unwrap_or("").to_string();
-        let msg = warn.text.trim().to_string();
-        diagnostics.push(CompileDiagnostic {
-            severity: "warning".to_string(),
-            line,
-            column: 0,
-            code: lvl,
-            message: msg,
-            source: src,
-        });
-    }
-
-    // 2. Legacy <CompileResponse> schema fallback
-    for err in tree.find_all("CompileResponseError") {
-        let line = err.attr("line").or_else(|| err.child_text("line")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-        let col = err.attr("column").or_else(|| err.child_text("column")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-        let code = err.attr("code").or_else(|| err.child_text("code")).unwrap_or("").to_string();
-        let msg = err.attr("message").or_else(|| err.child_text("message")).unwrap_or(&err.text).trim().to_string();
-        diagnostics.push(CompileDiagnostic {
-            severity: "error".to_string(),
-            line,
-            column: col,
-            code,
-            message: msg,
-            source: String::new(),
-        });
-    }
-
-    for warn in tree.find_all("CompileResponseWarning") {
-        let line = warn.attr("line").or_else(|| warn.child_text("line")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-        let col = warn.attr("column").or_else(|| warn.child_text("column")).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-        let code = warn.attr("code").or_else(|| warn.child_text("code")).unwrap_or("").to_string();
-        let msg = warn.attr("message").or_else(|| warn.child_text("message")).unwrap_or(&warn.text).trim().to_string();
-        diagnostics.push(CompileDiagnostic {
-            severity: "warning".to_string(),
-            line,
-            column: col,
-            code,
-            message: msg,
-            source: String::new(),
-        });
-    }
-
-    diagnostics
+    parse_compile_response(response_xml, None).diagnostics
 }
 
 /// Triggers remote headless server compilation via `DR_*.Compile` in SHOW mode (1)
-/// with authentic request XML:
+/// routed through the activity's `<project>_dev` connection point with authentic request XML:
 /// ```xml
 /// <{bdeName}>
 ///   <name>{compName}</name>
@@ -245,13 +641,26 @@ pub async fn compile_component(
     let bde_name = info.bde;
     let dev_cp = format!("{project_name}_dev");
 
+    let mut eff_cp = dev_cp.clone();
+    let mut local_source_for_remap: Option<String> = None;
+
     let context_xml = if let Some(act_dir) = activity_dir {
         let meta = resolve_activity_scm_metadata(act_dir);
-        let cp = if !meta.task_context.is_empty() { &meta.task_context } else { &dev_cp };
+        let cp = if !meta.task_context.is_empty() {
+            meta.task_context.clone()
+        } else {
+            dev_cp.clone()
+        };
+        eff_cp = cp.clone();
+        if let Some(cf) = find_component_file(act_dir, comp_name, comp_type) {
+            if let Ok(xml_txt) = fs::read_to_string(&cf) {
+                local_source_for_remap = ln_model::extract_script(&xml_txt);
+            }
+        }
         Some(build_activity_context_xml(
             &meta.task_name,
             &meta.base_vrc,
-            cp,
+            &cp,
             Some(&meta.label_uuid),
             &meta.task_description,
             None,
@@ -268,7 +677,7 @@ pub async fn compile_component(
          </{bde_name}>"
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &eff_cp);
     let params = BdeParams {
         bde_name: bde_name.to_string(),
         method_name: "Compile".to_string(),
@@ -279,32 +688,7 @@ pub async fn compile_component(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-
-    let diags = parse_compile_diagnostics(&resp_xml);
-    let errors: Vec<_> = diags.iter().filter(|d| d.severity == "error").cloned().collect();
-    let warnings: Vec<_> = diags.iter().filter(|d| d.severity == "warning").cloned().collect();
-
-    let mut bic_cmd = String::new();
-    let mut summary = HashMap::new();
-
-    if let Ok(tree) = parse_xml_to_tree(&resp_xml) {
-        if let Some(cmd) = tree.find_text("bicCommand") {
-            bic_cmd = cmd.trim().to_string();
-        }
-        if let Some(sum_node) = tree.find_first("summary") {
-            summary = sum_node.attributes.clone();
-        }
-    }
-
-    Ok(CompileResult {
-        success: errors.is_empty(),
-        diagnostics: diags,
-        errors,
-        warnings,
-        bic_command: bic_cmd,
-        summary,
-        raw_xml: resp_xml,
-    })
+    Ok(parse_compile_response(&resp_xml, local_source_for_remap.as_deref()))
 }
 
 /// Converts component to runtime data dictionary (CRDD) via `DR_*.ConvertToRuntime`

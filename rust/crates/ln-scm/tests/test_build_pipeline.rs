@@ -350,3 +350,201 @@ async fn test_sync_activity_refreshes_committed_and_preserves_dirty() {
     assert!(!e.is_checked_out);
     assert!(!e.is_dirty);
 }
+
+#[tokio::test]
+async fn test_compile_diagnostics_parity_include_context_and_dev_conid() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let saw_share = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saw_share_clone = saw_share.clone();
+    let compile_conids: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let compile_conids_clone = compile_conids.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let conid = req_line
+                .split("conid=")
+                .nth(1)
+                .map(|r| r.split(['&', ' ']).next().unwrap_or("").to_string())
+                .unwrap_or_default();
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                saw_share_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+                "<ConnectResponse><SessionID>s</SessionID><conid>7</conid></ConnectResponse>"
+            } else if req.contains("bdename=DR_Module") && req.contains("bdemethod=Compile") {
+                compile_conids_clone.lock().await.push(conid);
+                "<DR_ModuleShowResponse><DataArea><compileResult rootFileName=\"ptxcmg00010\">\
+                    <error line=\"18\" source=\"ptxcmg00010\">Unknown symbol 'bad_var'</error>\
+                    <error line=\"9\" source=\"itxcmg00020\">Missing semicolon in include</error>\
+                    <error line=\"5\" source=\"ptxcmg00010\">Invalid return (context: before.save.object)</error>\
+                    <warning line=\"12\" source=\"ptxcmg00010\" level=\"2\">Implicit conversion</warning>\
+                    <bicCommand>bic6.2 -w ptxcmg00010</bicCommand>\
+                    <summary numberOfErrors=\"3\" numberOfWarnings=\"1\" numberOfSuppressedWarnings=\"4\"/>\
+                </compileResult></DataArea></DR_ModuleShowResponse>"
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_D [PROJ_DEV]");
+    let lib_dir = act_dir.join("tx/library/cmg");
+    fs::create_dir_all(&lib_dir).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_D [PROJ_DEV]</name></projectDescription>").unwrap();
+    let settings = act_dir.join(".settings");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(settings.join("properties.index"), "DevelopmentTimeRepositoryAddress=PROJ_DEV_dev\nTaskName=TASK_D\n").unwrap();
+
+    // Context-bearing script: line 1 = #context_on "before.save.object", line 2 = function extern long before.save.object()
+    let lib_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Module><name>txcmglib01</name><Source><expression><![CDATA[#context_on \"before.save.object\"\nfunction extern long before.save.object()\n{\n\tlong a\n\treturn(0)\n}\n#context_off]]></expression></Source></DR_Module>";
+    fs::write(lib_dir.join("txcmglib01.lib"), lib_xml).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+    let res = compile_component(&client, "library", "txcmglib01", "PROJ_DEV", Some(&act_dir), true)
+        .await
+        .unwrap();
+
+    assert!(saw_share.load(std::sync::atomic::Ordering::SeqCst), "Compile must route via <project>_dev shared connection");
+    assert_eq!(compile_conids.lock().await.as_slice(), &["7"]);
+    assert!(!res.success);
+    assert_eq!(res.root_file_name, "ptxcmg00010");
+    assert_eq!(res.suppressed_warnings, 4);
+    assert_eq!(res.bic_command, "bic6.2 -w ptxcmg00010");
+    assert_eq!(res.errors.len(), 3);
+    assert!(!res.errors[0].is_include);
+    assert!(res.errors[1].is_include, "Include error source != rootFileName must set is_include=true");
+    assert_eq!(res.errors[1].source, "itxcmg00020");
+    assert_eq!(res.errors[2].context.as_deref(), Some("before.save.object"));
+    assert_eq!(res.errors[2].line, 2, "Expected #context_on line remapping from raw line 5 to 2");
+    assert_eq!(res.warnings.len(), 1);
+    assert_eq!(res.warnings[0].level, "2");
+}
+
+#[tokio::test]
+async fn test_build_activity_puts_in_dependency_order_before_compile_and_segregates_extensions() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let ops: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let ops_clone = ops.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string()
+            } else if req.contains("bdemethod=Put") || req.contains("bdemethod=Compile") {
+                let bde = req_line
+                    .split("bdename=")
+                    .nth(1)
+                    .and_then(|s| s.split('&').next())
+                    .unwrap_or("");
+                let method = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("");
+                ops_clone.lock().await.push(format!("{method}:{bde}"));
+                if method == "Compile" {
+                    format!("<{bde}ShowResponse><DataArea><compileResult><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></{bde}ShowResponse>")
+                } else {
+                    format!("<{bde}Response><DataArea><versionID>B61O_a_0016</versionID></DataArea></{bde}Response>")
+                }
+            } else {
+                "<ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_B [PROJ_B]");
+    fs::create_dir_all(act_dir.join("tx/label")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/domain")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/library/cmg")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/session/cmg")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/library/ess")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_B [PROJ_B]</name></projectDescription>").unwrap();
+
+    fs::write(act_dir.join("tx/session/cmg/txcmg0100m000.ses"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Controller><name>txcmg0100m000</name><DR_Module><Source><expression><![CDATA[| ses]]></expression></Source></DR_Module></DR_Controller>").unwrap();
+    fs::write(act_dir.join("tx/library/cmg/txcmglib01.lib"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Module><name>txcmglib01</name><Source><expression><![CDATA[function extern void ok() {}]]></expression></Source></DR_Module>").unwrap();
+    fs::write(act_dir.join("tx/domain/txcmg.dmn1.dmn"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Domain><name>txcmg.dmn1</name><nativeDataType>6</nativeDataType></DR_Domain>").unwrap();
+    fs::write(act_dir.join("tx/label/txcmg.lbl1.lbl"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Label><name>txcmg.lbl1</name><LabelVariant><context>1</context><description>Test</description><length>10</length></LabelVariant></DR_Label>").unwrap();
+    // Extension component must be segregated and never Put/Compiled
+    fs::write(act_dir.join("tx/library/ess/txesstxcmg01.lib"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Module><name>txesstxcmg01</name></DR_Module>").unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/session/cmg/txcmg0100m000.ses");
+    admin.after_create("tx/library/cmg/txcmglib01.lib");
+    admin.after_create("tx/domain/txcmg.dmn1.dmn");
+    admin.after_create("tx/label/txcmg.lbl1.lbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+    let res = build_activity(&client, &act_dir, "PROJ_B").await.unwrap();
+    assert!(res.success);
+    assert_eq!(res.put_count, 4);
+    assert_eq!(res.compiled_count, 2, "Only library and session are compilable; label and domain are Put-only");
+    assert_eq!(res.segregated_extensions, 1);
+
+    let recorded = ops.lock().await.clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "Put:DR_Label",
+            "Put:DR_Domain",
+            "Put:DR_Module",
+            "Put:DR_Controller",
+            "Compile:DR_Module",
+            "Compile:DR_Controller",
+        ]
+    );
+}
+
+#[test]
+fn test_parse_compile_response_basename_root_file_not_marked_as_include() {
+    let xml = "<FglStudio><compileResult rootFileName=\"c:\\bse\\tmp/tmp426480369\">\
+        <error source=\"tmp426480369\" line=\"4\">'undeclared' not declared</error>\
+        <error source=\"itxcmg00010\" line=\"12\">Missing field</error>\
+        <warning source=\"tmp426480369\" line=\"2\" level=\"2\">Unused var</warning>\
+        <summary numberOfErrors=\"2\" numberOfWarnings=\"1\"/>\
+        <bicCommand>bic6.2 -w ${BSE_TMP}/tmp426480369</bicCommand>\
+        </compileResult></FglStudio>";
+    let res = parse_compile_response(xml, None);
+    assert!(!res.success);
+    assert_eq!(res.errors.len(), 2);
+    assert!(!res.errors[0].is_include, "Basename of rootFileName must not set is_include=true");
+    assert!(res.errors[1].is_include, "Different include filename must set is_include=true");
+    assert_eq!(res.warnings.len(), 1);
+    assert!(!res.warnings[0].is_include);
+}

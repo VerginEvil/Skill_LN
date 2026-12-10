@@ -12,7 +12,8 @@ pub use properties_index::{
     PropertyBucket, ProjectProperties, StudioProjectSettings, PropertyBucketError,
 };
 pub use markers::{
-    MarkersFile, ProblemMarker, MarkerSeverity, AttributeValue, MarkerError,
+    resolve_markers_file_path, AttributeValue, MarkerError, MarkerSeverity, MarkersFile,
+    ProblemMarker, LN_PROBLEM_MARKER_TYPE,
 };
 pub use workspace_lock::{
     is_workspace_locked, try_acquire_workspace_lock, try_acquire_file_lock, WorkspaceLock, LockError,

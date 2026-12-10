@@ -5,7 +5,7 @@
 # Infor LN Studio Automation Toolset & Assistant Skill (`ln-studio`)
 
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20Build%200640-0052CC?style=flat)](https://www.infor.com)
-[![MCP Server](https://img.shields.io/badge/MCP-32%20Tools-FF6F00?style=flat)](#5-stage-lifecycle-matrix)
+[![MCP Server](https://img.shields.io/badge/MCP-33%20Tools-FF6F00?style=flat)](#5-stage-lifecycle-matrix)
 [![Rust Binary](https://img.shields.io/badge/CLI-skill--ln%20Rust-DEA584?style=flat)](#overview--modern-architecture)
 [![Generators](https://img.shields.io/badge/Generators-12%20Components-9C27B0?style=flat)](#12-component-archetype-matrix)
 
@@ -18,7 +18,7 @@
 - [Overview & Modern Architecture](#overview--modern-architecture)
 - [Headless JCA Architecture](#headless-jca-architecture)
 - [AI Agent Configuration Matrix (Claude Desktop, Cursor, Antigravity)](#ai-agent-configuration-matrix)
-- [5-Stage Lifecycle Matrix (32 MCP Tools & 60+ CLI Subcommands)](#5-stage-lifecycle-matrix)
+- [5-Stage Lifecycle Matrix (33 MCP Tools & 60+ CLI Subcommands)](#5-stage-lifecycle-matrix)
 - [12-Component Archetype Matrix & Declarative Modeling](#12-component-archetype-matrix)
 - [Enterprise Safety Guardrails & Callouts](#enterprise-safety-guardrails)
   - [Extension Modeler Cloud UI Boundary (ADR 0006)](#extension-modeler-boundary)
@@ -41,7 +41,7 @@ Historically, developing applications and extensions in Infor LN Studio required
 4. **Complete 12-Component Single-Line TDE XML Modeling & Label Parity ([ADR 0023](../adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Declarative generation for `.tbl`, `.ses`, `.dmn`, `.lib`, `.mnu`, `.lbl`, `.rpt`, `.msg`, `.qst`/`.que`, `.fnc`/`.fun`, `.add`, and `.bus` with `standalone="no"` Single-Line TDE XML, CDATA-safe compaction, `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` prefix stripping, and cross-package label probing.
 5. **Pre-Commit SCM Engine, `deploy-test`, `prepare-end-activity` & `sync-activity`**: Recognizes Activity-Based Cloud SCM (`.indexes/properties.index`), automatically runs `DR_Create -> CheckOut -> Put/CheckIn` for new components, executes `VSC.executeVSC` (`<packageCombination>` + `ValidateDevelopmentActivity`), supports `--mode compile-only|schema-crdd`, and refreshes server-committed VRC components post-commit via `sync-activity` without overwriting local `CheckedOut`/`Dirty` edits.
 6. **Strict Human-in-the-Loop Commit Gate ([ADR 0007](../adr/0007-headless-jca-connectivity-scm-and-mcp-server.md))**: Hard-blocks `End Activity` / `CloseTask` / `FinalizeActivity` in CLI and MCP layers.
-7. **32-Tool Schema-Driven Stdio MCP Server (`skill-ln mcp-stdio`)**: Generates JSON Schema (`schemars`) for all 32 tools (4 consolidated high-efficiency + 24 granular Studio/SCM + 4 offline KB & 4GL auditor tools) over JSON-RPC 2.0 stdio, verifiable via `skill-ln export-mcp-schema`.
+7. **33-Tool Schema-Driven Stdio MCP Server (`skill-ln mcp-stdio`)**: Generates JSON Schema (`schemars`) for all 33 tools (4 consolidated high-efficiency + 25 granular Studio/SCM + 4 offline KB & 4GL auditor tools) over JSON-RPC 2.0 stdio, verifiable via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TD
     end
 
     subgraph EntryLayers["Native Rust Single Binary (skill-ln)"]
-        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 32 schemars Tools)"]
+        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 33 schemars Tools)"]
         CLI["Master Orchestrator CLI\n(skill-ln <subcommand>)"]
     end
 
@@ -135,7 +135,7 @@ skill-ln mcp-setup --client claude --apply   # or cursor | antigravity | gemini 
 
 ## 5-Stage Lifecycle Matrix
 
-All **32 MCP tools** (4 consolidated + 24 granular Studio/SCM + 4 offline KB & 4GL auditor tools; see [MCP Tools Reference](../../.agents/skills/ln-studio/references/MCP_TOOLS_REFERENCE.md)) and native `skill-ln` CLI subcommands (see [CLI Reference](../../.agents/skills/ln-studio/references/CLI_REFERENCE.md)) map across 5 lifecycle phases:
+All **33 MCP tools** (4 consolidated + 25 granular Studio/SCM + 4 offline KB & 4GL auditor tools; see [MCP Tools Reference](../../.agents/skills/ln-studio/references/MCP_TOOLS_REFERENCE.md)) and native `skill-ln` CLI subcommands (see [CLI Reference](../../.agents/skills/ln-studio/references/CLI_REFERENCE.md)) map across 5 lifecycle phases:
 
 | Stage / Lifecycle | MCP Tool Name | CLI Subcommand (`skill-ln`) | Description & Safety Guardrail |
 |---|---|---|---|
@@ -148,6 +148,7 @@ All **32 MCP tools** (4 consolidated + 24 granular Studio/SCM + 4 offline KB & 4
 | | `ln_clone_component` | `clone-component` | Clone server component into renamed custom activity component |
 | | `ln_get_component`, `ln_sync_reference` | `get-component`, `sync-reference` | Fetch components Read-Only, export scripts, or sync `.reference/` + DD cache |
 | **4. SCM & Cloud Testing** | `ln_checkout_component`, `ln_uncheckout_component` | `checkout-component`, `uncheckout-component` | Check out/revert on server (**Hard-blocks `tx*` extensions**) |
+| | `ln_save_component` | `save-component` (`save`) | Eclipse `Ctrl+S` save-build (`Put` -> `Compile` -> `.markers`/`.rptdsrc`/`.fnc` dependents) |
 | | `ln_checkin_component`, `ln_deploy_test` | `checkin-component`, `deploy-test` | Auto `DR_Create -> CheckOut` for new objects; `Put -> Compile -> VSC -> CheckIn` |
 | | `ln_version_diff`, `ln_code_intelligence`, `ln_adhoc_compile` | `revisions`, `diff-component`, `compile-source`, `search-server` | Server revision diffs, call hierarchy, ad-hoc bic6.2 compilation |
 | **5. Verification & Gate** | `ln_validate_activity` | `validate [--strict] [--fix] [--online]` | 4-layer validation (`.admin`, Single-Line XML, labels/`.reference/`, 4GL) |

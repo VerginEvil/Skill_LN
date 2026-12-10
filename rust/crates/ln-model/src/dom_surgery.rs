@@ -267,9 +267,12 @@ pub fn pre_put_merge_and_guard(
     let mut standalone_code = String::new();
 
     if let Some(ref sf) = script_file {
-        if sf.is_file() {
+        let same_file = fs::canonicalize(sf).ok() == fs::canonicalize(target_xml_path).ok()
+            || sf == target_xml_path;
+        if !same_file && sf.is_file() {
             if let Ok(code) = fs::read_to_string(sf) {
-                if !code.trim().is_empty() {
+                let trimmed = code.trim_start();
+                if !trimmed.is_empty() && !trimmed.starts_with("<?xml") && !trimmed.starts_with("<DR_") {
                     has_standalone = true;
                     standalone_code = code;
                 }
@@ -320,4 +323,41 @@ pub fn pre_put_merge_and_guard(
     }
 
     Ok(xml_content)
+}
+
+/// Increments or stamps `<editorSaveBatchNr>` in Single-Line TDE XML without emitting `<cmSaveBatchNr>`.
+pub fn increment_editor_save_batch_nr(xml_content: &str) -> (String, u64) {
+    let compacted = crate::generators::label::compact_tde_xml(xml_content);
+    let re = Regex::new(r"<editorSaveBatchNr>\s*(\d*)\s*</editorSaveBatchNr>").unwrap();
+    if let Some(caps) = re.captures(&compacted) {
+        let cur = caps
+            .get(1)
+            .and_then(|m| m.as_str().trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let next = cur + 1;
+        let full = caps.get(0).unwrap();
+        let mut out = String::with_capacity(compacted.len() + 8);
+        out.push_str(&compacted[..full.start()]);
+        out.push_str(&format!("<editorSaveBatchNr>{next}</editorSaveBatchNr>"));
+        out.push_str(&compacted[full.end()..]);
+        return (out, next);
+    }
+
+    let body_start = compacted
+        .strip_prefix("<?xml")
+        .and_then(|rest| rest.find("?>").map(|i| 5 + i + 2))
+        .unwrap_or(0);
+    if let Some(rel_gt) = compacted[body_start..].find('>') {
+        let insert_at = body_start + rel_gt + 1;
+        // Skip self-closing root tags
+        if !compacted[body_start..insert_at].ends_with("/>") {
+            let mut out = String::with_capacity(compacted.len() + 48);
+            out.push_str(&compacted[..insert_at]);
+            out.push_str("<editorSaveBatchNr>1</editorSaveBatchNr>");
+            out.push_str(&compacted[insert_at..]);
+            return (out, 1);
+        }
+    }
+
+    (compacted, 0)
 }

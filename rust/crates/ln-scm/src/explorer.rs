@@ -31,6 +31,7 @@ pub fn get_bde_type_info(comp_type: &str) -> Option<BdeTypeInfo> {
         "question" => Some(BdeTypeInfo { bde: "DR_Question", ext: ".qst", subfolder: "questions", type_attr: None, readonly_only: false }),
         "menu" => Some(BdeTypeInfo { bde: "DR_Menu", ext: ".mnu", subfolder: "menus", type_attr: None, readonly_only: false }),
         "additional" => Some(BdeTypeInfo { bde: "DR_AdditionalFile", ext: ".add", subfolder: "additional_files", type_attr: None, readonly_only: false }),
+        "businessobject" | "bus" | "bod" => Some(BdeTypeInfo { bde: "DR_BusinessObject", ext: ".bus", subfolder: "businessobjects", type_attr: None, readonly_only: false }),
         _ => None,
     }
 }

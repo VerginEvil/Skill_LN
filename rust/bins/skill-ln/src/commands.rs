@@ -22,7 +22,8 @@ use ln_scm::activity::{
     create_remote_activity, get_remote_activity_details, list_remote_activities,
     move_activity_components, open_remote_activity, ComponentRef, CreateActivityOptions,
 };
-use ln_scm::build::{compile_component, deploy_test, prepare_end_activity};
+use ln_scm::build::{build_activity, compile_component, deploy_test, prepare_end_activity};
+use ln_scm::save::{save_component, SaveComponentOptions};
 use ln_scm::code_intel::{
     compile_source_adhoc, get_call_hierarchy, get_related_script_components, open_declaration,
     search_server_pattern,
@@ -40,7 +41,7 @@ use ln_scm::revision_diff::{
 use ln_scm::scm_engine::{
     checkin_activity, checkin_component, checkout_activity, checkout_component,
     discover_dirty_components, is_extension_component, put_component,
-    segregate_extension_components, sort_components_by_dependency_order, uncheckout_component,
+    sort_components_by_dependency_order, uncheckout_component,
 };
 
 use crate::cli::{Commands, ReportPersAction};
@@ -415,6 +416,30 @@ pub(crate) fn comp_type_and_name_from_path(p: &Path) -> Option<(String, String)>
     Some((ctype.to_string(), stem))
 }
 
+pub(crate) fn format_compile_diagnostic_line(d: &ln_scm::build::CompileDiagnostic) -> String {
+    let tag = if d.severity == "error" { "[ERROR]" } else { "(WARN) " };
+    let src = if d.source.is_empty() {
+        "<source>".to_string()
+    } else if d.is_include {
+        format!("{} [include]", d.source)
+    } else {
+        d.source.clone()
+    };
+    let lvl_or_code = if !d.level.is_empty() {
+        format!(" [level={}]", d.level)
+    } else if !d.code.is_empty() {
+        format!(" ({})", d.code)
+    } else {
+        String::new()
+    };
+    let ctx = d
+        .context
+        .as_deref()
+        .map(|c| format!(" [context={c}]"))
+        .unwrap_or_default();
+    format!("{tag} {src}:{}:{}: {}{}{}", d.line, d.column, d.message, lvl_or_code, ctx)
+}
+
 pub(crate) async fn probe_online_catalog(
     client: &ln_jca::client::HttpClient,
     act_p: &Path,
@@ -693,6 +718,7 @@ fn dispatch_command_boxed<'a>(
         | Commands::UncheckoutComponent { .. }
         | Commands::PutComponent { .. }
         | Commands::CompileComponent { .. }
+        | Commands::SaveComponent { .. }
         | Commands::CheckinComponent { .. }
         | Commands::CheckoutActivity { .. }
         | Commands::CheckinActivity { .. }
@@ -1523,23 +1549,125 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 println!("{}", serde_json::to_string_pretty(&cr)?);
             } else {
                 println!(
-                    "[{}] Compiled {}:{} (errors={}, warnings={}, bic='{}')",
+                    "[{}] Compiled {}:{} (root='{}', errors={}, warnings={}, suppressed={}, bic='{}')",
                     if cr.success { "SUCCESS" } else { "FAILED" },
                     comp_type,
                     name,
+                    cr.root_file_name,
                     cr.errors.len(),
                     cr.warnings.len(),
+                    cr.suppressed_warnings,
                     cr.bic_command
                 );
-                for e in &cr.errors {
-                    println!("  [ERROR] line {}:{}: {} ({})", e.line, e.column, e.message, e.code);
-                }
-                for w in &cr.warnings {
-                    println!("  (WARN)  line {}:{}: {} ({})", w.line, w.column, w.message, w.code);
+                for d in &cr.diagnostics {
+                    println!("  {}", format_compile_diagnostic_line(d));
                 }
             }
             if !cr.success {
                 return Err(format!("Compile failed for {}:{} ({} errors)", comp_type, name, cr.errors.len()).into());
+            }
+        }
+
+        Commands::SaveComponent {
+            comp_type,
+            name,
+            activity,
+            project,
+            source_file,
+            auto_checkout,
+            strict,
+            vsc,
+            audit,
+            online_precheck,
+            no_dependents,
+            json: is_json,
+        } => {
+            if comp_type.eq_ignore_ascii_case("extension")
+                || matches!(comp_type.to_ascii_lowercase().as_str(), "ess" | "est" | "esb" | "esm" | "esr")
+                || is_extension_component(&name)
+            {
+                return Err(format!(
+                    "[GET_ONLY_EXTENSION] Extension Modeler Rule (ADR 0006): '{name}' cannot be saved or checked out via LN Studio SCM. Use LN UI session ttext1500m000 (Agent Guide-and-Paste Protocol)."
+                ).into());
+            }
+            let source_code = if let Some(ref sf) = source_file {
+                Some(std::fs::read_to_string(sf)?)
+            } else {
+                None
+            };
+            let act_hint = activity.as_deref().map(PathBuf::from);
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+            let dir = act_opt.or(act_hint).ok_or_else(|| {
+                "Could not infer activity directory; pass --activity <path_or_name>".to_string()
+            })?;
+            let opts = SaveComponentOptions {
+                comp_type: comp_type.clone(),
+                comp_name: name.clone(),
+                source_code,
+                auto_checkout,
+                strict,
+                vsc,
+                audit,
+                online_precheck,
+                no_dependents,
+            };
+            let res = save_component(&client, &dir, &proj_name, &opts).await;
+            let _ = client.disconnect_all().await;
+            let sr = res?;
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&sr)?);
+            } else {
+                println!(
+                    "[{}] Saved {}:{} (batchNr={}, compiled={}, errors={}, warnings={}, markers_synced={})",
+                    if sr.success { "SUCCESS" } else { "FAILED" },
+                    sr.comp_type,
+                    sr.component,
+                    sr.editor_save_batch_nr,
+                    sr.compiled,
+                    sr.errors_count,
+                    sr.warnings_count,
+                    sr.markers_synced
+                );
+                if let Some(ref notice) = sr.markers_notice {
+                    println!("  [NOTICE] {notice}");
+                }
+                if let Some(ref rptdbg) = sr.report_debug_script_path {
+                    println!("  [RPTDSRC] {rptdbg}");
+                }
+                if let Some(ref cr) = sr.compile_result {
+                    if !cr.root_file_name.is_empty() || !cr.bic_command.is_empty() {
+                        println!(
+                            "  [BUILD] root='{}', suppressed={}, bic='{}'",
+                            cr.root_file_name, cr.suppressed_warnings, cr.bic_command
+                        );
+                    }
+                    for d in &cr.diagnostics {
+                        println!("  {}", format_compile_diagnostic_line(d));
+                    }
+                }
+                for dep in &sr.dependent_compiles {
+                    println!(
+                        "  [DEPENDENT] {}:{} (success={}, errors={}, warnings={})",
+                        dep.comp_type,
+                        dep.component,
+                        dep.success,
+                        dep.errors.len(),
+                        dep.warnings.len()
+                    );
+                    for d in dep.errors.iter().chain(dep.warnings.iter()) {
+                        println!("    {}", format_compile_diagnostic_line(d));
+                    }
+                }
+                if let Some(ref vr) = sr.vsc_result {
+                    println!(
+                        "  [VSC] passed={} code='{}' warnings={}",
+                        vr.passed, vr.verification_code, vr.warnings.len()
+                    );
+                }
+            }
+            if !sr.success {
+                return Err(sr.message.into());
             }
         }
 
@@ -1643,7 +1771,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 #[inline(never)]
 async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
     match cmd {
-        Commands::CompileSource { package, source_file, code, flags } => {
+        Commands::CompileSource { package, source_file, code, flags, activity, project, json: is_json } => {
             let src = if let Some(c) = code {
                 c
             } else if let Some(sf) = source_file {
@@ -1651,15 +1779,27 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
             } else {
                 return Err("Either --code or --source-file must be provided".into());
             };
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
-            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
-            let res = compile_source_adhoc(&client, &package, &src, flags.as_deref().unwrap_or(""), &proj_name, act_opt.as_deref()).await;
+            let act_hint = activity.as_deref().map(PathBuf::from);
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+            let dir_opt = act_opt.or(act_hint);
+            let res = compile_source_adhoc(&client, &package, &src, flags.as_deref().unwrap_or(""), &proj_name, dir_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
             let comp = res?;
-            println!("=== Ad-Hoc Server Compile ({}) success={} ===", comp.package_code, comp.success);
-            println!("  Errors: {}, Warnings: {}", comp.errors.len(), comp.warnings.len());
-            for d in &comp.diagnostics {
-                println!("  [{}] line {}: {}", d.severity, d.line, d.message);
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&comp)?);
+            } else {
+                println!(
+                    "=== Ad-Hoc Server Compile ({}) success={} (bic='{}') ===",
+                    comp.package_code, comp.success, comp.bic_command
+                );
+                println!("  Errors: {}, Warnings: {}, Suppressed: {}", comp.errors.len(), comp.warnings.len(), comp.suppressed_warnings);
+                for d in &comp.diagnostics {
+                    println!("  {}", format_compile_diagnostic_line(d));
+                }
+            }
+            if !comp.success {
+                return Err(format!("Ad-hoc compile failed for package '{}' ({} errors)", comp.package_code, comp.errors.len()).into());
             }
         }
 
@@ -2043,7 +2183,11 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 for m in &mf.markers {
                     let is_err = matches!(m.severity, ln_eclipse_compat::markers::MarkerSeverity::Error);
                     if !errors_only || is_err {
-                        println!("  - [{:?}] {}: {}", m.severity, m.resource_path, m.message);
+                        if m.line_number > 0 {
+                            println!("  - [{:?}] {}:{} (line {}): {}", m.severity, m.resource_path, m.line_number, m.line_number, m.message);
+                        } else {
+                            println!("  - [{:?}] {}: {}", m.severity, m.resource_path, m.message);
+                        }
                     }
                 }
             } else {
@@ -2059,22 +2203,24 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
-            let discovered = discover_dirty_components(&dir);
-            let (standard, extensions) = segregate_extension_components(discovered);
 
             let res: Result<(), DynErr> = async {
-                let mut compiled_count = 0usize;
-                for c in &standard {
-                    let comp_res = compile_component(&client, &c.comp_type, &c.name, &proj_name, Some(&dir), true).await?;
-                    compiled_count += 1;
-                    if !comp_res.success {
-                        return Err(format!("Compile failed for {}:{} ({} errors)", c.comp_type, c.name, comp_res.errors.len()).into());
+                let b_res = build_activity(&client, &dir, &proj_name).await?;
+                if !b_res.success {
+                    for d in b_res.errors.iter().chain(b_res.warnings.iter()) {
+                        println!("  {}", format_compile_diagnostic_line(d));
                     }
+                    return Err(format!(
+                        "Build failed for '{}' after Put ({} errors across {} compiled component(s))",
+                        b_res.activity,
+                        b_res.errors.len(),
+                        b_res.compiled_count
+                    ).into());
                 }
                 let prep = prepare_end_activity(&client, &dir, &proj_name, false).await?;
                 println!(
-                    "[SUCCESS] JCA build completed for '{}' (compiled={}, segregated_extensions={}, server_vsc={}).",
-                    prep.activity, compiled_count, extensions.len(), prep.server_valid
+                    "[SUCCESS] JCA build completed for '{}' (put={}, compiled={}, segregated_extensions={}, markers_synced={}, server_vsc={}).",
+                    prep.activity, b_res.put_count, b_res.compiled_count, b_res.segregated_extensions, b_res.markers_synced, prep.server_valid
                 );
                 Ok(())
             }

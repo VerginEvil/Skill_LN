@@ -1,8 +1,8 @@
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 
-use ln_jca::{BdeExecutionMode, BdeParams, HttpClient, JcaBdeManager};
-use crate::build::{parse_compile_diagnostics, CompileDiagnostic};
+use ln_jca::{escape_xml, BdeExecutionMode, BdeParams, HttpClient, JcaBdeManager};
+use crate::build::{parse_compile_response, CompileDiagnostic};
 use crate::scm_engine::{build_activity_context_xml, resolve_activity_scm_metadata, ScmError};
 use crate::xml_tree::parse_xml_to_tree;
 
@@ -11,6 +11,10 @@ pub struct AdHocCompileResult {
     pub success: bool,
     pub package_code: String,
     pub bic_command: String,
+    #[serde(default)]
+    pub root_file_name: String,
+    #[serde(default)]
+    pub suppressed_warnings: usize,
     pub diagnostics: Vec<CompileDiagnostic>,
     pub errors: Vec<CompileDiagnostic>,
     pub warnings: Vec<CompileDiagnostic>,
@@ -99,7 +103,8 @@ fn build_context_envelope(activity_dir: Option<&Path>, project_name: &str) -> (O
     }
 }
 
-/// Executes Ad-Hoc Server Compilation via `FglStudio.compileSource` in SHOW mode (1).
+/// Executes Ad-Hoc Server Compilation via `FglStudio.compileSource` in BDE mode (2),
+/// matching Eclipse `CompileSource` proxy parity.
 /// Compiles 4GL code snippet directly on server `bic6.2` without modifying local files or SCM state.
 pub async fn compile_source_adhoc(
     client: &HttpClient,
@@ -109,21 +114,30 @@ pub async fn compile_source_adhoc(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<AdHocCompileResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
+
+    let eff_flags = if flags.trim().is_empty() {
+        "-w"
+    } else {
+        flags.trim()
+    };
 
     let req_xml = format!(
         "<FglStudio>\n\
-         \x20\x20<packageCode>{package_code}</packageCode>\n\
-         \x20\x20<source><expression><expression><![CDATA[{source_code}]]></expression></expression></source>\n\
-         \x20\x20<flags>{flags}</flags>\n\
-         </FglStudio>"
+         \x20\x20<packageCode>{}</packageCode>\n\
+         \x20\x20<source><expression><expression>{}</expression></expression></source>\n\
+         \x20\x20<flags>{}</flags>\n\
+         </FglStudio>",
+        escape_xml(package_code.trim()),
+        escape_xml(source_code),
+        escape_xml(eff_flags),
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: "FglStudio".to_string(),
         method_name: "compileSource".to_string(),
-        mode: Some(BdeExecutionMode::Show),
+        mode: Some(BdeExecutionMode::Bde),
         request_xml: Some(req_xml),
         context_xml,
         ..Default::default()
@@ -131,26 +145,57 @@ pub async fn compile_source_adhoc(
 
     let resp_xml = mgr.execute(&params).await?;
 
-    let diagnostics = parse_compile_diagnostics(&resp_xml);
-    let errors: Vec<_> = diagnostics.iter().filter(|d| d.severity == "error").cloned().collect();
-    let warnings: Vec<_> = diagnostics.iter().filter(|d| d.severity == "warning").cloned().collect();
+    let mut parsed = parse_compile_response(&resp_xml, Some(source_code));
+    let lower = resp_xml.to_ascii_lowercase();
+    let has_unstructured_error = !resp_xml.contains("<compileResult")
+        && !resp_xml.contains("<CompileResponse")
+        && (lower.contains("error") || lower.contains("fault") || lower.contains("failed"));
 
-    let mut bic_command = String::new();
-    if let Ok(tree) = parse_xml_to_tree(&resp_xml) {
-        if let Some(cmd) = tree.find_text("bicCommand") {
-            bic_command = cmd.trim().to_string();
-        }
+    if has_unstructured_error && parsed.errors.is_empty() {
+        let diag = CompileDiagnostic {
+            severity: "error".to_string(),
+            line: 0,
+            column: 0,
+            code: "COMPILE_SOURCE_FAULT".to_string(),
+            message: resp_xml.trim().to_string(),
+            source: parsed.root_file_name.clone(),
+            level: String::new(),
+            is_include: false,
+            context: None,
+        };
+        parsed.errors.push(diag.clone());
+        parsed.diagnostics.push(diag);
+        parsed.success = false;
+    } else if resp_xml.contains("<compileResult")
+        && parsed.bic_command.is_empty()
+        && parsed.summary.is_empty()
+        && parsed.diagnostics.is_empty()
+    {
+        let diag = CompileDiagnostic {
+            severity: "error".to_string(),
+            line: 0,
+            column: 0,
+            code: "COMPILE_SOURCE_EMPTY_RESULT".to_string(),
+            message: "Server returned empty <compileResult/> with no bicCommand (check flags or package scope; use `-w` for ad-hoc compile-source or `skill-ln save` for Activity VRC components).".to_string(),
+            source: parsed.root_file_name.clone(),
+            level: String::new(),
+            is_include: false,
+            context: None,
+        };
+        parsed.errors.push(diag.clone());
+        parsed.diagnostics.push(diag);
+        parsed.success = false;
     }
 
-    let success = errors.is_empty() && (!resp_xml.to_lowercase().contains("error") || resp_xml.contains("<compileResult"));
-
     Ok(AdHocCompileResult {
-        success,
+        success: parsed.success && parsed.errors.is_empty(),
         package_code: package_code.to_string(),
-        bic_command,
-        diagnostics,
-        errors,
-        warnings,
+        bic_command: parsed.bic_command,
+        root_file_name: parsed.root_file_name,
+        suppressed_warnings: parsed.suppressed_warnings,
+        diagnostics: parsed.diagnostics,
+        errors: parsed.errors,
+        warnings: parsed.warnings,
         raw_response: resp_xml,
     })
 }
