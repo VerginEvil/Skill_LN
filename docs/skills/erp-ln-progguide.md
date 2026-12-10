@@ -5,7 +5,7 @@
 # Baan 4GL Programmer's Guide, Dev Tools & Standalone Audit Engine (`erp-ln-progguide`)
 
 [![Infor LN](https://img.shields.io/badge/Infor%20LN-10.8%20%7C%20Baan%204GL-0052CC?style=flat)](https://www.infor.com)
-[![Docs](https://img.shields.io/badge/Docs-5%2C700%2B%20Pages-4CAF50?style=flat)](#knowledge-base-contents)
+[![Docs](https://img.shields.io/badge/Docs-5%2C086%20Pages-4CAF50?style=flat)](#knowledge-base-contents)
 [![Bshell API](https://img.shields.io/badge/Bshell%20API-2%2C266%20Functions-FF9800?style=flat)](#1-authoritative-bshell-functions-database-functions_dbjson)
 [![Static Auditor](https://img.shields.io/badge/Auditor-Rust%20CLI-9C27B0?style=flat)](#standalone-4gl--dal-audit-engine-skill-ln-audit-4gl)
 
@@ -18,7 +18,7 @@
 - [Overview & Key Metrics](#overview--key-metrics)
 - [Workflow Architecture](#workflow-architecture)
 - [Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)](#standalone-4gl--dal-audit-engine-skill-ln-audit-4gl)
-  - [Industry-Standard Linter Rule Matrix (26 Rules)](#industry-standard-linter-rule-matrix)
+  - [Industry-Standard Linter Rule Matrix (36 Rules)](#industry-standard-linter-rule-matrix)
   - [CI/CD Exit Code Behavior](#cicd-exit-code-behavior)
   - [Before & After 4GL Code Showcase](#before--after-4gl-code-showcase)
   - [CLI Syntax & Examples](#cli-syntax--examples)
@@ -26,7 +26,7 @@
 - [Why Single-Line Index? (AI Context Token Optimization)](#why-single-line-index-ai-context-token-optimization)
 - [Knowledge Base Contents](#knowledge-base-contents)
 - [Coding Standards & Architectural Guardrails](#coding-standards--architectural-guardrails)
-- [Fast Search CLI Tools (`skill-ln fn-search` & `doc-search`)](#fast-search-cli-tools-skill-ln-fn-search--doc-search)
+- [Fast Search CLI Tools (`skill-ln fn-search`, `doc-search` & `doc-read`)](#fast-search-cli-tools-skill-ln-fn-search-doc-search--doc-read)
 - [Automated Test Suite](#automated-test-suite)
 - [Directory Layout](#directory-layout)
 
@@ -38,14 +38,14 @@ The `erp-ln-progguide` skill converts official Infor documentation, Studio Build
 
 | Metric | Quantity | Scope / Description |
 |---|---|---|
-| **Documentation Pages** | **5,700+** | UTF-8 Markdown converted from official Infor manuals & references |
+| **Documentation Pages** | **5,086** | UTF-8 Markdown converted from official Infor manuals & references (`5,118` total with `ln-studio` in `ln-kb.db`) |
 | **Authoritative Bshell Functions** | **2,266** | Complete Build 0640 catalog with Cloud Multi-Tenant Trust ratings |
 | **Public Interfaces & Extensions** | **1,896** | Cloud public interfaces (`102026` through `2027.01`), On-Premises ES 10.8 matrix, and DLL APIs (`tdext*`, `whext*`, `ttext*`) |
 | **AFS Primitives** | **All `stpapi.*`** | Automated Function Server APIs with signatures and parameters |
 | **Development Tools Chapters** | **13** | Software components, Data Dictionaries, `crdd` table reconfiguration, SCM, PMC |
 | **Architectural Cookbooks** | **6** | Prescriptive guides covering DAL2, SoC, transactions, domains, MMT, caveats |
 | **Official Script Templates** | **9** | Studio templates (`DalTwo.dal`, `UIDatabase.cln`, `UserExitDLL.ue`, etc.) |
-| **Audit Engine Rules** | **26** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, DAL contracts, extensions, SQL, headers & cloud trust |
+| **Audit Engine Rules** | **36** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, DAL contracts, extensions, SQL, headers & cloud trust |
 
 ---
 
@@ -63,7 +63,7 @@ flowchart TD
         FDB["functions_db.json\n2,266 Bshell Functions + Cloud Trust"]
         COOKBOOKS["6 Best Practice Cookbooks\nDAL2, SQL, Domains, MMT, Caveats"]
         DEVTOOLS["13 Development Tools Chapters\nData Dictionaries, crdd, SCM, PMC"]
-        SEARCH["skill-ln fn-search / doc-search\nNative Rust Knowledge Search"]
+        SEARCH["skill-ln fn-search / doc-search / doc-read\nSQLite FTS5 (ln-kb.db) & Directory Search"]
     end
 
     subgraph AuditEngine["Native Rust Audit Engine (skill-ln audit-4gl)"]
@@ -109,14 +109,14 @@ A high-performance, **zero-dependency** native Rust static analyzer powered by [
 
 ### Industry-Standard Linter Rule Matrix
 
-Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **26 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1):
+Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **36 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1):
 
 | Rule ID | Category | Severity & Exit Code | Cloud Multi-Tenant Impact | Description & Recommended Action |
 |---|---|---|---|---|
 | `SYN001` | Syntax / AST | `ERROR` [Exit 1] | **Critical** (Compile Failure) | AST recursive-descent block balance check (`select/endselect`, `if/endif`, `for/endfor`, `case/endcase`, `{}`). |
 | `SYN002` | Syntax | `WARNING` [Exit 0] | Minor | Misspelled 4GL section headers. Compares against official dictionary and suggests nearest valid header. |
 | `TBL001` | Semantic | `ERROR` [Exit 1] | **High** (Runtime Fault) | Referenced table (`<pkg><mod><num>.<field>`) missing `table t<table>` declaration in `declaration:` section. |
-| `TBL002` | Schema | `ERROR` [Exit 1] | **High** (Schema Mismatch) | Referenced `<table>.<field>` does not exist in `.ln_dd_cache.json`. (Supports `--auto-fetch-dd` server fallback). |
+| `TBL002` | Schema | `ERROR` [Exit 1] | **High** (Schema Mismatch) | Referenced `<table>.<field>` does not exist in `.ln_dd_cache.json`. (Supports `--dd-cache` and `--dd-dir` Data Dictionary dumps via `import-dd-txt`). |
 | `DMN001` | Schema | `ERROR` [Exit 1] | **High** (Schema Mismatch) | Declared `domain <domain_name>` does not exist in `.ln_dd_cache.json`. |
 | `DAL001` | Contract | `ERROR` [Exit 1] | **Prohibited** (Server Crash) | Interactive dialog calls (`message()`, `ask.enum()`, `box()`) inside DAL2 or Table Extensions. Use `dal.set.error.message()`. |
 | `DAL002` | Contract | `ERROR` [Exit 1] | **Critical** (Hook Failure) | Invalid parameter signature in DAL field hooks (e.g. missing `long i.mode` on `.update`, `long has_changed` on `.check`). |
@@ -282,7 +282,9 @@ Located in [`templates/`](../../.agents/skills/erp-ln-progguide/templates/):
 
 ---
 
-## Fast Search CLI Tools (`skill-ln fn-search` & `doc-search`)
+## Fast Search CLI Tools (`skill-ln fn-search`, `doc-search` & `doc-read`)
+
+KB queries follow a deterministic 4-tier path resolution order (`--kb-path` -> `SKILL_LN_KB_PATH` -> `./knowledge` -> `~/.ln_studio/kb/ln-kb.db`) and are also exposed over MCP (`ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl`):
 
 ```bash
 # Search by topic keywords across erp-ln-progguide best practices
@@ -293,6 +295,9 @@ skill-ln fn-search "Json." --cloud-only
 
 # Search across both erp-ln-progguide and ln-studio documentation
 skill-ln doc-search "extension" --skill all --limit 10
+
+# Read a specific reference page or line slice from ./knowledge or ln-kb.db
+skill-ln doc-read references/guide/progguide/functions_json/jsongetstring.md --start-line 1 --end-line 60
 ```
 
 ---
@@ -302,7 +307,7 @@ skill-ln doc-search "extension" --skill all --limit 10
 Run unit tests for the native Rust 4GL audit engine & knowledge base crates:
 
 ```bash
-cargo test -p ln-linter -p ln-kb
+Push-Location rust; cargo test -p ln-linter -p ln-kb; Pop-Location
 ```
 
 Validate repository checks, documentation links & global skill sync:

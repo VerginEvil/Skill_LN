@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat)](LICENSE)
 
 > **Unshackle Infor ERP LN Development from the Heavy Eclipse GUI — Built for Terminal & AI Agents.**  
-> A unified, pure-Rust Single Source of Truth binary (`skill-ln`) delivering bshell & Studio knowledge search, headless JCA 1.6 modeling, Single-Line TDE XML parity, pre-commit SCM automation, VRC sync, and 25-rule 4GL/DAL static verification for Infor ERP LN & CloudSuite (Studio 10.8 Build 0640, April 2026 tree).
+> A unified, pure-Rust Single Source of Truth binary (`skill-ln`) delivering bshell & Studio knowledge search, headless JCA 1.6 modeling, Single-Line TDE XML parity, pre-commit SCM automation, VRC sync, and 36-rule 4GL/DAL static verification for Infor ERP LN & CloudSuite (Studio 10.8 Build 0640, April 2026 tree).
 
 ---
 
@@ -40,18 +40,18 @@ Skill_LN solves the high complexity, friction, and fragility of developing on **
 
 | 🛠 [Pillar 1: Studio Automation & MCP](docs/skills/ln-studio.md) | 📚 [Pillar 2: Knowledge Base & Linter](docs/skills/erp-ln-progguide.md) | 🎨 [Pillar 3: VS Code Assets](export/vscode/README.md) |
 |---|---|---|
-| **Headless JCA & AI Agent Orchestration** | **5,700+ Pages Reference & Static Linter** | **Production IDE Language Pack** |
-| • Native Rust `skill-ln` CLI (Single Source of Truth) | • 5,700+ Pages Converted Markdown | • TextMate Syntax Grammar (`.tmLanguage.json`) |
+| **Headless JCA & AI Agent Orchestration** | **5,118-Page SQLite KB & Static Linter** | **Production IDE Language Pack** |
+| • Native Rust `skill-ln` CLI (Single Source of Truth) | • 5,118 Converted Markdown Pages (`ln-kb.db`) | • TextMate Syntax Grammar (`.tmLanguage.json`) |
 | • `.ionapi` OAuth2 Cache, Silent Refresh & Prefs Sync | • 2,266 Bshell Functions with Cloud Trust | • 19 Official Baan 4GL & DAL2 Snippets |
 | • Remote Server Explorers & `.reference/` DD Sync | • Static Linter (`skill-ln audit-4gl`) | • Language Configuration (Folding/Pairs) |
-| • 12-Component Single-Line TDE XML Generators | • 26 AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
+| • 12-Component Single-Line TDE XML Generators | • 36 AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
 | • Pre-Commit SCM, `deploy-test`, `VSC`, `sync-activity` | • 6 Architectural Cookbooks (DAL2, SoC) | • Ready to Package into VSIX / Language Server |
 | • Schema-Driven Stdio MCP Server (32 `schemars` Tools) | • Multi-Skill Search (`fn-search` / `doc-search`) | • Full Preprocessor & Embedded SQL Support |
 
 1. **[Infor LN Studio Automation Toolset & Native MCP Server](docs/skills/ln-studio.md)** (`.agents/skills/ln-studio/`, `knowledge/studio/` & `rust/`):  
    Native Rust CLI/MCP single binary (`skill-ln`, 32 `schemars`-validated Stdio MCP tools) with zero runtime Python or Java dependency ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md)).
 2. **[Baan 4GL Programmer's Guide, Dev Tools & Standalone Audit Engine](docs/skills/erp-ln-progguide.md)** (`.agents/skills/erp-ln-progguide/` & `knowledge/progguide/`):  
-   Over 5,700 converted Markdown reference pages covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, **1,896 public interfaces / process extensions** (Cloud `102026` through `2027.01` + On-Premises ES 10.8 availability matrix), Release `2026.12` Extensions, OData REST APIs (`ttadv2570m700`), Studio Integration (`BII` / BOD / BDE), AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools, a 6-part Best Practices Cookbook suite, official Studio script templates, and the native Rust **4GL & DAL Audit Engine** (`skill-ln audit-4gl` via `ln-linter`) enforcing 26 static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md), [ADR 0029](docs/adr/0029-kb-2026-12-update-and-toc-pdf-etl.md)).
+   5,086 converted Markdown reference pages (5,118 total with Studio manuals in `ln-kb.db`) covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, **1,896 public interfaces / process extensions** (Cloud `102026` through `2027.01` + On-Premises ES 10.8 availability matrix), Release `2026.12` Extensions, OData REST APIs (`ttadv2570m700`), Studio Integration (`BII` / BOD / BDE), AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools, a 6-part Best Practices Cookbook suite, official Studio script templates, and the native Rust **4GL & DAL Audit Engine** (`skill-ln audit-4gl` via `ln-linter`) enforcing 36 static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md), [ADR 0029](docs/adr/0029-kb-2026-12-update-and-toc-pdf-etl.md)).
 3. **[VS Code Extension Production-Ready Assets](export/vscode/README.md)** (`export/vscode/`):  
    Production-grade TextMate grammar (`tmLanguage.json`), 19 rich code snippets (`.code-snippets`), language configuration, and hover/completion catalog covering 2,491 symbols, ready for immediate packaging into VS Code extensions or language servers.
 
@@ -68,7 +68,7 @@ flowchart TD
 
     subgraph EntryLayers["Native Rust Single Binary (skill-ln)"]
         CLI["Master CLI Orchestrator\n(skill-ln <subcommand>)"]
-        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 28 schemars Tools)"]
+        MCP["Native Stdio MCP Server\n(skill-ln mcp-stdio - 32 schemars Tools)"]
     end
 
     subgraph StudioToolchain["Rust Studio & SCM Crates (rust/crates/)"]
@@ -80,12 +80,12 @@ flowchart TD
         VAL4["4-Layer Activity Validator\n(SCM, XML, Cross-References, 4GL Offline)"]
     end
 
-    subgraph KnowledgeAuditor["Knowledge Base & Linter (erp-ln-progguide + ln-kb/ln-linter)"]
-        FINDEX["FUNCTION_INDEX.md\nSingle-line Grep Catalog"]
+    subgraph KnowledgeAuditor["Knowledge Base & Linter (knowledge/ / ln-kb.db + ln-kb / ln-linter)"]
+        FINDEX["FUNCTION_INDEX.md / FTS5 Index\n2,266 Bshell Functions + 5,118 Docs"]
         FDB["functions_db.json\n2,266 Bshell Functions + Cloud Trust"]
         COOKBOOKS["6 Architectural Cookbooks\nDAL2, SoC, SQL, Domains, MMT, Caveats"]
         DEVTOOLS["13 Development Tools Chapters\nData Dictionaries, crdd, SCM, PMC"]
-        AUDITOR["Native Rust 4GL Audit Engine\n(skill-ln audit-4gl - 26 Rules)"]
+        AUDITOR["Native Rust 4GL Audit Engine\n(skill-ln audit-4gl - 36 Rules)"]
     end
 
     subgraph Transport["Native HTTPS BDE Transport (ln-jca & ln-daemon)"]
@@ -115,6 +115,8 @@ flowchart TD
     MCP --> SCM
     MCP --> GATE
     MCP --> VAL4
+    MCP --> AUDITOR
+    MCP -. "ln_fn_search / ln_doc_search / ln_doc_read" .-> FINDEX
 
     AGENT -. "Grep / doc-search" .-> FINDEX
     AGENT -. "Read Rules" .-> COOKBOOKS
@@ -157,7 +159,7 @@ flowchart TD
 | **Compiler Error Diagnosis** | ❌ Reading binary `.markers` file in Eclipse GUI | ✅ Line-accurate errors parsed directly from server XML response |
 | **Safety & SCM Gate** | ❌ Accidental activity closure without verification | ✅ Hard-blocked `end-activity` with `prepare-end-activity` handoff |
 | **Extension Modeler Boundary** | ❌ Confusing SCM error when checking out extensions | ✅ Authoritative guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md)) & local hook extractor |
-| **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 25-rule 4GL linter |
+| **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 36-rule 4GL linter |
 | **Post-Commit VRC Sync** | ❌ Manual re-fetch risking overwrite of local edits | ✅ `sync-activity` refreshes committed files keeping `Dirty`/`CheckedOut` edits |
 | **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 32 `schemars` tools (`skill-ln mcp-stdio`) |
 
@@ -183,11 +185,15 @@ skill-ln login --workspace PRD_ENV --status
 *Validates HTTPS BDE connectivity, refreshes OAuth2 tokens silently when possible, syncs Eclipse `cloudenv`/`connectivity.prefs`, and caches credentials at `~/.ln_studio/tokens/`.*
 
 ### Step 3: Launch Native AI Agent MCP Server
-Connect your AI Coding Agent (Claude Desktop, Cursor, Antigravity) to Infor LN via 32 Stdio MCP tools:
+Connect your AI Coding Agent (Antigravity, Claude Desktop, Cursor, Gemini CLI) to Infor LN via 32 Stdio MCP tools:
 ```bash
+skill-ln mcp-setup --client antigravity --apply
+# or
 skill-ln mcp-setup --client claude --apply
 # or
 skill-ln mcp-setup --client cursor --apply
+# or
+skill-ln mcp-setup --client gemini --apply
 ```
 👉 *See the [AI Agent Configuration Matrix](docs/skills/ln-studio.md#ai-agent-configuration-matrix) for ready-to-copy JSON configuration blocks.*
 
@@ -235,12 +241,12 @@ Located in [`.agents/skills/ln-studio/`](docs/skills/ln-studio.md).
 - **All 12 Component Types Supported**: High-fidelity Ecore XML generation matching official Build 0640 schemas.
 - **Pre-Commit SCM Engine**: Automated Check-Out, Uncheckout, Put, Check-In, and `deploy-test` composite testing on Activity VRC.
 - **Four-Layer Static Activity Verification**: Audits `.admin`, XML schema facets, `.lbl` cross-references, and 4GL script syntax with safe `--fix`.
-- **Native Stdio MCP Server (28 Tools)**: Schema-driven Rust `skill-ln mcp-stdio` returning unified JSON tool envelopes.
+- **Native Stdio MCP Server (32 Tools)**: Schema-driven Rust `skill-ln mcp-stdio` returning unified JSON tool envelopes.
 
 <details>
-<summary><b>View 28 Native MCP Tools & CLI Command Summary</b></summary>
+<summary><b>View 32 Native MCP Tools & CLI Command Summary</b></summary>
 
-### 28 Registered MCP Tools (4 Consolidated + 24 Detailed)
+### 32 Registered MCP Tools (4 Consolidated + 24 Studio/SCM + 4 Offline KB & Auditor)
 | MCP Tool Name | Lifecycle Phase | Action Description |
 |---|---|---|
 | `ln_project_activity` | Consolidated | Project info, list/create/open/clean activities, move/clean components |
@@ -270,6 +276,10 @@ Located in [`.agents/skills/ln-studio/`](docs/skills/ln-studio.md).
 | `ln_prepare_end_activity` | 5. Verification & Gate | Pre-commit verifier (`ValidateDevelopmentActivity` + `VSC.executeVSC`) |
 | `ln_sync_activity` | 5. Verification & Gate | Post-End-Activity VRC sync keeping local `CheckedOut`/`Dirty` edits safe |
 | `ln_end_activity` | 5. Verification & Gate | Hard-blocked safety gate enforcing human review in LN Studio ([ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md)) |
+| `ln_fn_search` | 6. Offline KB & Audit | Search 2,266 bshell functions (`--cloud-only`, category filter) |
+| `ln_doc_search` | 6. Offline KB & Audit | Full-text search across `knowledge/` or `ln-kb.db` (`progguide`/`studio`/`all`) |
+| `ln_doc_read` | 6. Offline KB & Audit | Read full Markdown pages or line ranges from `./knowledge` or `ln-kb.db` |
+| `ln_audit_4gl` | 6. Offline KB & Audit | Offline 36-rule 4GL/DAL2/Extension static analysis (`--cloud`, `--strict`) |
 
 ### Quick CLI Examples (Sanitized)
 ```bash
@@ -283,7 +293,7 @@ skill-ln table --spec schema.yaml
 skill-ln clone-component --source-type report --source-name tdsls440101000 --target-name txsls440101000 --activity ACT_DEV_001
 
 # Deploy & test on Cloud Activity VRC:
-skill-ln deploy-test --type table --name txcmg011 --mode compile-only --activity ACT_DEV_001 --comment "Ready for test"
+skill-ln deploy-test --type table --name txcmg011 --mode compile-only --activity ACT_DEV_001
 skill-ln prepare-end-activity --activity ACT_DEV_001
 ```
 
@@ -297,16 +307,16 @@ skill-ln prepare-end-activity --activity ACT_DEV_001
 Located in [`.agents/skills/erp-ln-progguide/`](docs/skills/erp-ln-progguide.md) (backed by `knowledge/progguide/`).
 
 ### Key Capabilities
-- **5,700+ Reference Pages**: Comprehensive Markdown reference covering bshell functions, SQL, Extension Modeler, public interfaces, and dev tools.
+- **5,086 Reference Pages** (`5,118` total across `knowledge/` & `ln-kb.db`): Comprehensive Markdown reference covering bshell functions, SQL, Extension Modeler, public interfaces, and dev tools.
 - **2,266 Authoritative Bshell Functions**: Complete Build 0640 runtime catalog with Cloud Multi-Tenant Trust ratings.
-- **Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)**: Zero-dependency native Rust static analyzer enforcing 26 rules (`ln-linter`).
+- **Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)**: Zero-dependency native Rust static analyzer enforcing 36 rules (`ln-linter`).
 - **6 Actionable Architectural Cookbooks**: Prescriptive best practices for enterprise development.
 - **Single-Line Grep Index**: `FUNCTION_INDEX.md` designed specifically for AI agent token efficiency.
 
 <details>
-<summary><b>View Key Static Audit Rules (26 Total) & Architectural Cookbooks</b></summary>
+<summary><b>View Key Static Audit Rules (36 Total) & Architectural Cookbooks</b></summary>
 
-### Key Static Audit Engine Rules (26 Rules Enforced by `ln-linter`)
+### Key Static Audit Engine Rules (36 Rules Enforced by `ln-linter`)
 | Rule ID | Category | Severity | Description & Impact |
 |---|---|---|---|
 | `TBL001` | Semantic | `ERROR` [Exit 1] | Enforces `table t<tablename>` declaration in `declaration:` for all referenced tables |
@@ -374,7 +384,7 @@ curl -fsSL https://raw.githubusercontent.com/VerginEvil/Skill_LN/main/install.sh
 skill-ln skill-install --agent antigravity --global   # or claude | cursor | gemini | standard
 
 # Register MCP server safely (merges only 'infor-ln-studio' into existing config)
-skill-ln mcp-setup --client claude --apply
+skill-ln mcp-setup --client antigravity --apply   # or claude | cursor | gemini
 skill-ln doctor
 ```
 
@@ -394,14 +404,28 @@ If corporate firewall, proxy, or PowerShell policy blocks bootstrap scripts:
 ```powershell
 skill-ln kb-sync --from-file .\ln-kb.db
 skill-ln skill-install --agent antigravity --global
+skill-ln mcp-setup --client antigravity --apply
 skill-ln doctor
 ```
+
+### 5. Updating Existing Installations (Windows)
+- **Zero-Clone Machine (No Repo):**
+  - Online: re-run `install.ps1`, then refresh skills with `skill-ln skill-install --agent antigravity --global` and verify via `skill-ln doctor`.
+  - Offline: replace `skill-ln.exe`, then run `skill-ln kb-sync --from-file .\ln-kb.db`, `skill-ln skill-install --agent antigravity --global`, and `skill-ln doctor`.
+- **Local `Skill_LN` Developer Repo:**
+  ```powershell
+  python scripts/run_checks.py --install-bin    # Builds release skill-ln.exe into ~/.cargo/bin/
+  python scripts/run_checks.py --sync-skill     # Runs full suite & syncs ~/.gemini/config/skills/
+  skill-ln kb-build --source knowledge --out "$env:USERPROFILE\.ln_studio\kb\ln-kb.db"
+  skill-ln doctor
+  ```
 
 | Agent Platform | Reference & Audit Skill (`erp-ln-progguide`) | Studio Assistant Skill (`ln-studio`) |
 |---|---|---|
 | **Claude Code** | `~/.claude/skills/erp-ln-progguide/` | `~/.claude/skills/ln-studio/` |
 | **OpenClaw** | `~/.openclaw/skills/erp-ln-progguide/` | `~/.openclaw/skills/ln-studio/` |
 | **Cursor** | `.cursor/skills/erp-ln-progguide/` | `.cursor/skills/ln-studio/` |
+| **Gemini CLI** | `~/.gemini/skills/erp-ln-progguide/` | `~/.gemini/skills/ln-studio/` |
 | **Antigravity (Global Cache)** | `~/.gemini/config/skills/erp-ln-progguide/` | `~/.gemini/config/skills/ln-studio/` |
 | **Antigravity (Home Repo Workspace)** | `.agents/skills/erp-ln-progguide/` | `.agents/skills/ln-studio/` |
 
@@ -454,10 +478,14 @@ Skill_LN/
 ├── LICENSE                           # Open source MIT license
 ├── AGENTS.md                         # Home Repo steering & verification guidelines (<= 60L)
 ├── CLAUDE.md                         # Claude Code pointer (@AGENTS.md)
+├── install.ps1                       # Windows Zero-Clone installer (with SHA256 verification)
+├── install.sh                        # macOS/Linux Zero-Clone installer (with SHA256 verification)
+├── skills.sh.json                    # Ecosystem skills manifest (vercel-labs/skills)
+├── .claude-plugin/plugin.json        # Claude Code plugin & MCP manifest
 │
 ├── rust/                             # Native Rust Single Source of Truth (`skill-ln`) & crates
 │   ├── crates/                       # ln-auth, ln-daemon, ln-eclipse-compat, ln-jca, ln-kb, ln-linter, ln-model, ln-scm, ln-verify
-│   └── bins/skill-ln/                # Native CLI, 28-tool schemars MCP server & schema exporter
+│   └── bins/skill-ln/                # Native CLI, 32-tool schemars MCP server & schema exporter
 │
 ├── .agents/                          # Antigravity-first workspace rules & lightweight skills
 │   ├── rules/                        # Modular progressive-disclosure rules (always_on / model_decision)
@@ -471,7 +499,7 @@ Skill_LN/
 │           ├── references/           # 6 Cookbooks (01-06d) & Studio Syntax Completion
 │           └── templates/            # Official Studio script templates
 │
-├── knowledge/                        # Full Infor LN Knowledge Base (5,100+ MD pages & JSON DBs)
+├── knowledge/                        # Full Infor LN Knowledge Base (5,118 MD pages & JSON DBs, compiled into ln-kb.db)
 │   ├── progguide/                    # functions_db.json, guide, sql, extensions, odata, integration, public_interfaces, afs, dev_tools
 │   └── studio/                       # Studio App/Admin (2026.12) & Report Designer full manuals
 │
@@ -492,14 +520,15 @@ Skill_LN/
 │
 ├── docs/                             # Architecture Decision Records (ADRs) & Knowledge
 │   ├── glossary/GLOSSARY.md          # Infor LN terminology, domains, and concepts
-│   ├── adr/                          # Architecture Decision Records (ADR 0001 - 0028)
+│   ├── adr/                          # Architecture Decision Records (ADR 0001 - 0031)
+│   ├── skills/                       # Detailed guides for erp-ln-progguide & ln-studio
 │   ├── agents/                       # AI Agent domain & issue tracking guidelines
 │   ├── plans/                        # Architecture & implementation plans
 │   └── MAINTENANCE_GUIDE.md          # Long-term maintenance and release runbook
 │
 └── .github/workflows/                # GitHub Actions Workflows
-    ├── ci.yml                        # Automated PR & main Rust+CI quality gate
-    └── release.yml                   # Semantic release packaging (skill zips + skill-ln.exe)
+    ├── ci.yml                        # Automated PR & main Rust+CI quality gate + Zero-Clone smoke test
+    └── release.yml                   # Multi-OS release packaging (binaries, skill zips, ln-kb.db, SHA256SUMS.txt)
 ```
 
 ---

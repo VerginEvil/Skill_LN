@@ -9,7 +9,7 @@
 [![Rust Binary](https://img.shields.io/badge/CLI-skill--ln%20Rust-DEA584?style=flat)](#overview--modern-architecture)
 [![Generators](https://img.shields.io/badge/Generators-12%20Components-9C27B0?style=flat)](#12-component-archetype-matrix)
 
-> **Self-contained, production-grade intelligence, headless HTTPS/JCA connectivity, declarative 12-component modeling, Single-Line TDE XML & label parity, pre-commit SCM automation, and native Model Context Protocol (MCP) server (`skill-ln mcp-stdio`) powered by Rust Single Source of Truth ([ADR 0028](../adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)) for Infor LN Studio 10.8 (Build 0640, April 2026 tree, Eclipse RCP).**
+> **Self-contained, production-grade intelligence, headless HTTPS/JCA connectivity, declarative 12-component modeling, Single-Line TDE XML & label parity, pre-commit SCM automation, and native Model Context Protocol (MCP) server (`skill-ln mcp-stdio`) powered by Rust Single Source of Truth ([ADR 0028](../adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md), [ADR 0031](../adr/0031-production-grade-skill-distribution-and-sqlite-kb.md)) for Infor LN Studio 10.8 (Build 0640, April 2026 tree, Eclipse RCP).**
 
 ---
 
@@ -65,7 +65,7 @@ flowchart TD
         GEN["ln-model\n(12-Component Single-Line TDE XML Generators & Validator)"]
         SCM["ln-scm\n(Explorers, Get, CheckOut, Put, CheckIn, VRC Sync)"]
         GATE["Human Commit Gate\nHard-Blocks End Activity | prepare-end-activity"]
-        LINT["ln-linter & ln-kb\n(25-Rule 4GL Auditor & Multi-Skill Search)"]
+        LINT["ln-linter & ln-kb\n(36-Rule 4GL Auditor, SQLite FTS5 KB & Embedded Skills)"]
     end
 
     subgraph Server["Infor LN Server / CloudSuite (HTTPS / XML BDE)"]
@@ -82,6 +82,7 @@ flowchart TD
     MCP --> GEN
     MCP --> SCM
     MCP --> GATE
+    MCP --> LINT
 
     CLI --> ENV
     CLI --> JCA
@@ -115,7 +116,7 @@ Connect your AI Coding Agent directly to Infor LN Studio via the native Rust Std
 
 ### 1. Automated Client Registration (Recommended)
 ```bash
-skill-ln mcp-setup --client claude --apply   # or cursor | antigravity | generic
+skill-ln mcp-setup --client claude --apply   # or cursor | antigravity | gemini | generic
 ```
 
 ### 2. Claude Desktop / Cursor Manual Snippet (`claude_desktop_config.json` / `.cursor/mcp.json`)
@@ -152,6 +153,7 @@ All **32 MCP tools** (4 consolidated + 24 granular Studio/SCM + 4 offline KB & 4
 | **5. Verification & Gate** | `ln_validate_activity` | `validate [--strict] [--fix] [--online]` | 4-layer validation (`.admin`, Single-Line XML, labels/`.reference/`, 4GL) |
 | | `ln_prepare_end_activity`, `ln_sync_activity` | `prepare-end-activity [--skip-vsc]`, `sync-activity` | Server `ValidateDevelopmentActivity` + `VSC`; post-End-Activity VRC refresh |
 | | `ln_end_activity` | `end-activity` | **Hard-Blocked Safety Gate**: Enforces human review in LN Studio UI |
+| **6. Offline KB, Audit & Lifecycle** | `ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl` | `fn-search`, `doc-search`, `doc-read`, `audit-4gl`, `kb-build`, `kb-sync`, `skill-install`, `doctor` | Offline SQLite FTS5 / directory KB lookup, 36-rule 4GL linter, embedded skill install & diagnostics |
 
 ---
 
@@ -295,11 +297,11 @@ skill-ln checkout-component --type table --name txcmg011 --activity ACT_DEV_001
 skill-ln checkin-component --type table --name txcmg011 --activity ACT_DEV_001 --comment "Updated"
 
 # Safe Script-Only Deploy & Test (Default: Put -> Compile -> VSC -> CheckIn):
-skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode compile-only --comment "Deploy script"
+skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode compile-only
 
 # Full Schema Reconfiguration (Put -> Compile -> CRDD -> CreateTables -> VSC -> CheckIn):
 skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd --dry-run
-skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd --comment "Deploy schema"
+skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode schema-crdd
 
 # -------------------------------------------------------------
 # 5. Verification, Pre-Commit Gates & Post-Commit VRC Sync
@@ -307,6 +309,17 @@ skill-ln deploy-test --type table --name txcmg011 --activity ACT_DEV_001 --mode 
 skill-ln validate ACT_DEV_001 --strict --fix --online
 skill-ln prepare-end-activity --activity ACT_DEV_001
 skill-ln sync-activity --activity ACT_DEV_001
+
+# -------------------------------------------------------------
+# 6. Offline Knowledge Base, Embedded Skills & Diagnostics
+# -------------------------------------------------------------
+skill-ln fn-search "Json." --cloud-only
+skill-ln doc-search "before.save.object" --skill all --limit 10
+skill-ln doc-read references/guide/progguide/functions_json/jsongetstring.md --start-line 1 --end-line 60
+skill-ln kb-build --source knowledge --out dist/ln-kb.db
+skill-ln kb-sync --from-file dist/ln-kb.db
+skill-ln skill-install --agent antigravity --global
+skill-ln doctor
 ```
 
 ---
