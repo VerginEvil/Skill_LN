@@ -110,13 +110,23 @@ Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-pa
 
 ## 2. High-Frequency Practical Recipes
 
-### 2.1 Check Token Status & Trigger Silent Refresh
+### 2.1 OAuth2 SSO Login, Silent Refresh & Credential Discovery
 ```bash
-# Non-interactive check with silent refresh (no browser opened)
+# 1. Check token status & auto-refresh silently (also caches LN_STUDIO_HOME in ~/.ln_studio/studio_home.txt)
 skill-ln login --workspace <ENV_WORKSPACE> --status
-
-# Output status as JSON
 skill-ln login --workspace <ENV_WORKSPACE> --status --json
+
+# 2a. Interactive SSO login (opens browser & waits up to 180s for oob:// callback)
+skill-ln login --workspace <ENV_WORKSPACE> --wait
+
+# 2b. Two-step headless/agent SSO login (surface real auth URL -> exchange redirect URL/code)
+skill-ln login --workspace <ENV_WORKSPACE> --no-browser
+skill-ln login --workspace <ENV_WORKSPACE> --redirect-url "oob://localhost/lnstudio?code=..."
+# Or: skill-ln login --workspace <ENV_WORKSPACE> --code "<auth_code>"
+# Or: skill-ln login --workspace <ENV_WORKSPACE> --exchange-pending
+
+# 3. If .ionapi / cloudenv.prefs cannot be found outside the repo, pass --ionapi once or run connect:
+skill-ln connect --workspace <ENV_WORKSPACE> --ionapi <path_to_file.ionapi>
 ```
 
 ### 2.2 Fetch Extension Component & Export 4GL Script

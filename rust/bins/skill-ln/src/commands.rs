@@ -298,9 +298,14 @@ pub async fn check_and_refresh_env_auth(
     let tok_dir = token_cache_dir_for_home(home_override);
     let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
     let mut rep = ln_auth::check_auth_status(&ws_owned, Some(tok_dir.clone()), None);
+    let ionapi_opt = ionapi.map(ToString::to_string);
+    let cfg = resolve_ionapi_for_login(&ws_owned, ionapi_opt.as_deref(), discovered_ctx.as_ref(), home_override);
+    if ionapi.is_some() {
+        if let Some(ref c) = cfg {
+            persist_ionapi_to_home_cloudenv(&ws_owned, c, home_override);
+        }
+    }
     if matches!(rep.status.as_str(), "needs_refresh" | "expired" | "missing") {
-        let ionapi_opt = ionapi.map(ToString::to_string);
-        let cfg = resolve_ionapi_for_login(&ws_owned, ionapi_opt.as_deref(), discovered_ctx.as_ref(), home_override);
         if let Ok(Some(_tok)) = tok_mgr.get_valid_token(&ws_owned, cfg.as_ref()).await {
             if let (Some(ctx), Some(c)) = (discovered_ctx.as_ref(), cfg.as_ref()) {
                 sync_prefs_after_token(Some(ctx), &ws_owned, c);
@@ -315,6 +320,21 @@ pub async fn check_and_refresh_env_auth(
         }
     }
     Ok((ws_owned, discovered_ctx, rep))
+}
+
+pub(crate) fn persist_ionapi_to_home_cloudenv(
+    ws: &str,
+    cfg: &ln_auth::IonapiConfig,
+    home_override: Option<&Path>,
+) {
+    let home = home_override
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let prefs_path = home
+        .join(".ln_studio")
+        .join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
+    let _ = ln_auth::sync_cloudenv_prefs(&prefs_path, ws, cfg);
 }
 
 pub(crate) fn resolve_ionapi_for_login(
@@ -901,14 +921,32 @@ async fn exec_auth_env(
                 let is_valid = rep.status == "valid";
                 let exp = rep.expires_in.unwrap_or(0.0);
                 let st_name = rep.status.as_str();
+                let ionapi_resolved = cfg_opt.is_some();
 
                 if is_json {
-                    println!("{}", json!({ "workspace": resolved_ws, "status": st_name, "valid": is_valid, "expires_in": exp }));
+                    println!(
+                        "{}",
+                        json!({
+                            "workspace": resolved_ws,
+                            "status": st_name,
+                            "valid": is_valid,
+                            "expires_in": exp,
+                            "ionapi_resolved": ionapi_resolved
+                        })
+                    );
                 } else {
                     println!("Auth Status for '{}':", resolved_ws);
                     println!("  Valid: {}", is_valid);
                     println!("  Expires in: {}s", exp);
                     println!("  Status: {}", st_name);
+                    if !is_valid && !ionapi_resolved {
+                        println!("  Hint: {}", ln_auth::format_missing_ionapi_error(&resolved_ws, st_name));
+                    } else if !is_valid {
+                        println!(
+                            "  Next: skill-ln login --workspace {} --wait (or --no-browser)",
+                            resolved_ws
+                        );
+                    }
                 }
                 return Ok(());
             }
@@ -923,11 +961,14 @@ async fn exec_auth_env(
                         .ok_or_else(|| format!("No pending captured OOB authorization code found for '{ws}'. Run `skill-ln login --workspace {ws}` first."))?
                 };
                 let cfg = cfg_opt.ok_or_else(|| {
-                    format!("Could not resolve .ionapi credentials for '{}'. Pass --ionapi <path>.", ws)
+                    ln_auth::format_missing_ionapi_error(ws, "code_exchange")
                 })?;
                 let tok = tok_mgr.exchange_authorization_code(&cfg, &auth_code, None).await?;
                 tok_mgr.save_token(ws, tok.clone())?;
                 tok_mgr.clear_pending_auth_files(ws);
+                if ionapi.is_some() {
+                    persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                }
                 sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
                 if is_json {
                     println!("{}", json!({ "workspace": ws, "status": "authenticated", "expires_in": tok.expires_in }));
@@ -939,6 +980,9 @@ async fn exec_auth_env(
 
             if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
                 if let Some(ref cfg) = cfg_opt {
+                    if ionapi.is_some() {
+                        persist_ionapi_to_home_cloudenv(ws, cfg, None);
+                    }
                     sync_prefs_after_token(discovered_ctx.as_ref(), ws, cfg);
                 }
                 if is_json {
@@ -953,9 +997,20 @@ async fn exec_auth_env(
                 Some(c) => c,
                 None => {
                     let rep = ln_auth::check_auth_status(ws, Some(tok_dir), None);
-                    return Err(rep.alert_banner.unwrap_or_else(|| {
-                        format!("Could not locate .ionapi credentials for '{}'. Pass --ionapi <path>.", ws)
-                    }).into());
+                    let msg = ln_auth::format_missing_ionapi_error(ws, &rep.status);
+                    if is_json {
+                        println!(
+                            "{}",
+                            json!({
+                                "workspace": ws,
+                                "status": "ionapi_missing",
+                                "token_status": rep.status,
+                                "ionapi_resolved": false,
+                                "error": msg,
+                            })
+                        );
+                    }
+                    return Err(msg.into());
                 }
             };
 
@@ -980,6 +1035,9 @@ async fn exec_auth_env(
                         let tok = tok_mgr.exchange_authorization_code(&cfg, &captured, None).await?;
                         tok_mgr.save_token(ws, tok.clone())?;
                         tok_mgr.clear_pending_auth_files(ws);
+                        if ionapi.is_some() {
+                            persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                        }
                         sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
                         if is_json {
                             println!("{}", json!({ "workspace": ws, "status": "authenticated", "expires_in": tok.expires_in }));

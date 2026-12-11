@@ -71,3 +71,14 @@ pub fn format_auth_alert_banner(env_name: &str, auth_url: Option<&str>) -> Strin
          =======================================================\n"
     )
 }
+
+pub fn format_missing_ionapi_error(env_name: &str, token_status: &str) -> String {
+    format!(
+        "Could not locate OAuth2 client credentials (.ionapi or cloudenv.prefs) for '{env_name}' \
+         (cached token state: {token_status}). Cannot refresh token or generate authorization URL.\n\
+         Fix using one of:\n  \
+         1) Set LN_STUDIO_HOME=<path_to_InforLNStudio> so skill-ln reads configuration/.settings/com.infor.erpln.jca.connectivity.cloudenv.prefs\n  \
+         2) Pass --ionapi <path_to_file.ionapi> (or run `skill-ln connect --workspace {env_name} --ionapi <path>`)\n  \
+         3) Copy com.infor.erpln.jca.connectivity.cloudenv.prefs into ~/.ln_studio/"
+    )
+}

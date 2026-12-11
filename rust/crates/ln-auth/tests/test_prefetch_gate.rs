@@ -1,4 +1,4 @@
-use ln_auth::prefetch_gate::check_auth_status;
+use ln_auth::prefetch_gate::{check_auth_status, format_missing_ionapi_error};
 use ln_auth::token_manager::{OAuth2TokenManager, TokenData};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::tempdir;
@@ -42,4 +42,15 @@ fn test_prefetch_gate_status_report() {
     assert_eq!(report_valid.status, "valid");
     assert_eq!(report_valid.access_token.as_deref(), Some("active_token_xyz"));
     assert!(report_valid.alert_banner.is_none());
+}
+
+#[test]
+fn test_format_missing_ionapi_error_is_actionable() {
+    let msg = format_missing_ionapi_error("DEMO_ENV", "needs_refresh");
+    assert!(msg.contains("DEMO_ENV"));
+    assert!(msg.contains("needs_refresh"));
+    assert!(msg.contains("LN_STUDIO_HOME"));
+    assert!(msg.contains("--ionapi"));
+    assert!(!msg.contains("Silent renewal pending"));
+    assert!(!msg.contains("<authorization_url>"));
 }

@@ -368,6 +368,11 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let ws_override = crate::commands::resolve_ws_override_path(ws_arg);
             let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
             let cfg_opt = crate::commands::resolve_ionapi_for_login(ws, ionapi_arg, discovered_ctx.as_ref(), None);
+            if ionapi_arg.is_some() {
+                if let Some(ref c) = cfg_opt {
+                    crate::commands::persist_ionapi_to_home_cloudenv(ws, c, None);
+                }
+            }
 
             if args.check_only {
                 let mut st = tok_mgr.check_token_status(ws);
@@ -397,11 +402,23 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     ln_auth::TokenStatus::Expired { .. } => "expired",
                     ln_auth::TokenStatus::Missing => "missing",
                 };
-                return mcp_ok(
-                    name,
-                    json!({ "workspace": ws, "status": st_name, "valid": is_valid, "expires_in": exp }),
-                    "Workspace auth status",
-                );
+                let ionapi_resolved = cfg_opt.is_some();
+                let mut payload = json!({
+                    "workspace": ws,
+                    "status": st_name,
+                    "valid": is_valid,
+                    "expires_in": exp,
+                    "ionapi_resolved": ionapi_resolved
+                });
+                if !is_valid && !ionapi_resolved {
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.insert(
+                            "hint".to_string(),
+                            json!(ln_auth::format_missing_ionapi_error(ws, st_name)),
+                        );
+                    }
+                }
+                return mcp_ok(name, payload, "Workspace auth status");
             }
 
             if args.mock {
@@ -427,12 +444,15 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 };
                 let cfg = match cfg_opt {
                     Some(c) => c,
-                    None => return mcp_err(name, &format!("Could not locate .ionapi for '{}'", ws)),
+                    None => return mcp_err(name, &ln_auth::format_missing_ionapi_error(ws, "code_exchange")),
                 };
                 match tok_mgr.exchange_authorization_code(&cfg, &auth_code, None).await {
                     Ok(tok) => {
                         let _ = tok_mgr.save_token(ws, tok.clone());
                         tok_mgr.clear_pending_auth_files(ws);
+                        if ionapi_arg.is_some() {
+                            crate::commands::persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                        }
                         crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
                         return mcp_ok(
                             name,
@@ -475,7 +495,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
 
             let rep = ln_auth::check_auth_status(ws, Some(tok_dir), None);
-            mcp_err(name, &rep.alert_banner.unwrap_or_else(|| format!("Authentication required for '{}'", ws)))
+            mcp_err(name, &ln_auth::format_missing_ionapi_error(ws, &rep.status))
         }
 
         "ln_connect" => {

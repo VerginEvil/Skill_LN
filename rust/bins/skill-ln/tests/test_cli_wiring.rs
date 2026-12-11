@@ -298,3 +298,30 @@ async fn test_cli_all_server_commands_wire_to_jca() {
     assert!(log.iter().any(|l| l.contains("bdemethod=ValidateDevelopmentActivity")), "Expected ValidateDevelopmentActivity JCA hit");
     assert!(log.iter().any(|l| l.contains("method=disconnect")), "Expected clean disconnect on exit");
 }
+
+#[test]
+fn test_cli_login_missing_ionapi_reports_actionable_error() {
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+    let out = std::process::Command::new(bin)
+        .args(["--workspace", "NONEXISTENT_IONAPI_TEST_WS", "login"])
+        .output()
+        .expect("Failed to spawn skill-ln login");
+    assert!(!out.status.success(), "login without credentials must fail");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("Could not locate OAuth2 client credentials"),
+        "Expected actionable missing-credentials error, got: {stderr}"
+    );
+    assert!(
+        stderr.contains("LN_STUDIO_HOME"),
+        "Expected LN_STUDIO_HOME guidance in stderr, got: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Silent renewal pending"),
+        "Must not emit misleading 'Silent renewal pending' banner: {stderr}"
+    );
+    assert!(
+        !stderr.contains("<authorization_url>"),
+        "Must not emit fake <authorization_url> placeholder: {stderr}"
+    );
+}

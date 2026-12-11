@@ -132,3 +132,35 @@ fn test_load_ionapi_from_user_home_cloudenv_prefs() {
     assert_eq!(cfg.tenant_id, "T1");
     assert_eq!(cfg.client_id, "CI");
 }
+
+#[test]
+fn test_load_ionapi_persists_and_reuses_studio_home_cache() {
+    let home_tmp = tempdir().unwrap();
+    let studio_tmp = tempdir().unwrap();
+    let settings_dir = studio_tmp.path().join("configuration").join(".settings");
+    std::fs::create_dir_all(&settings_dir).unwrap();
+    std::fs::write(
+        settings_dir.join("com.infor.erpln.jca.connectivity.cloudenv.prefs"),
+        "EnvironmentsCount=1\nEnvironmentName0=CACHE_TEST_ENV\nTenantID0=T_CACHE\nClientID0=CI_CACHE\nClientSecret0=CS_CACHE\nGatewayURL0=https\\://gw.example.com\nAuthorizationCodeURL0=https\\://sso.example.com/auth\nRequestTokenURL0=https\\://sso.example.com/token\nRevokeTokenURL0=https\\://sso.example.com/revoke\nAppScope0=Infor-LN\n",
+    )
+    .unwrap();
+
+    let cfg1 = WorkspaceContext::load_ionapi_from_cloudenv_with_home(
+        "CACHE_TEST_ENV",
+        Some(studio_tmp.path()),
+        Some(home_tmp.path()),
+    )
+    .expect("First lookup with studio_override must succeed");
+    assert_eq!(cfg1.tenant_id, "T_CACHE");
+
+    let cache_file = home_tmp.path().join(".ln_studio").join("studio_home.txt");
+    assert!(cache_file.is_file(), "Must cache discovered studio_home.txt");
+
+    let cfg2 = WorkspaceContext::load_ionapi_from_cloudenv_with_home(
+        "CACHE_TEST_ENV",
+        None,
+        Some(home_tmp.path()),
+    )
+    .expect("Subsequent lookup without studio_override must reuse studio_home.txt");
+    assert_eq!(cfg2.client_id, "CI_CACHE");
+}

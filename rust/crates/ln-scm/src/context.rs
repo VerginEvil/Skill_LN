@@ -575,12 +575,9 @@ impl WorkspaceContext {
             return Err(ContextError::Auth(banner));
         }
 
-        if let Some(banner) = report.alert_banner {
-            return Err(ContextError::Auth(banner));
-        }
-
-        Err(ContextError::Auth(format!(
-            "No valid OAuth2 token cached for environment '{token_env}'"
+        Err(ContextError::Auth(ln_auth::format_missing_ionapi_error(
+            &token_env,
+            &report.status,
         )))
     }
 
@@ -593,17 +590,18 @@ impl WorkspaceContext {
         studio_override: Option<&Path>,
         home_override: Option<&Path>,
     ) -> Option<IonapiConfig> {
-        let mut prefs_candidates: Vec<PathBuf> = Vec::new();
+        let mut prefs_candidates: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
         let resolved_home = home_override.map(PathBuf::from).or_else(|| {
             std::env::var_os("USERPROFILE")
                 .or_else(|| std::env::var_os("HOME"))
                 .map(PathBuf::from)
         });
-        if let Some(home) = resolved_home {
-            prefs_candidates.push(
+        if let Some(ref home) = resolved_home {
+            prefs_candidates.push((
                 home.join(".ln_studio")
                     .join("com.infor.erpln.jca.connectivity.cloudenv.prefs"),
-            );
+                None,
+            ));
         }
 
         let mut studio_candidates: Vec<PathBuf> = Vec::new();
@@ -644,16 +642,27 @@ impl WorkspaceContext {
                 }
             }
         }
+        if let Some(ref home) = resolved_home {
+            let cached_studio_path = home.join(".ln_studio").join("studio_home.txt");
+            if let Ok(txt) = std::fs::read_to_string(&cached_studio_path) {
+                let trimmed = txt.trim();
+                if !trimmed.is_empty() {
+                    let p = PathBuf::from(trimmed);
+                    if p.exists() && !studio_candidates.contains(&p) {
+                        studio_candidates.push(p);
+                    }
+                }
+            }
+        }
         for studio_dir in studio_candidates {
-            prefs_candidates.push(
-                studio_dir
-                    .join("configuration")
-                    .join(".settings")
-                    .join("com.infor.erpln.jca.connectivity.cloudenv.prefs"),
-            );
+            let prefs_path = studio_dir
+                .join("configuration")
+                .join(".settings")
+                .join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
+            prefs_candidates.push((prefs_path, Some(studio_dir)));
         }
 
-        for prefs_path in prefs_candidates {
+        for (prefs_path, studio_dir_opt) in prefs_candidates {
             if !prefs_path.is_file() {
                 continue;
             }
@@ -676,6 +685,17 @@ impl WorkspaceContext {
                             "sc": props.get(&format!("AppScope{i}")).cloned().unwrap_or_default(),
                         });
                         if let Ok(cfg) = IonapiConfig::from_str(&json_val.to_string()) {
+                            if let (Some(studio_dir), Some(home)) = (studio_dir_opt.as_ref(), resolved_home.as_ref()) {
+                                let cache_dir = home.join(".ln_studio");
+                                let cache_file = cache_dir.join("studio_home.txt");
+                                let studio_str = studio_dir.to_string_lossy();
+                                let already_cached = std::fs::read_to_string(&cache_file)
+                                    .map(|existing| existing.trim() == studio_str.as_ref())
+                                    .unwrap_or(false);
+                                if !already_cached && std::fs::create_dir_all(&cache_dir).is_ok() {
+                                    let _ = std::fs::write(&cache_file, format!("{studio_str}\n"));
+                                }
+                            }
                             return Some(cfg);
                         }
                     }

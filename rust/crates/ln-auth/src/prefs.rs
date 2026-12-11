@@ -57,7 +57,10 @@ pub fn sync_cloudenv_prefs(prefs_path: &Path, env_name: &str, config: &IonapiCon
 
     let mut target_idx = None;
     for i in 0..count {
-        if props.get(&format!("EnvironmentName{i}")).map(|s| s.as_str()) == Some(env_name) {
+        if props
+            .get(&format!("EnvironmentName{i}"))
+            .is_some_and(|s| s.eq_ignore_ascii_case(env_name))
+        {
             target_idx = Some(i);
             break;
         }
