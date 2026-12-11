@@ -28,6 +28,136 @@ pub const STD_FRAMEWORK_FUNCTIONS: &[&str] = &[
     "ext.set.custom.field.values",
 ];
 
+pub const SUPPRESSIBLE_RULES: &[&str] = &["DAL004", "DBG001", "DMN003", "SQL011"];
+
+pub const RESERVED_API_PREFIXES: &[&str] = &["dal.", "db.", "seq.", "utc.", "stpapi."];
+
+pub const KNOWN_STPAPI_FUNCTIONS: &[&str] = &[
+    "stpapi.application.option",
+    "stpapi.browse.set",
+    "stpapi.browse.view",
+    "stpapi.change.view",
+    "stpapi.clear",
+    "stpapi.continue.process",
+    "stpapi.delete",
+    "stpapi.end.session",
+    "stpapi.enum.answer",
+    "stpapi.find",
+    "stpapi.form.command",
+    "stpapi.get.error",
+    "stpapi.get.field",
+    "stpapi.get.mess.code",
+    "stpapi.handle.subproc",
+    "stpapi.handle.subprocess",
+    "stpapi.insert",
+    "stpapi.mark",
+    "stpapi.print.report",
+    "stpapi.put.field",
+    "stpapi.recover",
+    "stpapi.save",
+    "stpapi.set.report",
+    "stpapi.sort.by",
+    "stpapi.synchronize.dialog",
+    "stpapi.update",
+    "stpapi.zoom.option",
+];
+
+fn collect_suppressions(lines: &[&str]) -> HashMap<usize, HashSet<String>> {
+    let re = Regex::new(r"(?i)\|\s*#audit-ignore\s+([A-Z][A-Z0-9_]+)\s*:\s*(.*)$").unwrap();
+    let mut map: HashMap<usize, HashSet<String>> = HashMap::new();
+    for (idx, raw) in lines.iter().enumerate() {
+        let line_no = idx + 1;
+        if let Some(caps) = re.captures(raw) {
+            let rule = caps[1].trim().to_ascii_uppercase();
+            let reason = caps[2].trim();
+            if reason.is_empty() || !SUPPRESSIBLE_RULES.contains(&rule.as_str()) {
+                continue;
+            }
+            map.entry(line_no).or_default().insert(rule.clone());
+            let before_pipe = raw[..caps.get(0).unwrap().start()].trim();
+            if before_pipe.is_empty() {
+                map.entry(line_no + 1).or_default().insert(rule);
+            }
+        }
+    }
+    map
+}
+
+fn is_table_super_in_expression(code_line: &str, start: usize, match_end: usize) -> bool {
+    let prefix = code_line[..start].trim_end().to_ascii_lowercase();
+    // Advance past the closing ')' of `table.super(...)` so `suffix` sees what follows the call
+    let mut call_end = match_end;
+    let bytes = code_line.as_bytes();
+    if match_end > 0 && bytes[match_end - 1] == b'(' {
+        let mut depth = 1isize;
+        for (pos, &b) in bytes.iter().enumerate().skip(match_end) {
+            if b == b'(' {
+                depth += 1;
+            } else if b == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    call_end = pos + 1;
+                    break;
+                }
+            }
+        }
+    }
+    let suffix = code_line[call_end..].trim_start().to_ascii_lowercase();
+
+    let bad_prefix_char = prefix
+        .chars()
+        .next_back()
+        .is_some_and(|c| matches!(c, '=' | '(' | ',' | '+' | '-' | '*' | '/' | '<' | '>' | '!'));
+    let bad_prefix_kw = ["return", "if", "elseif", "while", "and", "or", "not"]
+        .iter()
+        .any(|kw| {
+            prefix == *kw
+                || (prefix.ends_with(kw)
+                    && prefix[..prefix.len() - kw.len()]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| !c.is_alphanumeric() && c != '_' && c != '.'))
+        });
+
+    let bad_suffix_char = suffix
+        .chars()
+        .next()
+        .is_some_and(|c| matches!(c, '=' | '<' | '>' | '!' | '+' | '-' | '*' | '/' | ')'));
+    let bad_suffix_kw = ["then", "and", "or"].iter().any(|kw| {
+        suffix == *kw
+            || (suffix.starts_with(kw)
+                && suffix[kw.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| !c.is_alphanumeric() && c != '_' && c != '.'))
+    });
+
+    bad_prefix_char || bad_prefix_kw || bad_suffix_char || bad_suffix_kw
+}
+
+fn is_suspicious_etol_operand(tok: &str, int_macros: &HashSet<String>) -> bool {
+    let t = tok.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if t.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    let low = t.to_ascii_lowercase();
+    if int_macros.contains(&low) {
+        return true;
+    }
+    let is_all_caps_macro = t.len() >= 3
+        && t.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '.' || c == '_')
+        && t.chars().any(|c| c.is_ascii_uppercase())
+        && (t.contains('.') || t.contains('_'))
+        && !t.starts_with("DAL_")
+        && !t.starts_with("SQL_")
+        && !t.starts_with("DB_")
+        && !t.starts_with("MSG_");
+    is_all_caps_macro
+}
+
 fn is_preceded_by_dot_or_word(text: &str, start_idx: usize) -> bool {
     if start_idx == 0 {
         return false;
@@ -464,9 +594,13 @@ impl Auditor4GL {
         let transitive_with_old_map = ast_parser.find_transitive_with_old_functions();
         let ast_functions = ast_parser.functions.clone();
 
-        // Includes collection
+        // Includes & #define macros collection
         let mut includes_found = HashSet::new();
+        let mut defined_macros = HashSet::new();
+        let mut int_defined_macros = HashSet::new();
         let re_inc = Regex::new(r#"^\s*#include\s+[<"]([a-zA-Z0-9_.]+)[>"]"#).unwrap();
+        let re_def_any = Regex::new(r"(?i)^\s*#define\s+([a-zA-Z_][a-zA-Z0-9_.$]*)").unwrap();
+        let re_def_int = Regex::new(r"(?i)^\s*#define\s+([a-zA-Z_][a-zA-Z0-9_.$]*)\s+-?\d+\b").unwrap();
         for raw_line in &lines {
             if let Some(caps) = re_inc.captures(raw_line) {
                 let mut inc_name = caps.get(1).unwrap().as_str().to_lowercase();
@@ -474,6 +608,12 @@ impl Auditor4GL {
                     inc_name = inc_name[..inc_name.len() - 2].to_string();
                 }
                 includes_found.insert(inc_name);
+            }
+            if let Some(caps) = re_def_any.captures(raw_line) {
+                defined_macros.insert(caps[1].to_ascii_lowercase());
+            }
+            if let Some(caps) = re_def_int.captures(raw_line) {
+                int_defined_macros.insert(caps[1].to_ascii_lowercase());
             }
         }
 
@@ -666,8 +806,15 @@ impl Auditor4GL {
         let re_sql_host = Regex::new(r":([a-zA-Z_][a-zA-Z0-9_.]*)\s*[(\[]").unwrap();
         let re_float_cmp1 = Regex::new(r"==\s*\d+\.\d+|\d+\.\d+\s*==").unwrap();
         let re_float_cmp2 = Regex::new(r"==\s*0\.0\b|0\.0\s*==").unwrap();
-        let re_call = Regex::new(r"\b([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)\s*\(").unwrap();
+        let re_call = Regex::new(r"\b([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+\$?)\s*\(").unwrap();
         let re_table_super = Regex::new(r"(?i)\btable\.super\s*\(").unwrap();
+        let re_dal2_ui_globals = Regex::new(r"(?i)(?:prog\.name\$|\b(?:form\.curr|marked|actual\.occ|filled\.occ|curr\.key|attr\.[a-z0-9_]+|fattr\.[a-z0-9_]+)\b)").unwrap();
+        let re_etol_lhs = Regex::new(r"(?i)\betol\s*\(\s*([^)]+)\s*\)\s*(?:==|<>|!=|<=|>=|=|<|>)\s*([a-zA-Z0-9_.]+)").unwrap();
+        let re_etol_rhs = Regex::new(r"(?i)\b([a-zA-Z0-9_.]+)\s*(?:==|<>|!=|<=|>=|=|<|>)\s*etol\s*\(\s*([^)]+)\s*\)").unwrap();
+        let is_dal2_context = mode == "dal2"
+            || is_table_ext
+            || includes_found.contains("bic_dal2")
+            || includes_found.contains("bic_tableext");
         let re_get_arg = Regex::new(r"(?i)\bget\.(?:long|double|string)\.arg\s*\(").unwrap();
         let re_arr002_var = Regex::new(r"\b([a-zA-Z_][a-zA-Z0-9_.]*)\s*\(([^)]+)\)").unwrap();
         let re_tbl_st = Regex::new(r"^\s*table\s+[a-zA-Z0-9_]+").unwrap();
@@ -1765,6 +1912,65 @@ impl Auditor4GL {
                 }
             }
 
+            // 7d. DMN003: etol(<enum>) compared against integer literal or #define integer macro
+            for (expr, rhs) in re_etol_lhs
+                .captures_iter(code_line)
+                .map(|c| (c[1].trim().to_string(), c[2].trim().to_string()))
+                .chain(
+                    re_etol_rhs
+                        .captures_iter(code_line)
+                        .map(|c| (c[2].trim().to_string(), c[1].trim().to_string())),
+                )
+            {
+                if is_suspicious_etol_operand(&rhs, &int_defined_macros) {
+                    diagnostics.push(Diagnostic::new(
+                        file_path,
+                        line_no,
+                        1,
+                        Severity::Warning,
+                        "DMN003",
+                        format!(
+                            "Comparing 'etol({expr})' against numeric/macro constant '{rhs}' bypasses enum domain safety; use symbolic domain enum constants (cache standard domains in .reference/ for offline DD)."
+                        ),
+                        *raw_line,
+                    ));
+                }
+            }
+
+            // 7e. DAL008: <bic_dal2>-poisoned UI predefined globals in DAL2 / Table Extensions
+            if is_dal2_context {
+                let low_stmt = code_line_stripped.to_ascii_lowercase();
+                let is_decl_or_fn = low_stmt.starts_with("function ")
+                    || re_var_st.is_match(code_line_stripped)
+                    || re_ext_var.is_match(code_line_stripped);
+                if !is_decl_or_fn {
+                    for mat in re_dal2_ui_globals.find_iter(code_line) {
+                        if is_preceded_by_dot_or_word(code_line, mat.start()) {
+                            continue;
+                        }
+                        if mat.as_str().eq_ignore_ascii_case("prog.name$") {
+                            if let Some(next_ch) = code_line[mat.end()..].chars().next() {
+                                if next_ch.is_alphanumeric() || next_ch == '_' {
+                                    continue;
+                                }
+                            }
+                        }
+                        let tok = mat.as_str();
+                        diagnostics.push(Diagnostic::new(
+                            file_path,
+                            line_no,
+                            mat.start() + 1,
+                            Severity::Error,
+                            "DAL008",
+                            format!(
+                                "DAL008: UI predefined global '{tok}' is forbidden under '#include <bic_dal2>' (expands to undeclared sentinel token in DAL2 / Table Extensions); pass context explicitly via DAL/function arguments."
+                            ),
+                            *raw_line,
+                        ));
+                    }
+                }
+            }
+
             // 8. Rule SQL008: Array Subscript in SQL Host Variable
             for m_host in re_sql_host.captures_iter(code_line) {
                 let host_var = m_host.get(1).unwrap().as_str();
@@ -1794,7 +2000,9 @@ impl Auditor4GL {
                 ));
             }
 
-            // 10. Function Call Catalog Inspections (CLD001, CLD002, INC001)
+            // 10. Function Call Catalog Inspections (CLD001, CLD002, INC001, API001)
+            let is_fn_hdr = re_func_decl.is_match(code_line)
+                && code_line_stripped.to_ascii_lowercase().starts_with("function");
             for cm in re_call.captures_iter(code_line) {
                 let called_fn = cm.get(1).unwrap().as_str();
                 if let Some(fn_info) = lookup_function(called_fn) {
@@ -1841,6 +2049,43 @@ impl Auditor4GL {
                             ));
                         }
                     }
+                } else if !is_fn_hdr {
+                    let fn_low = called_fn.to_ascii_lowercase();
+                    let in_reserved_ns = RESERVED_API_PREFIXES.iter().any(|p| fn_low.starts_with(p));
+                    if in_reserved_ns
+                        && !ast_functions.contains_key(&fn_low)
+                        && !defined_macros.contains(&fn_low)
+                        && !(fn_low.starts_with("stpapi.") && KNOWN_STPAPI_FUNCTIONS.contains(&fn_low.as_str()))
+                    {
+                        diagnostics.push(Diagnostic::new(
+                            file_path,
+                            line_no,
+                            cm.get(1).unwrap().start() + 1,
+                            Severity::Error,
+                            "API001",
+                            format!(
+                                "API001: Unrecognized bshell function '{called_fn}()' in reserved namespace; not found in the 2,266-function KB or AFS catalog. Verify via 'skill-ln fn-search'."
+                            ),
+                            *raw_line,
+                        ));
+                    }
+                }
+            }
+
+            // EXT004: table.super() must be standalone statement, and called after get.*.arg()
+            for m_sup in re_table_super.find_iter(code_line) {
+                let prev_ok = m_sup.start() == 0
+                    || !matches!(code_line.as_bytes()[m_sup.start() - 1], b'.' | b'_');
+                if prev_ok && is_table_super_in_expression(code_line, m_sup.start(), m_sup.end()) {
+                    diagnostics.push(Diagnostic::new(
+                        file_path,
+                        line_no,
+                        m_sup.start() + 1,
+                        Severity::Error,
+                        "EXT004",
+                        "EXT004: 'table.super()' is a void statement macro expanding to 'if ...' in <bic_tableext> and cannot be assigned or evaluated in an expression; call 'table.super()' as a standalone statement.",
+                        *raw_line,
+                    ));
                 }
             }
 
@@ -2249,8 +2494,17 @@ impl Auditor4GL {
             }
         }
 
-        // Filter by min_severity
-        diagnostics.into_iter().filter(|d| d.severity >= self.min_severity).collect()
+        // Filter allowlisted inline suppressions (|#audit-ignore <RULE>: <reason>), then min_severity
+        let suppressions = collect_suppressions(&lines);
+        diagnostics
+            .into_iter()
+            .filter(|d| {
+                !suppressions
+                    .get(&d.line)
+                    .is_some_and(|rules| rules.contains(&d.code))
+            })
+            .filter(|d| d.severity >= self.min_severity)
+            .collect()
     }
 
     fn audit_runtime_traps_and_sql(

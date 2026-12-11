@@ -215,25 +215,36 @@ function long execute_order_approval_orchestrator(const domain tcorno i.orno)
     |* STEP 2: Outer transaction boundary orchestrator
     db.retry.point()
 
-    |* STEP 3: Delegate mutation to DAL 2 (never use raw db.update)
-    ret = dal.change.object("tdsls400")
-    if ret != 0 then
-        abort.transaction()             |* IMMEDIATE ROLLBACK: Releases all locks
-        return(-2)
-    endif
+    |* STEP 3: Lock target row first, then delegate mutation to DAL 2
+    select  tdsls400.*
+    from    tdsls400 for update
+    where   tdsls400.orno = :i.orno
+    as set with 1 rows
+    selectdo
+        ret = dal.change.object("tdsls400")
+        if ret != 0 then
+            dal.clear.error.messages()
+            abort.transaction()         |* IMMEDIATE ROLLBACK: Releases all locks
+            return(-2)
+        endif
 
-    dal.set.field("tdsls400.orno", i.orno)
-    dal.set.field("tdsls400.hdst", tdsls.hdst.approved)
+        dal.set.field("tdsls400.hdst", tdsls.hdst.approved)
 
-    ret = dal.save.object("tdsls400")
-    if ret != 0 then
-        dal.reset.object("tdsls400")
-        abort.transaction()             |* IMMEDIATE ROLLBACK: Prevents dirty state
-        return(-3)
-    endif
+        ret = dal.save.object("tdsls400")
+        if ret != 0 then
+            dal.clear.error.messages()
+            abort.transaction()         |* IMMEDIATE ROLLBACK: Prevents dirty state
+            return(-3)
+        endif
 
-    |* STEP 4: Commit transaction immediately after mutation completes
-    commit.transaction()                |* FREES LOCKS IMMEDIATELY
+        |* STEP 4: Commit transaction immediately after mutation completes
+        commit.transaction()            |* FREES LOCKS IMMEDIATELY
+        return(0)
+    selectempty
+        abort.transaction()
+        return(-4)
+    endselect
+
     return(0)
 }
 ```
@@ -276,6 +287,7 @@ The bshell compiler maps enumeration symbols directly into integer literals with
 - **Defensive Standard**:
   - Always compare enum columns against symbols of their own declared domain (`txbsta.docn.selected`).
   - Never compare enum columns against hardcoded non-zero integer literals (`cdf_stdd == 1` is strictly forbidden).
+  - Comparing `etol(<enum>)` against an integer literal or integer `#define` macro (`etol(l.prbt) = 80` or `etol(l.prbt) = PRBT.HANDLING.UNIT`) bypasses enum domain safety and emits `DMN003 [Warning]`. Always use symbolic domain constants (sync standard domains into `.reference/` via `skill-ln sync-reference --type domain --name <dmn>` for offline verification).
   - Comparing against `0` is allowed only as an uninitialized check, with an advisory note to verify if the domain defines an explicit default symbol (e.g. `txbsta.not.applic`).
 
 ### 8.4 Cloud Single Sign-On (SSO) Username Slicing (`STR001`)
@@ -288,11 +300,14 @@ In Infor LN Cloud environments, Single Sign-On (`logname$`) returns email addres
     txcmg010.user = curr_user
     ```
 
-### 8.5 Ephemeral Debug Message Cleanup (`DBG001`)
+### 8.5 Ephemeral Debug Message Cleanup & Cloud-Safe Error Reporting (`DBG001`)
 Interactive modal popups like `message("...")` halt headless automated background processing and batch execution.
 - **Defensive Standard**:
-  - In DAL scripts and batch sessions (`type 4`), raw `message()` is strictly forbidden (`ERROR`).
+  - In DAL scripts and batch/print sessions (`type 4`), raw `message()` is strictly forbidden (`ERROR`), and `dal.set.error.message()` is `[Scope: DAL]` only.
   - In interactive UI scripts, temporary debugging `message()` calls must be cleaned up prior to production check-in (`WARNING`).
+  - **Approved Error Reporting in Type 4 / Print / Batch Sessions**:
+    - **Interactive Type 4 sessions**: Use `mess("tx...", 1, ...)` with a registered Data Dictionary message code (or `mess("tx...", 0, ...)` for status-bar feedback).
+    - **Headless / batch print sessions**: Emit failure diagnostics to a report error layout (`rprt_send()`) or a `$BSE/tmp` error log (`seq.open(..., "wt")` / `seq.puts()`) before `abort.transaction()`, never silently aborting without surfacing the cause.
 
 ### 8.6 Message-Code `@` Prefix Literal-Text Trap (`DAL007`)
 In `dal.set.error.message()`, prefixing a string with `@` instructs the bshell to display the remaining text literally instead of looking up a Data Dictionary message code (`ERROR`).
@@ -359,6 +374,22 @@ To maintain clear change traceability across customer-created scripts and embed 
   1. Ticket ID and task name explicitly provided in the user's request.
   2. Context auto-detection from the active Git branch (e.g., `feat/dv2600376-...`), ticket directory (`DV*`), `tickets.md` / `.scratch/`, or existing script header.
   3. If no ticket applies, set `<Ticket>` to `ADHOC` and concisely derive `<Task Name>` from the request (never fabricate a ticket number).
+
+### 8.10 Auditable Inline Suppression (`|#audit-ignore`)
+
+When an approved architectural decision (ADR) requires an exception to a context-dependent static rule (for example, using Cloud-Trusted `db.update(t<table>, db.retry)` in a print session to stamp a read-only CDF that `dal.save.object()` blocks), annotate the code with an auditable inline suppression comment rather than pivoting to a fragile workaround:
+
+```baan
+|* Example: Same-line or immediately preceding comment-only line
+db.update(twhwmd530, db.retry)  |#audit-ignore DAL004: ADR-0006 server stamp on read-only CDF
+```
+
+- **Allowlisted Rules Only**: `|#audit-ignore` is honored exclusively for context-dependent rules: **`DAL004`**, **`DBG001`**, **`DMN003`**, and **`SQL011`**.
+- **Mandatory Reason**: A non-empty justification (prefer an ADR or ticket reference) must follow `:`. Directives without `: <reason>` are ignored.
+- **Placement**: Trailing comment on the flagged line, or on the immediately preceding comment-only line.
+- **Non-Suppressible Hard Rules**: Syntax, extension-boundary, DAL-poisoning, reserved-API, and Cloud-trust rules (`SYN*`, `CLD001`, `EXT001`–`EXT004`, `DAL008`, `API001`) cannot be suppressed.
+
+---
 
 ## 9. Summary: Quick Reference Checklist
 

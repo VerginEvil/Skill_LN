@@ -540,3 +540,38 @@ fn test_referenced_unpushed_label_and_domain_block() {
         rep_after.errors()
     );
 }
+
+#[test]
+fn test_validator_l3_inherited_std_labels_and_sel_use_no_false_positives() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    let lbl_dir = act.join("tx").join("label");
+    let ses_dir = act.join("tx").join("session").join("wmd");
+    fs::create_dir_all(&lbl_dir).unwrap();
+    fs::create_dir_all(&ses_dir).unwrap();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    fs::write(
+        lbl_dir.join("txwmd5430m000.lbl"),
+        generate_label_xml_with_context("txwmd5430m000", "Print HU", "B61O_a_ext", "EXTce01107", None, None, 2),
+    )
+    .unwrap();
+
+    let ses_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Session><name>txwmd5430m000</name><descriptionReference>txwmd5430m000</descriptionReference><toTable>whwmd530</toTable><selectionGroup>true</selectionGroup><FormField><fieldName>sel.use.whwmd530</fieldName><fieldLabel>whgen.h.unit</fieldLabel></FormField><FormField><fieldName>hu.f</fieldName><fieldLabel>gen.from.uc</fieldLabel></FormField><FormField><fieldName>hu.t</fieldName><fieldLabel>gen.to.uc</fieldLabel></FormField><FormField><fieldName>sep.f</fieldName><fieldLabel>gen.hyphen</fieldLabel></FormField><DR_Module><Source><expression><![CDATA[declaration:
+    extern domain whwmd.huid hu.f, hu.t
+    extern domain tcmcs.str1 sep.f
+]]></expression></Source></DR_Module></DR_Session>"#;
+    fs::write(ses_dir.join("txwmd5430m000.ses"), ses_xml).unwrap();
+
+    let mut af = AdminFile::new();
+    af.after_get("tx/label/txwmd5430m000.lbl");
+    af.after_checkout("tx/session/wmd/txwmd5430m000.ses");
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    let report = validate_activity(act, true, false);
+    let l3: Vec<_> = report.diagnostics.iter().filter(|d| d.layer == 3).collect();
+    assert!(
+        l3.is_empty(),
+        "Expected 0 Layer 3 diagnostics for inherited gen.*/whgen.* labels and sel.use.whwmd530, got: {l3:?}"
+    );
+}

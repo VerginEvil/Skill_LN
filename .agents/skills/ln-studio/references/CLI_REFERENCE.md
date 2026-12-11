@@ -32,14 +32,14 @@ Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-pa
 | Command | Options / Arguments | Description |
 |---|---|---|
 | `explorer` | `--type <t> [--filter <pattern>]` | Browse components across all 12 types with wildcard filters |
-| `sync-reference`| `--type <table\|domain\|session\|extension> --name <pattern>` | Sync read-only reference components into `.reference/` and update DD cache |
+| `sync-reference`| `--type <table\|domain\|session\|extension> --name <pattern_or_csv> [--with-domains]` | Sync read-only reference components (supports comma-separated `--name`, e.g. `tcprbt,tcalbt,whhust`; `--with-domains` auto-syncs table column domains) into `.reference/` and update DD cache |
 | `get-component`| `--type <t> --name <n> [--inspect] [--export-script <path>] [--activity <a>]` | Fetch component from server (inspect, read-only download, or script export) |
 | `clone-component`| `--source-type <t> --source-name <sn> --target-name <tn> --activity <a>` | Clone standard or custom component into renamed custom activity component |
 | `checkout-component`| `--type <t> --name <n> --activity <a>` | Check out component on server and download editable Single-XML (rejects `tx*`) |
 | `uncheckout-component`| `--type <t> --name <n> --activity <a>` | Revert component check-out on server and restore read-only copy |
 | `put-component` (`put`)| `[--type <t> --name <n>] [--all-created] [--all-dirty] [--activity <a>] [--json]` | Upload modified component(s) to server Activity workarea preserving `CheckedOut` state; `--all-created`/`--all-dirty` auto-orders `label -> domain -> table -> library/function -> ... -> report -> session -> menu` |
 | `compile-component` (`compile`)| `--type <t> --name <n> [--activity <a>] [--is-checked-out] [--json]` | Trigger server compile for a single component without checking in |
-| `save-component` (`save`)| `--type <t> --name <n> [--activity <a>] [--project <p>] [--source-file <f>] [--auto-checkout] [--strict] [--vsc] [--audit] [--online-precheck] [--no-dependents] [--json]` | Eclipse `Ctrl+S` save-build parity: Inject -> Pre-Validate -> `<editorSaveBatchNr>` -> `Put` -> `Compile` (5 compilable types) -> `.rptdsrc`/`.fnc` dependents -> lock-safe `.markers` -> Optional `VSC` |
+| `save-component` (`save`)| `--type <t> --name <n> [--activity <a>] [--project <p>] [--source-file <f>] [--auto-checkout] [--strict] [--vsc] [--audit] [--online-precheck] [--no-dependents] [--force] [--json]` | Eclipse `Ctrl+S` save-build parity: Multi-Activity Drift Check -> Inject -> Pre-Validate -> `<editorSaveBatchNr>` -> `Put` -> `Compile` (5 compilable types) -> `.rptdsrc`/`.fnc` dependents -> lock-safe `.markers` -> Optional `VSC` |
 | `checkin-component`| `--type <t> --name <n> --activity <a> [--comment <c>]` | Put component to server and check in for LN UI Cloud testing |
 
 ### 1.4 Code Intelligence, Revision History & Diff
@@ -75,7 +75,7 @@ Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-pa
 |---|---|---|
 | `new-extension` | `--type <table\|session> --target <comp> [--output <path>]` | Scaffold local extension `.4gl` script with `#context_on` blocks |
 | `import-extension`| `--source <xml_or_4gl> [--output <path>]` | Import extension script from Studio 'Get' cache into local file |
-| `extension-hooks` | `<ext_4gl> [--list] [--hook <name>] [--copy]` | Inspect and extract clean hook blocks for pasting into LN UI |
+| `extension-hooks` | `<ext_4gl> [--list] [--hook <name>] [--copy]` | List hooks or extract a clean stripped `--hook <name>` body (with optional `--copy` to clipboard) for pasting into LN UI |
 
 ### 1.7 Validation, Diagnostics, Build & Pre-Commit SCM
 | Command | Options / Arguments | Description |
@@ -89,7 +89,7 @@ Global options across all subcommands: `--workspace <ws_name_or_path>`, `--kb-pa
 | `prepare-end-activity`| `--activity <a> [--project <p>] [--skip-vsc] [--json]` | Pre-commit verification gate (`ValidateDevelopmentActivity` + `VSC.executeVSC`) before human handoff |
 | `sync-activity` | `[--activity <a>] [--project <p>] [--workspace <w>] [--json]` | Post-End-Activity VRC sync: refreshes server-committed components (Read-Only + compact XML + `admin_after_get`) preserving local Dirty/CheckedOut files |
 | `end-activity` | `--task <act> --project <p>` | Hard-blocked pre-commit delivery gate (raises error) |
-| `inject` | `--source <f.dal> --target <f.tbl>` | Inject 4GL script into Single-XML `<expression>` |
+| `inject` | `--source <f.dal> --target <f.tbl> [--force]` | Multi-activity drift check -> Inject 4GL script into Single-XML `<expression>` (`--force` bypasses drift block) |
 | `extract` | `--source <f.tbl> --output <f.dal>` | Extract 4GL script from Single-XML `<expression>` |
 | `mcp-stdio` | _(no arguments)_ | Run native JSON-RPC 2.0 Stdio MCP server (33 tools) |
 | `mcp-setup` | `[--client claude\|cursor\|antigravity\|gemini\|generic] [--global] [--config-path <p>] [--apply]` | Safe JSON merge registering `infor-ln-studio` into client MCP config without overwriting other servers |

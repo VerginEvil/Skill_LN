@@ -32,12 +32,12 @@ Legacy granular tools supported across all MCP clients:
 | `ln_create_activity` | `project`, `activity_id`, `description`, `assigned_to`, `workspace`, `bootstrap_local` | **Production**: Creates remote Activity and bootstraps local `.project`, `.admin`, `.settings`. |
 | `ln_clean_activity` | `project`, `activity_id`, `workspace` | **Recovery**: Recovers stuck workarea lock on LN Server. |
 | `ln_get_component` | `type`, `name`, `activity`, `inspect_only`, `reference_only`, `project`, `workspace` | **Read-only**: Fetches component from server (in-memory, read-only download, or `.reference/`). |
-| `ln_sync_reference` | `type`, `name`, `workspace_dir`, `dd_cache_path`, `project`, `workspace` | **Read-only**: Syncs read-only reference components into `.reference/` and indexes DD cache. |
+| `ln_sync_reference` | `type`, `name`, `workspace_dir`, `dd_cache_path`, `project`, `workspace`, `with_domains` | **Read-only**: Syncs read-only reference components (supports comma-separated `name`; `with_domains` auto-syncs table column domains) into `.reference/` and indexes DD cache. |
 | `ln_checkout_component`| `type`, `name`, `activity`, `project`, `workspace`, `comment` | **ADR 0006 Guardrail**: Checks out component on server. Strictly rejects `tx*` extensions. |
 | `ln_uncheckout_component`| `type`, `name`, `activity`, `project`, `workspace` | **Safe Revert**: Reverts component check-out on server and restores read-only copy. |
 | `ln_put_component` | `type`, `name`, `activity`, `project`, `workspace` | **Safe Upload**: Uploads modified XML to server workarea (`DR_*.Put`) preserving `CheckedOut` state. |
 | `ln_compile_component` | `type`, `name`, `activity`, `project`, `workspace`, `is_checked_out` | **Safe Compile**: Compiles component on LN server without checking in. |
-| `ln_save_component` | `type`, `name`, `activity`, `project`, `workspace`, `source_file`, `source_code`, `auto_checkout`, `strict`, `vsc`, `audit`, `online_precheck`, `no_dependents` | **Eclipse Ctrl+S Save-Build**: Inject -> Pre-Validate -> `Put` -> `Compile` (5 compilable types) -> `<editorSaveBatchNr>`, `.admin`, lock-safe `.markers`, `.rptdsrc`, `.fnc` dependents -> Optional `VSC`. Hard-blocks `tx*` extensions. |
+| `ln_save_component` | `type`, `name`, `activity`, `project`, `workspace`, `source_file`, `source_code`, `auto_checkout`, `strict`, `vsc`, `audit`, `online_precheck`, `no_dependents`, `force` | **Eclipse Ctrl+S Save-Build**: Multi-activity drift check -> Inject -> Pre-Validate -> `Put` -> `Compile` (5 compilable types) -> `<editorSaveBatchNr>`, `.admin`, lock-safe `.markers`, `.rptdsrc`, `.fnc` dependents -> Optional `VSC` (`force` overrides drift). Hard-blocks `tx*` extensions. |
 | `ln_checkin_component` | `type`, `name`, `activity`, `project`, `workspace`, `comment` | **Safe Check-In**: Puts component to server and checks in for LN UI Cloud testing. |
 | `ln_checkout_activity` | `activity`, `project`, `workspace` | **Bulk SCM**: Checks out all components within an activity. |
 | `ln_checkin_activity` | `activity`, `project`, `workspace`, `comment` | **Bulk SCM**: Checks in all components within an activity. |
@@ -60,7 +60,7 @@ Offline tools serving `erp-ln-progguide` Tier 2 lookups and 4GL verification (re
 | `ln_fn_search` | `query`, `cloud_only`, `limit` | **Zero-Copy API Search**: Searches 2,266 Infor LN bshell functions with Cloud Trust flags. |
 | `ln_doc_search` | `query`, `skill`, `dir`, `group`, `limit` | **Full KB Search**: Searches Programmer's Guide, Extensions, OData, BII/BOD, Public Interfaces, AFS, Dev Tools, and Studio manuals. |
 | `ln_doc_read` | `path`, `start_line`, `end_line` | **KB Page Reader**: Reads a full documentation page or line range from `./knowledge` or `ln-kb.db`. |
-| `ln_audit_4gl` | `path`, `mode`, `cloud`, `rule`, `strict`, `dd_cache`, `dd_dir` | **Static 4GL Linter**: Executes the 26-rule offline 4GL/DAL2/Extension/Cloud static auditor. |
+| `ln_audit_4gl` | `path`, `mode`, `cloud`, `rule`, `strict`, `dd_cache`, `dd_dir` | **Static 4GL Linter**: Executes the 38-rule offline 4GL/DAL2/Extension/Cloud static auditor. |
 
 ---
 

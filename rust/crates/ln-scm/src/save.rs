@@ -33,6 +33,7 @@ pub struct SaveComponentOptions {
     pub audit: bool,
     pub online_precheck: bool,
     pub no_dependents: bool,
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -501,6 +502,10 @@ pub async fn save_component(
             "Component file not found for '{comp_name}' ({comp_type})"
         ))
     })?;
+
+    if !opts.force {
+        crate::scm_engine::assert_no_multi_activity_drift(&target_file)?;
+    }
 
     // 3. Optional 4GL source injection
     if let Some(ref src_code) = opts.source_code {

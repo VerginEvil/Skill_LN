@@ -60,8 +60,8 @@ pub fn resolve_kb_source_with(
     // Compile-time cargo workspace fallback when running cargo test/dev binary without explicit home override
     if home_override.is_none() {
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        if let Some(repo_root) = manifest_dir.parent().and_then(|p| p.parent()) {
-            let candidate = repo_root.join("knowledge");
+        for ancestor in manifest_dir.ancestors().take(5) {
+            let candidate = ancestor.join("knowledge");
             if is_valid_knowledge_dir(&candidate) {
                 return KbSource::Directory(candidate.canonicalize().unwrap_or(candidate));
             }

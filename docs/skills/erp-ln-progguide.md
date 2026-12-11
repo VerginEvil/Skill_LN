@@ -18,7 +18,7 @@
 - [Overview & Key Metrics](#overview--key-metrics)
 - [Workflow Architecture](#workflow-architecture)
 - [Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)](#standalone-4gl--dal-audit-engine-skill-ln-audit-4gl)
-  - [Industry-Standard Linter Rule Matrix (36 Rules)](#industry-standard-linter-rule-matrix)
+  - [Industry-Standard Linter Rule Matrix (38 Rules)](#industry-standard-linter-rule-matrix)
   - [CI/CD Exit Code Behavior](#cicd-exit-code-behavior)
   - [Before & After 4GL Code Showcase](#before--after-4gl-code-showcase)
   - [CLI Syntax & Examples](#cli-syntax--examples)
@@ -45,7 +45,7 @@ The `erp-ln-progguide` skill converts official Infor documentation, Studio Build
 | **Development Tools Chapters** | **13** | Software components, Data Dictionaries, `crdd` table reconfiguration, SCM, PMC |
 | **Architectural Cookbooks** | **6** | Prescriptive guides covering DAL2, SoC, transactions, domains, MMT, caveats |
 | **Official Script Templates** | **9** | Studio templates (`DalTwo.dal`, `UIDatabase.cln`, `UserExitDLL.ue`, etc.) |
-| **Audit Engine Rules** | **36** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, DAL contracts, extensions, SQL, headers & cloud trust |
+| **Audit Engine Rules** | **38** | Zero-dependency native Rust static analyzer (`skill-ln audit-4gl`) checking syntax, reserved APIs, DAL contracts, extensions, SQL, headers & cloud trust |
 
 ---
 
@@ -68,9 +68,9 @@ flowchart TD
 
     subgraph AuditEngine["Native Rust Audit Engine (skill-ln audit-4gl)"]
         SYN["SYN001-002: Syntax & Block Balance"]
-        DAL["DAL001-007: DAL Contracts, Old Values & SoC"]
-        EXT["EXT001-004: Extension Modeler Guardrails"]
-        CLD["CLD001-002: Cloud Multi-Tenant Governance"]
+        DAL["DAL001-008: DAL Contracts, Old Values & UI Globals"]
+        EXT["EXT001-004: Extension Modeler & table.super()"]
+        CLD["CLD001-002 / API001: Cloud Trust & Reserved APIs"]
         SQL["SQL008-011 / CAV001-005: SQL & Precision"]
     end
 
@@ -109,19 +109,23 @@ A high-performance, **zero-dependency** native Rust static analyzer powered by [
 
 ### Industry-Standard Linter Rule Matrix
 
-Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **36 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1):
+Modeled after modern static analyzers (Ruff, ESLint, Semgrep), `skill-ln audit-4gl` enforces **38 rules** with clear severities, cloud impacts, and remediation actions (`--strict` promotes warnings to exit code 1; allowlisted rules `DAL004`, `DBG001`, `DMN003`, `SQL011` support `|#audit-ignore <RULE>: <reason>`):
 
 | Rule ID | Category | Severity & Exit Code | Cloud Multi-Tenant Impact | Description & Recommended Action |
 |---|---|---|---|---|
 | `SYN001` | Syntax / AST | `ERROR` [Exit 1] | **Critical** (Compile Failure) | AST recursive-descent block balance check (`select/endselect`, `if/endif`, `for/endfor`, `case/endcase`, `{}`). |
 | `SYN002` | Syntax | `WARNING` [Exit 0] | Minor | Misspelled 4GL section headers. Compares against official dictionary and suggests nearest valid header. |
+| `API001` | Semantic | `ERROR` [Exit 1] | **Critical** (Unresolved Ref) | Flags unrecognized calls in reserved bshell namespaces (`dal.*`, `db.*`, `seq.*`, `utc.*`, `stpapi.*`) absent from the 2,266-function KB and AFS catalog. |
 | `TBL001` | Semantic | `ERROR` [Exit 1] | **High** (Runtime Fault) | Referenced table (`<pkg><mod><num>.<field>`) missing `table t<table>` declaration in `declaration:` section. |
 | `TBL002` | Schema | `ERROR` [Exit 1] | **High** (Schema Mismatch) | Referenced `<table>.<field>` does not exist in `.ln_dd_cache.json`. (Supports `--dd-cache` and `--dd-dir` Data Dictionary dumps via `import-dd-txt`). |
 | `DMN001` | Schema | `ERROR` [Exit 1] | **High** (Schema Mismatch) | Declared `domain <domain_name>` does not exist in `.ln_dd_cache.json`. |
+| `DMN003` | Schema | `ERROR` / `WARNING` | **High** (Logic Inversion) | Flags raw integer literals, cross-domain enum comparisons, and `etol(<enum>) = <int/macro>`. |
 | `DAL001` | Contract | `ERROR` [Exit 1] | **Prohibited** (Server Crash) | Interactive dialog calls (`message()`, `ask.enum()`, `box()`) inside DAL2 or Table Extensions. Use `dal.set.error.message()`. |
 | `DAL002` | Contract | `ERROR` [Exit 1] | **Critical** (Hook Failure) | Invalid parameter signature in DAL field hooks (e.g. missing `long i.mode` on `.update`, `long has_changed` on `.check`). |
 | `DAL003` | Contract | `ERROR` [Exit 1] | **Critical** (Hook Failure) | Invalid hook return type (e.g. `void` when hook must return `long` or returning expression in `void`). |
-| `DAL004` | Architecture | `ERROR` [Exit 1] | **Prohibited** (SoC Breach) | Direct database mutation statements (`db.insert`, `db.update`, `db.delete`) in UI scripts. Business logic must reside in DAL2. |
+| `DAL004` | Architecture | `ERROR` [Exit 1] | **Prohibited** (SoC Breach) | Direct database mutation statements (`db.insert`, `db.update`, `db.delete`) in UI scripts. Business logic must reside in DAL2 unless ADR-suppressed via `|#audit-ignore DAL004: <reason>`. |
+| `DAL008` | Contract | `ERROR` [Exit 1] | **Critical** (Compile Failure) | Forbids `<bic_dal2>`-poisoned UI globals (`prog.name$`, `form.curr`, `attr.*`, `fattr.*`, `marked`, `actual.occ`, `filled.occ`, `curr.key`) in DAL2 and Table Extensions. |
+| `EXT004` | Extension | `ERROR` [Exit 1] | **Critical** (Compile / Hook Skip) | Enforces `get.long.arg()` before `table.super()`, standalone `table.super()` (no assignment/expression), and `-DAL_NEW`/`-DAL_UPDATE` handling. |
 | `CLD001` | Governance | `ERROR` [Exit 1] | **Prohibited** (Cloud Blocked) | Calling untrusted bshell functions (`run.prog()`, `hostname$()`, `shell()`) in Cloud Multi-Tenant mode (`--cloud`). |
 | `CLD002` | Governance | `WARNING` [Exit 0] | Deprecation | Using deprecated bshell functions. Recommends modern replacement functions. |
 | `INC001` | Semantic | `ERROR` [Exit 1] | **Critical** (Compile Failure) | Calling runtime functions without their required `#include` header (e.g. `Json.*` without `<bic_json>`). |

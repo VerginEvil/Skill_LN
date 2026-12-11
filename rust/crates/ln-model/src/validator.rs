@@ -167,6 +167,7 @@ struct SessionMeta {
     commands: HashSet<String>,
     form_commands_meta: Vec<FormCommandMeta>,
     groups: HashMap<String, FormGroupInfo>,
+    has_selection_group: bool,
     embedded_script: Option<String>,
     raw_xml: String,
 }
@@ -779,6 +780,8 @@ impl ActivityValidator {
             for tc in to_tbl_re.captures_iter(&content) {
                 meta.controller_tables.insert(tc[1].trim().to_ascii_lowercase());
             }
+            meta.has_selection_group =
+                content.contains("selectionGroup=\"true\"") || content.contains("<selectionGroup>true</selectionGroup>");
             meta.embedded_script = extract_script(&content);
 
             // Form fields
@@ -1285,7 +1288,14 @@ impl ActivityValidator {
                         } else {
                             false
                         };
-                        if !is_tbl_field {
+                        let is_builtin_sel_use = f_low.starts_with("sel.use.") && {
+                            let suffix = &f_low["sel.use.".len()..];
+                            sdata.has_selection_group
+                                || sdata.controller_tables.contains(suffix)
+                                || (!sdata.controller_table.is_empty() && suffix == sdata.controller_table.to_ascii_lowercase())
+                                || (suffix.len() == 8 && suffix[..5].chars().all(|c| c.is_ascii_lowercase()) && suffix[5..].chars().all(|c| c.is_ascii_digit()))
+                        };
+                        if !is_tbl_field && !is_builtin_sel_use {
                             let re_ext = Regex::new(&format!(r"(?i)\bextern\b[^\n]*\b{}\b", regex::escape(&f_low))).unwrap();
                             if !re_ext.is_match(&script_low) {
                                 self.report.add(
@@ -1470,6 +1480,23 @@ impl ActivityValidator {
         }
     }
 
+    fn is_standard_inherited_field_label(&self, lbl_lower: &str, opkg: &str) -> bool {
+        if lbl_lower.starts_with("gen.") || lbl_lower.starts_with("whgen.") {
+            return true;
+        }
+        const STD_PKGS: &[&str] = &[
+            "tc", "td", "tf", "wh", "ti", "ci", "bp", "ts", "tp", "qm", "tt", "cp", "dm", "ec",
+            "em", "fm", "ps", "tl",
+        ];
+        if lbl_lower.len() >= 2 {
+            let p2 = &lbl_lower[..2];
+            if STD_PKGS.contains(&p2) && p2 != opkg && !self.packages.contains(p2) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn owner_pkg_for_path(&self, comp_path: &Path, comp_code: &str) -> String {
         if let Ok(rel) = comp_path.strip_prefix(&self.activity_path) {
             if let Some(first) = rel.components().next() {
@@ -1616,14 +1643,14 @@ impl ActivityValidator {
                 continue;
             }
             if is_field_label {
-                if lbl_lower.starts_with("tc") && opkg != "tc" {
+                if self.is_standard_inherited_field_label(&lbl_lower, &opkg) {
                     if self.online {
                         let prefixed = format!("{opkg}{lbl_lower}");
                         if !catalog.contains(&lbl_lower) && !catalog.contains(&prefixed) {
                             self.report.add(
                                 &ref_path, 1, 1,
                                 ValidationSeverity::Error,
-                                &format!("Referenced label '{}' not found in server 'tc' or activity label catalog.", lbl_code),
+                                &format!("Referenced label '{}' not found in server or activity label catalog.", lbl_code),
                                 3,
                             );
                         }

@@ -151,4 +151,17 @@ fn test_doc_search_external_cwd_fallback_and_multi_term_topics() {
         Some(missing_home.path()),
     );
     assert!(none_dir.is_none());
+
+    // 5. resolve_kb_source_with from an unrelated CWD/exe finds repo ./knowledge via CARGO_MANIFEST_DIR ancestors
+    let resolved_kb = ln_kb::resolver::resolve_kb_source_with(
+        None,
+        None,
+        Some(unrelated.path()),
+        Some(&fake_exe),
+        None,
+    );
+    assert!(
+        matches!(resolved_kb, ln_kb::resolver::KbSource::Directory(_)),
+        "Expected resolve_kb_source_with to find repo ./knowledge, got: {resolved_kb:?}"
+    );
 }

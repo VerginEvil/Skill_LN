@@ -30,7 +30,7 @@ use ln_scm::code_intel::{
 };
 use ln_scm::context::{ActivityDotProject, WorkspaceContext};
 use ln_scm::explorer::{
-    browse_components, clone_component, get_component, inspect_component, sync_reference,
+    browse_components, clone_component, get_component, inspect_component, sync_reference_with_options,
 };
 use ln_scm::project::{
     get_software_project_details, list_applications, list_software_projects, show_application,
@@ -1367,12 +1367,12 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             res?;
         }
 
-        Commands::SyncReference { comp_type, name, workspace_dir, dd_cache } => {
+        Commands::SyncReference { comp_type, name, workspace_dir, dd_cache, with_domains } => {
             let ws_p = workspace_dir.as_deref().map(Path::new).or(ws_global_ref);
             let (ctx, client) = resolve_ctx_and_client(ws_p, None).await?;
             let (_, _, dev_cp) = resolve_activity_path(&ctx, None, None);
             let dd_p = dd_cache.as_deref().map(Path::new);
-            let res = sync_reference(&client, &comp_type, &name, &ctx.workspace_dir, dd_p, &dev_cp).await;
+            let res = Box::pin(sync_reference_with_options(&client, &comp_type, &name, &ctx.workspace_dir, dd_p, &dev_cp, with_domains)).await;
             let _ = client.disconnect_all().await;
             let sr = res?;
             println!("[SUCCESS] Synchronized {} {} reference(s) matching '{}' into '{}' (dd_indexed={:?}).", sr.synced_count, sr.comp_type, sr.pattern, sr.reference_dir, sr.dd_indexed);
@@ -1580,6 +1580,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             audit,
             online_precheck,
             no_dependents,
+            force,
             json: is_json,
         } => {
             if comp_type.eq_ignore_ascii_case("extension")
@@ -1611,8 +1612,9 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 audit,
                 online_precheck,
                 no_dependents,
+                force,
             };
-            let res = save_component(&client, &dir, &proj_name, &opts).await;
+            let res = Box::pin(save_component(&client, &dir, &proj_name, &opts)).await;
             let _ = client.disconnect_all().await;
             let sr = res?;
             if is_json {
@@ -2060,19 +2062,8 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             println!("[SUCCESS] Generated report Single-XML at: {:?}", saved);
         }
 
-        Commands::Inject { source, target } => {
-            let target_p = Path::new(&target);
-            if target_p.exists() && std::fs::metadata(target_p)?.permissions().readonly() {
-                return Err(format!(
-                    "ReadOnlyComponentError: Target component '{}' is Read-Only (check out in LN Studio SCM before injecting).",
-                    target
-                ).into());
-            }
-            let script = std::fs::read_to_string(&source)?;
-            let xml = std::fs::read_to_string(target_p)?;
-            let updated = ln_model::inject_script(&xml, &script)?;
-            std::fs::write(target_p, updated)?;
-            println!("[SUCCESS] Injected 4GL script from '{}' into '{}'.", source, target);
+        Commands::Inject { source, target, force } => {
+            handle_inject(&source, &target, force)?;
         }
 
         Commands::Extract { source, output } => {
@@ -2242,13 +2233,8 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             println!("[SUCCESS] Imported extension script to: {:?}", saved);
         }
 
-        Commands::ExtensionHooks { script_path, list: _, hook: _, copy: _ } => {
-            let code = std::fs::read_to_string(&script_path)?;
-            let hooks = ln_scm::extension::parse_extension_hooks(&code);
-            println!("=== Extension Hooks in '{}' ===", script_path);
-            for h in hooks {
-                println!("  - Hook: {} ({} lines)", h.name, h.lines.len());
-            }
+        Commands::ExtensionHooks { script_path, list: _, hook, copy } => {
+            handle_extension_hooks(&script_path, hook.as_deref(), copy)?;
         }
 
         Commands::DeployTest { comp_type, name, activity, mode, dry_run, no_checkin } => {
@@ -2288,7 +2274,7 @@ async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
         }
 
         Commands::McpStdio => {
-            crate::mcp::run_stdio_server().await?;
+            Box::pin(crate::mcp::run_stdio_server()).await?;
         }
 
         Commands::ExportMcpSchema => {
@@ -2777,6 +2763,95 @@ fn handle_report_pers(action: ReportPersAction) -> Result<(), DynErr> {
         }
     }
     Ok(())
+}
+
+#[inline(never)]
+fn handle_inject(source: &str, target: &str, force: bool) -> Result<(), DynErr> {
+    let target_p = Path::new(target);
+    if target_p.exists() && std::fs::metadata(target_p)?.permissions().readonly() {
+        return Err(format!(
+            "ReadOnlyComponentError: Target component '{}' is Read-Only (check out in LN Studio SCM before injecting).",
+            target
+        ).into());
+    }
+    if !force {
+        ln_scm::scm_engine::assert_no_multi_activity_drift(target_p)?;
+    }
+    let script = std::fs::read_to_string(source)?;
+    let xml = std::fs::read_to_string(target_p)?;
+    let updated = ln_model::inject_script(&xml, &script)?;
+    std::fs::write(target_p, updated)?;
+    println!("[SUCCESS] Injected 4GL script from '{}' into '{}'.", source, target);
+    Ok(())
+}
+
+#[inline(never)]
+fn handle_extension_hooks(script_path: &str, hook: Option<&str>, copy: bool) -> Result<(), DynErr> {
+    let code = std::fs::read_to_string(script_path)?;
+    if let Some(hook_name) = hook {
+        let block = ln_scm::extension::get_hook(&code, hook_name).ok_or_else(|| {
+            let available: Vec<String> = ln_scm::extension::list_hooks(&code)
+                .into_iter()
+                .map(|h| h.name)
+                .collect();
+            format!(
+                "Hook '{}' not found in '{}'. Available hooks: [{}]",
+                hook_name,
+                script_path,
+                available.join(", ")
+            )
+        })?;
+        let clean = block.clean_code();
+        print!("{clean}");
+        if copy {
+            if copy_text_to_clipboard(&clean) {
+                eprintln!("[COPIED] Hook '{}' copied to clipboard ({} lines).", block.name, block.code_lines_count());
+            } else {
+                eprintln!("[WARN] Could not access system clipboard; printed hook '{}' to stdout.", block.name);
+            }
+        }
+    } else {
+        let hooks = ln_scm::extension::list_hooks(&code);
+        println!("=== Extension Hooks in '{}' ===", script_path);
+        for h in hooks {
+            println!("  - Hook: {} (lines {}-{}, {} code lines)", h.name, h.start_line, h.end_line, h.code_lines);
+        }
+    }
+    Ok(())
+}
+
+fn copy_text_to_clipboard(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let candidates: &[(&str, &[&str])] = if cfg!(target_os = "windows") {
+        &[("cmd", &["/C", "clip"])]
+    } else if cfg!(target_os = "macos") {
+        &[("pbcopy", &[])]
+    } else {
+        &[
+            ("xclip", &["-selection", "clipboard"]),
+            ("xsel", &["--clipboard", "--input"]),
+        ]
+    };
+
+    for (cmd, args) in candidates {
+        if let Ok(mut child) = Command::new(cmd)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]

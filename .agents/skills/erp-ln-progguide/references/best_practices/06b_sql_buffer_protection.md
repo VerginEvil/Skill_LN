@@ -168,25 +168,41 @@ function void approve_order(domain tcorno i.orno)
 }
 
 |* ========================================================================
-|* COMPLIANT PATTERN: DAL 2 Object Mutation
+|* COMPLIANT PATTERN: DAL 2 Object Mutation (Row-Locked Cursor)
 |* ========================================================================
 function long approve_order(const domain tcorno i.orno)
 {
     long ret
 
-    ret = dal.change.object("tdsls400")
-    if ret != 0 then
-        return(-1)
-    endif
+    db.retry.point()
 
-    dal.set.field("tdsls400.orno", i.orno)
-    dal.set.field("tdsls400.hdst", tdsls.hdst.approved)
+    select  tdsls400.*
+    from    tdsls400 for update
+    where   tdsls400.orno = :i.orno
+    as set with 1 rows
+    selectdo
+        ret = dal.change.object("tdsls400")
+        if ret != 0 then
+            dal.clear.error.messages()
+            abort.transaction()
+            return(-1)
+        endif
 
-    ret = dal.save.object("tdsls400")
-    if ret != 0 then
-        dal.reset.object("tdsls400")
-        return(-2)
-    endif
+        dal.set.field("tdsls400.hdst", tdsls.hdst.approved)
+
+        ret = dal.save.object("tdsls400")
+        if ret != 0 then
+            dal.clear.error.messages()
+            abort.transaction()
+            return(-2)
+        endif
+
+        commit.transaction()
+        return(0)
+    selectempty
+        abort.transaction()
+        return(-3)
+    endselect
 
     return(0)
 }

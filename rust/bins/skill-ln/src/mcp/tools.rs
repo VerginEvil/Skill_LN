@@ -16,7 +16,7 @@ use ln_scm::code_intel::{
     search_server_pattern,
 };
 use ln_scm::context::{ActivityDotProject, WorkspaceContext};
-use ln_scm::explorer::{browse_components, clone_component, get_component, inspect_component, sync_reference};
+use ln_scm::explorer::{browse_components, clone_component, get_component, inspect_component, sync_reference, sync_reference_with_options};
 use ln_scm::project::{get_software_project_details, list_software_projects};
 use ln_scm::revision_diff::{
     diff_component, generate_report_on_server, get_component_revision, list_component_revisions,
@@ -172,7 +172,7 @@ pub fn list_registered_tools() -> Vec<Value> {
         ),
         tool_entry::<Audit4glArgs>(
             "ln_audit_4gl",
-            "Runs the 26-rule offline 4GL, DAL 2, Extension Modeler, and Cloud governance static auditor on a file or directory.",
+            "Runs the 38-rule offline 4GL, DAL 2, Extension Modeler, and Cloud governance static auditor on a file or directory.",
         ),
     ]
 }
@@ -801,7 +801,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| ctx.workspace_dir.clone());
             let dd_cache = trim_opt(&args.dd_cache_path).map(PathBuf::from);
-            let res = sync_reference(&client, ctype, cname, &ws_root, dd_cache.as_deref(), &dev_cp).await;
+            let res = sync_reference_with_options(&client, ctype, cname, &ws_root, dd_cache.as_deref(), &dev_cp, args.with_domains).await;
             let _ = client.disconnect_all().await;
             match res {
                 Ok(sr) => mcp_ok(name, json!(sr), "Reference component synchronized"),
@@ -1008,6 +1008,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 audit: args.audit,
                 online_precheck: args.online_precheck,
                 no_dependents: args.no_dependents,
+                force: args.force,
             };
             let res = save_component(&client, &dir, &proj_name, &opts).await;
             let _ = client.disconnect_all().await;

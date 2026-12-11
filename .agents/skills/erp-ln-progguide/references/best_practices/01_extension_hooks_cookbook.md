@@ -12,7 +12,7 @@ Infor LN Extensibility provides non-intrusive customization ("last-mile customiz
 
 ### The Cardinal Rules of Cloud Extensibility:
 1. **Never Modify Standard Components**: Always use Extension Modeler (`ttext1500m000`) or Infor LN Studio extension points rather than branching standard components. For OData REST APIs on Release 2026.12+, use **OData REST APIs (`ttadv2570m700`) / REST API Modeler** rather than Extension Modeler (search via `skill-ln doc-search "REST API Modeler" --dir odata`).
-2. **Deterministic Error Handling**: Always signal business logic failures via `dal.set.error.message("@...")` and return `DALHOOKERROR`. Never display interactive UI dialogs (`message()`, `ask.enum()`) in table hooks.
+2. **Deterministic Error Handling**: Always signal business logic failures via `dal.set.error.message("<code>")` (or `dal.set.error.message("@literal text")` for inline literal text) and return `DALHOOKERROR`. Never display interactive UI dialogs (`message()`, `ask.enum()`) in table hooks.
 3. **Comply with Cloud Governance**: Extensions run in a sandboxed runtime subject to execution time limits, query quotas, and trusted function restrictions.
 4. **Validate Query Extensions After Schema/CDF Changes**: After modifying CDFs or table definitions, run **Validate Query Extensions (`ttext1400m100`)** (`Tools > Application Extensibility > Validate Query Extensions`) to confirm session query extensions and calculated fields still load cleanly at startup.
 
@@ -78,14 +78,14 @@ Or normalize once at hook entry before dispatching: `l.norm.mode = abs(mode)`.
 By default, Table Extension hooks execute **before** the corresponding standard DAL hook:
 - `before.save.object`: Extension runs first. If the extension returns `DALHOOKERROR`, the standard DAL hook and the database write are aborted.
 - `after.save.object`: Extension runs first, followed by the standard DAL `after.save.object`.
-- **Calling `table.super()`**: If the extension requires standard DAL logic to complete before executing custom logic, the extension must explicitly call `table.super()`.
+- **Calling `table.super()`**: If the extension requires standard DAL logic to complete before executing custom logic, the extension must explicitly call `table.super()`. **Note**: `table.super()` is a **void statement macro** in `<bic_tableext>` that expands into an `if ...` block—never assign its result (`ret = table.super()`) or evaluate it in an expression (`if table.super()`, `return(table.super())`), as doing so fails compilation (`'if' not expected`).
 
 ### 2.4 Safe Hook Signature, Argument Order, and Pre-Save Value Capture (`EXT004`, `DAL006`)
 
 When writing `before.save.object` and `after.save.object` in Table Extensions, enforce these three rules:
 
-1. **Read `get.long.arg(1)` BEFORE `table.super()` (`EXT004`)**:
-   Calling `table.super()` executes the standard DAL hook, which may trigger nested operations or re-enter hooks on the same table. Always extract `mode` via `get.argc()` / `get.long.arg(1)` **before** calling `table.super()`.
+1. **Read `get.long.arg(1)` BEFORE `table.super()` and Call `table.super()` Standalone (`EXT004`)**:
+   Calling `table.super()` executes the standard DAL hook, which may trigger nested operations or re-enter hooks on the same table. Always extract `mode` via `get.argc()` / `get.long.arg(1)` **before** calling `table.super()`, and always invoke `table.super()` as a standalone statement (never `ret = table.super()`, `if table.super()`, or `return(table.super())` because it expands to an `if ...` statement macro).
 2. **Never Call `with.old.object.values.do()` inside `after.save.object()` (`DAL006`)**:
    `with.old.object.values.do()` is only supported in field hooks and `before.save.object()`. Inside `after.save.object()`—especially after `table.super()` or during Runtime Layer (`-DAL_UPDATE`) saves where DAL old-object buffering is absent—`with.old.object.values.do()` fails silently and leaves old values zero/empty.
 3. **Capture Pre-Save Values in `before.save.object()` Using an Isolated Table Alias**:
@@ -164,7 +164,7 @@ function extern long after.save.object(...)
 
     g.old.captured = false
     if ret <> 0 then
-        dal.set.error.message("@txcom0002")
+        dal.set.error.message("txcom0002")
         return(DALHOOKERROR)
     endif
     return(0)
@@ -179,6 +179,16 @@ When designing Table Extensions that synchronize downstream tables on status or 
 - **Group & Aggregate Child Lines Deterministically**: When a header `after.save.object` aggregates child lines, `order by` the business line key + sequence and aggregate (e.g. `max` timestamp per line) so earlier sequences never overwrite later ones.
 - **Verify Target Row Creation Order**: Confirm in a live trace/debugger that the downstream target row already exists when `after.save.object` executes. If a standard process inserts the target row *after* the source save completes, `selectempty` occurs and a complementary hook on the target table is required.
 
+### 2.6 `<bic_dal2>`-Poisoned UI Predefined Globals (`DAL008`)
+
+> [!CAUTION]
+> **Compile Failure in DAL2 & Table Extensions (`DAL008`)**:
+> `#include <bic_dal2>` redefines UI predefined variables into undeclared sentinel tokens (e.g., `in.dal.it.is.not.allowed.to.use.prog.name$`) to prevent UI-coupled DAL logic.
+
+Never reference UI predefined globals inside DAL 2 scripts or Table Extensions (`txest*`):
+- Forbidden globals: `prog.name$`, `form.curr`, `attr.*`, `fattr.*`, `marked`, `actual.occ`, `filled.occ`, `curr.key`.
+- Pass calling context explicitly via DAL/library function parameters instead of reading `prog.name$`. (Table fields named `<table>.marked` remain valid and are unaffected.)
+
 ---
 
 ## 3. Standardized Error Handling Convention
@@ -188,11 +198,11 @@ When an extension validation fails or a business constraint is violated, the ext
 ### 3.1 Syntax & Conventions
 
 ```baan
-|* 1. Using a predefined message code (Recommended)
-dal.set.error.message("@txcom0001", tdsls400.orno)
+|* 1. Using a predefined message code (Recommended — NO '@' prefix per DAL007)
+dal.set.error.message("txcom0001", tdsls400.orno)
 return(DALHOOKERROR)
 
-|* 2. Using inline message text (Prototyping / Internal)
+|* 2. Using inline message text (Prototyping / Internal — '@' marks literal text)
 dal.set.error.message("@%s: Order %s exceeds credit limit", "Order Validation", tdsls400.orno)
 return(DALHOOKERROR)
 ```
@@ -239,6 +249,10 @@ function extern boolean tdsls400.cdf_rdat.is.mandatory(long mode)
 ### 4.3 `<cdf>.is.readonly(long mode)`
 Controls whether the field is view-only in the UI. Unlike `is.derived()`, the user cannot edit it, but the field retains its value.
 
+> [!WARNING]
+> **`dal.save.object()` Blocked by `is.readonly() = true`**:
+> Returning `true` from `<cdf>.is.readonly()` blocks **both** interactive UI edits **and** programmatic `dal.save.object()` updates on that CDF. When a background/print session must stamp a system-managed read-only CDF (and an approved ADR documents the exception), use Cloud-Trusted `db.update(t<table>, db.retry)` inside `select ... for update` annotated with `|#audit-ignore DAL004: <ADR reference>` rather than failing silently through `dal.save.object()`.
+
 ```baan
 function extern boolean tdsls400.cdf_auth.is.readonly(long mode)
 {
@@ -274,7 +288,7 @@ function extern boolean tdsls400.cdf_auth.is.valid(long mode)
         return(true)
     endselect
 
-    dal.set.error.message("@txcom0050", tdsls400.cdf_auth)
+    dal.set.error.message("txcom0050", tdsls400.cdf_auth)
     |* Message txcom0050: "Authorization code %1$s is invalid or inactive."
     return(false)
 }
@@ -391,9 +405,11 @@ Raw extension scripts copied from Infor LN Studio contain two distinct partition
 - **Strict No-Relocation Policy**: Never move standard `table` or `#include` lines from `| Additional generated declarations` into `#context_on "declarations"`. Never move custom declarations outside `#context`.
 - **Refined Rule `EXT001`**: Standard generated includes under `| Additional generated declarations` (`<bic_dal2>`, `<bic_tableext>`, `<bic_sessionext>`, `<bic_text>`, `<bic_interface>`, `<bic_dam>`) are recognized as valid standard boilerplate and not flagged. Any **custom** `#include` placed outside `#context_on "declarations"` is flagged with `EXT001 [ERROR]`.
 - **Anti-Tamper Rule `EXT003`**: Flags any deletion, modification, or context-wrapping of standard framework functions, unmatched or unclosed `#context_on`/`#context_off` directives, and custom functions or declarations placed outside `#context`.
-- **Runtime Mode & Save-Hook Lifecycle (`EXT004` & `DAL006`)**:
-  - `EXT004` flags `table.super()` invoked before `get.long.arg()` in variadic hooks, and Table Extension save hooks/helpers checking `DAL_NEW`/`DAL_UPDATE` without handling Runtime Layer negative modes (`-DAL_NEW`/`-DAL_UPDATE`).
+- **Runtime Mode, Save-Hook Lifecycle & Reserved APIs (`EXT004`, `DAL006`, `DAL008`, `API001`)**:
+  - `EXT004` flags `table.super()` invoked before `get.long.arg()` in variadic hooks, `table.super()` used in an assignment/expression context, and Table Extension save hooks/helpers checking `DAL_NEW`/`DAL_UPDATE` without handling Runtime Layer negative modes (`-DAL_NEW`/`-DAL_UPDATE`).
   - `DAL006` flags direct or transitive calls to `with.old.object.values.do()` inside `after.save.object()`.
+  - `DAL008` forbids `<bic_dal2>`-poisoned UI predefined globals (`prog.name$`, `form.curr`, `attr.*`, `fattr.*`, `marked`, `actual.occ`, `filled.occ`, `curr.key`) in DAL2 and Table Extensions.
+  - `API001` flags unrecognized calls in reserved bshell namespaces (`dal.*`, `db.*`, `seq.*`, `utc.*`, `stpapi.*`) not present in the 2,266-function KB or AFS catalog.
 - **Dual-Mode Delivery**:
   1. Maintain the full-fidelity cohesive `.4gl` file in the project with all standard boilerplate preserved.
   2. Deliver clean hook blocks in chat (stripped of `#context` tags) for 1-click pasting into LN UI (`ttext1500m000`).

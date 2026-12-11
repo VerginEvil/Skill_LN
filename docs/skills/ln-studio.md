@@ -65,7 +65,7 @@ flowchart TD
         GEN["ln-model\n(12-Component Single-Line TDE XML Generators & Validator)"]
         SCM["ln-scm\n(Explorers, Get, CheckOut, Put, CheckIn, VRC Sync)"]
         GATE["Human Commit Gate\nHard-Blocks End Activity | prepare-end-activity"]
-        LINT["ln-linter & ln-kb\n(36-Rule 4GL Auditor, SQLite FTS5 KB & Embedded Skills)"]
+        LINT["ln-linter & ln-kb\n(38-Rule 4GL Auditor, SQLite FTS5 KB & Embedded Skills)"]
     end
 
     subgraph Server["Infor LN Server / CloudSuite (HTTPS / XML BDE)"]
@@ -146,15 +146,15 @@ All **33 MCP tools** (4 consolidated + 25 granular Studio/SCM + 4 offline KB & 4
 | | `ln_explore_components` | `explorer --type <type>` | Query server components across 12 types with `context_xml` & wildcards |
 | **3. Modeling & Cloning** | `ln_create_component` | `table`, `session`, `component`, ... | Generate Single-Line TDE XML for all 12 component archetypes |
 | | `ln_clone_component` | `clone-component` | Clone server component into renamed custom activity component |
-| | `ln_get_component`, `ln_sync_reference` | `get-component`, `sync-reference` | Fetch components Read-Only, export scripts, or sync `.reference/` + DD cache |
+| | `ln_get_component`, `ln_sync_reference` | `get-component`, `sync-reference [--with-domains]` | Fetch components Read-Only, export scripts, or sync `.reference/` (comma-separated names & table domains) + DD cache |
 | **4. SCM & Cloud Testing** | `ln_checkout_component`, `ln_uncheckout_component` | `checkout-component`, `uncheckout-component` | Check out/revert on server (**Hard-blocks `tx*` extensions**) |
-| | `ln_save_component` | `save-component` (`save`) | Eclipse `Ctrl+S` save-build (`Put` -> `Compile` -> `.markers`/`.rptdsrc`/`.fnc` dependents) |
+| | `ln_save_component` | `save-component` (`save`) `[--force]` | Multi-activity drift check + Eclipse `Ctrl+S` save-build (`Put` -> `Compile` -> `.markers`/`.rptdsrc`/`.fnc` dependents) |
 | | `ln_checkin_component`, `ln_deploy_test` | `checkin-component`, `deploy-test` | Auto `DR_Create -> CheckOut` for new objects; `Put -> Compile -> VSC -> CheckIn` |
 | | `ln_version_diff`, `ln_code_intelligence`, `ln_adhoc_compile` | `revisions`, `diff-component`, `compile-source`, `search-server` | Server revision diffs, call hierarchy, ad-hoc bic6.2 compilation |
 | **5. Verification & Gate** | `ln_validate_activity` | `validate [--strict] [--fix] [--online]` | 4-layer validation (`.admin`, Single-Line XML, labels/`.reference/`, 4GL) |
 | | `ln_prepare_end_activity`, `ln_sync_activity` | `prepare-end-activity [--skip-vsc]`, `sync-activity` | Server `ValidateDevelopmentActivity` + `VSC`; post-End-Activity VRC refresh |
 | | `ln_end_activity` | `end-activity` | **Hard-Blocked Safety Gate**: Enforces human review in LN Studio UI |
-| **6. Offline KB, Audit & Lifecycle** | `ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl` | `fn-search`, `doc-search`, `doc-read`, `audit-4gl`, `kb-build`, `kb-sync`, `skill-install`, `doctor` | Offline SQLite FTS5 / directory KB lookup, 36-rule 4GL linter, embedded skill install & diagnostics |
+| **6. Offline KB, Audit & Lifecycle** | `ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl` | `fn-search`, `doc-search`, `doc-read`, `audit-4gl`, `kb-build`, `kb-sync`, `skill-install`, `doctor` | Offline SQLite FTS5 / directory KB lookup, 38-rule 4GL linter, embedded skill install & diagnostics |
 
 ---
 

@@ -197,6 +197,8 @@ pub enum Commands {
         workspace_dir: Option<String>,
         #[arg(long)]
         dd_cache: Option<String>,
+        #[arg(long = "with-domains")]
+        with_domains: bool,
     },
 
     #[command(name = "clone-component", about = "Clone standard or custom component into renamed custom activity component")]
@@ -299,6 +301,8 @@ pub enum Commands {
         online_precheck: bool,
         #[arg(long)]
         no_dependents: bool,
+        #[arg(long)]
+        force: bool,
         #[arg(long)]
         json: bool,
     },
@@ -688,6 +692,8 @@ pub enum Commands {
         source: String,
         #[arg(long)]
         target: String,
+        #[arg(long)]
+        force: bool,
     },
 
     #[command(about = "Extract 4GL script from Single-XML <expression>")]

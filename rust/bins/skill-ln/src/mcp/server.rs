@@ -54,7 +54,7 @@ pub async fn handle_jsonrpc_request(request: JsonRpcRequest) -> Option<JsonRpcRe
             }
             let empty_args = json!({});
             let args = params.get("arguments").unwrap_or(&empty_args);
-            let res = execute_tool(name, args).await;
+            let res = Box::pin(execute_tool(name, args)).await;
             Some(JsonRpcResponse::success(request.id, res))
         }
 
@@ -97,7 +97,7 @@ pub async fn run_stdio_server() -> Result<(), Box<dyn std::error::Error + Send +
             }
         };
 
-        if let Some(resp) = handle_jsonrpc_request(req).await {
+        if let Some(resp) = Box::pin(handle_jsonrpc_request(req)).await {
             let out = serde_json::to_string(&resp)?;
             stdout.write_all(out.as_bytes()).await?;
             stdout.write_all(b"\n").await?;

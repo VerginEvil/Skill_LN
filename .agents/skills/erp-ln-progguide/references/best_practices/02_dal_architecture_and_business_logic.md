@@ -108,7 +108,7 @@ function extern long before.save.object(long mode)
     on case mode
     case DAL_NEW:
         if tdsls400.oamt <= 0.0 then
-            dal.set.error.message("@txsls001") |* Order amount must be positive
+            dal.set.error.message("txsls001") |* Order amount must be positive
             return(DALHOOKERROR)
         endif
         break
@@ -123,8 +123,10 @@ function extern long before.save.object(long mode)
 ```
 
 > [!WARNING]
-> **`with.old.object.values.do()` Scope & Table Extension Runtime Modes**:
+> **`with.old.object.values.do()`, `<bic_dal2>` UI Globals, and `is.readonly()` Scope**:
 > - `with.old.object.values.do()` is only supported in field hooks and `before.save.object()`—never call it inside `after.save.object()` (`DAL006`).
+> - `<bic_dal2>` poisons UI predefined globals (`prog.name$`, `form.curr`, `attr.*`, `fattr.*`, `marked`, `actual.occ`, `filled.occ`, `curr.key`) into undeclared tokens; never reference them in DAL2 or Table Extensions (`DAL008`).
+> - Returning `true` from `<field>.is.readonly()` blocks both UI editing and `dal.save.object()` updates on that field/CDF. System-managed read-only CDF stamps require an ADR-backed `db.update(..., db.retry)` with `|#audit-ignore DAL004: <ADR>`.
 > - In **Table Extensions**, Runtime Layer saves (`db.insert()` / `db.update()` bypassing DAL) pass negative mode constants (`-DAL_NEW`, `-DAL_UPDATE`). Capture pre-save DB values in `before.save.object()` via an isolated table alias query (`from <table> old_rec`) when `mode = DAL_UPDATE or mode = -DAL_UPDATE`, and handle both positive and negative modes in `after.save.object` (`EXT004`).
 
 ---
@@ -151,7 +153,7 @@ In DAL 2, every table column can have associated property hooks. The bshell auto
 function extern boolean tdsls400.ddat.is.valid(long mode)
 {
     if tdsls400.ddat < utc.num() then
-        dal.set.error.message("@txsls002") |* Delivery date cannot be in the past
+        dal.set.error.message("txsls002") |* Delivery date cannot be in the past
         return(false)
     endif
     return(true)
@@ -182,16 +184,26 @@ A business method performs an operational action on the record (e.g. `release_or
 ```baan
 function extern long release_sales_order()
 {
+    long ret
+
     if tdsls400.hdst <> tdsls.hdst.approved then
-        dal.set.error.message("@txsls003") |* Only approved orders can be released
+        dal.set.error.message("txsls003") |* Only approved orders can be released
         return(DALHOOKERROR)
     endif
 
-    tdsls400.hdst = tdsls.hdst.released
-    tdsls400.rdat = utc.num()
-    
-    |* Persist state change through DAL framework
-    return(dal.update("tdsls400"))
+    ret = dal.change.object("tdsls400")
+    if ret <> 0 then
+        return(DALHOOKERROR)
+    endif
+
+    dal.set.field("tdsls400.hdst", tdsls.hdst.released)
+    dal.set.field("tdsls400.rdat", utc.num())
+    ret = dal.save.object("tdsls400")
+    if ret <> 0 then
+        return(DALHOOKERROR)
+    endif
+
+    return(0)
 }
 ```
 
@@ -205,7 +217,7 @@ function extern boolean method.is.allowed(long method)
     case DAL_DESTROY:
         |* Deletion forbidden once order is in process or closed
         if tdsls400.hdst >= tdsls.hdst.in.process then
-            dal.set.error.message("@txsls004") |* Cannot delete active orders
+            dal.set.error.message("txsls004") |* Cannot delete active orders
             return(false)
         endif
         return(true)
@@ -229,7 +241,9 @@ function extern boolean method.is.allowed(long method)
 | Anti-Pattern | Why It Fails | Correct Solution |
 |---|---|---|
 | Calling `db.update()` in a 4GL UI script | Bypasses DAL validations; breaks ION integrations and REST APIs | Call `dal.change.object()` or update via Session DAL bindings |
-| Displaying `message()` inside a DAL hook | Hangs background servers, BOD listeners, and bshell engines | Use `dal.set.error.message("@msg_code")` and return `DALHOOKERROR` |
+| Displaying `message()` inside a DAL hook | Hangs background servers, BOD listeners, and bshell engines | Use `dal.set.error.message("msg_code")` and return `DALHOOKERROR` |
 | Writing complex SQL queries inside property hooks | High query overhead on every field keystroke | Cache lookup values in module DLL or use `as set with 1 rows` with leading indices |
-| Hardcoding error strings (`"Error occurred"`) | Prevents multi-language translation and automated error triage | Register message codes in `ttadv4150m000` (`@tx...`) |
+| Hardcoding error strings (`"Error occurred"`) | Prevents multi-language translation and automated error triage | Register message codes in `ttadv4150m000` (`"tx..."`, no `@` prefix) |
 | Calling `with.old.object.values.do()` in `after.save.object()` or ignoring `-DAL_UPDATE` in Table Extensions | Fails silently after `table.super()` or when standard LN uses Runtime Layer `db.update()` (`mode = -2`) | Capture pre-save values in `before.save.object()` via isolated table alias (`DAL_UPDATE` / `-DAL_UPDATE`), read `get.long.arg(1)` before `table.super()`, and handle `-DAL_NEW` / `-DAL_UPDATE` |
+| Referencing UI globals (`prog.name$`, `attr.*`, `marked`) under `<bic_dal2>` | Expands to undeclared sentinel tokens (`in.dal.it.is.not.allowed.to.use.*`), failing compilation (`DAL008`) | Pass caller/context explicitly via function or DAL arguments |
+| Assigning or evaluating `table.super()` (`ret = table.super()`) | `table.super()` expands to a statement macro (`if ...`), causing compile error (`EXT004`) | Call `table.super()` strictly as a standalone void statement |

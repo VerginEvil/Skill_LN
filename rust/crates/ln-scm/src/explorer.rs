@@ -949,6 +949,85 @@ pub struct SyncReferenceResult {
     pub read_only: bool,
 }
 
+fn extract_table_domain_names(table_xml: &str) -> Vec<String> {
+    use quick_xml::events::Event;
+    use quick_xml::Reader;
+
+    let mut reader = Reader::from_str(table_xml);
+    reader.config_mut().trim_text(true);
+    let mut stack: Vec<String> = Vec::new();
+    let mut cur_text = String::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut domains = Vec::new();
+
+    let mut push_dom = |d: &str| {
+        let t = d.trim();
+        if !t.is_empty() && seen.insert(t.to_ascii_lowercase()) {
+            domains.push(t.to_string());
+        }
+    };
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                cur_text.clear();
+                if (tag == "datatype" || tag == "DatatypeReference")
+                    && stack.iter().any(|s| s == "Column")
+                {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"name" {
+                            if let Ok(val) = attr.unescape_value() {
+                                push_dom(&val);
+                            }
+                        }
+                    }
+                }
+                stack.push(tag);
+            }
+            Ok(Event::Empty(e)) => {
+                let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                if (tag == "datatype" || tag == "DatatypeReference")
+                    && stack.iter().any(|s| s == "Column")
+                {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"name" {
+                            if let Ok(val) = attr.unescape_value() {
+                                push_dom(&val);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::Text(e)) => {
+                if let Ok(t) = e.unescape() {
+                    cur_text.push_str(&t);
+                }
+            }
+            Ok(Event::End(e)) => {
+                let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                let parent = if stack.len() >= 2 {
+                    Some(stack[stack.len() - 2].as_str())
+                } else {
+                    None
+                };
+                if tag == "name"
+                    && matches!(parent, Some("datatype" | "DatatypeReference"))
+                    && stack.iter().any(|s| s == "Column")
+                {
+                    push_dom(&cur_text);
+                }
+                cur_text.clear();
+                stack.pop();
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+
+    domains
+}
+
 /// Downloads requested components in Read-Only reference mode into `<workspace_dir>/.reference/<type>/`
 /// without modifying any Activity `.admin` file. Automatically parses `.tbl` and `.dmn` and updates `.ln_dd_cache.json`.
 pub async fn sync_reference(
@@ -958,6 +1037,29 @@ pub async fn sync_reference(
     workspace_dir: &Path,
     dd_cache_path: Option<&Path>,
     connection_point: &str,
+) -> Result<SyncReferenceResult, JcaError> {
+    sync_reference_with_options(
+        client,
+        comp_type,
+        name_pattern,
+        workspace_dir,
+        dd_cache_path,
+        connection_point,
+        false,
+    )
+    .await
+}
+
+/// Downloads requested components (supporting comma-separated `--name` lists and optional `--with-domains`
+/// for tables) in Read-Only reference mode into `<workspace_dir>/.reference/<type>/`.
+pub async fn sync_reference_with_options(
+    client: &HttpClient,
+    comp_type: &str,
+    name_pattern: &str,
+    workspace_dir: &Path,
+    dd_cache_path: Option<&Path>,
+    connection_point: &str,
+    with_domains: bool,
 ) -> Result<SyncReferenceResult, JcaError> {
     let ctype_lower = comp_type.to_lowercase();
     let info = get_bde_type_info(&ctype_lower)
@@ -972,36 +1074,47 @@ pub async fn sync_reference(
         .unwrap_or_else(|| workspace_dir.join(".ln_dd_cache.json"));
 
     let mut target_names = Vec::new();
-    if name_pattern.contains('*') || name_pattern.contains('?') {
-        let pkg_prefix = if name_pattern.len() >= 2 { &name_pattern[..2] } else { "" };
-        let browsed = browse_components(
-            client,
-            pkg_prefix,
-            if ctype_lower == "extension" { "library" } else { &ctype_lower },
-            name_pattern,
-            connection_point,
-            None,
-        ).await?;
-
-        let pat_regex = format!(
-            "^{}$",
-            regex::escape(name_pattern)
-                .replace(r"\*", ".*")
-                .replace(r"\?", ".")
-        );
-        let glob_re = regex::Regex::new(&format!("(?i){pat_regex}")).ok();
-
-        for b in browsed {
-            if glob_re.as_ref().is_none_or(|re| re.is_match(&b.name)) {
-                target_names.push(b.name);
-            }
+    let mut seen_targets = std::collections::HashSet::new();
+    for raw_part in name_pattern.split(',') {
+        let part = raw_part.trim();
+        if part.is_empty() {
+            continue;
         }
-    } else {
-        target_names.push(name_pattern.to_string());
+        if part.contains('*') || part.contains('?') {
+            let pkg_prefix = if part.len() >= 2 { &part[..2] } else { "" };
+            let browsed = browse_components(
+                client,
+                pkg_prefix,
+                if ctype_lower == "extension" { "library" } else { &ctype_lower },
+                part,
+                connection_point,
+                None,
+            ).await?;
+
+            let pat_regex = format!(
+                "^{}$",
+                regex::escape(part)
+                    .replace(r"\*", ".*")
+                    .replace(r"\?", ".")
+            );
+            let glob_re = regex::Regex::new(&format!("(?i){pat_regex}")).ok();
+
+            for b in browsed {
+                if glob_re.as_ref().is_none_or(|re| re.is_match(&b.name))
+                    && seen_targets.insert(b.name.to_ascii_lowercase())
+                {
+                    target_names.push(b.name);
+                }
+            }
+        } else if seen_targets.insert(part.to_ascii_lowercase()) {
+            target_names.push(part.to_string());
+        }
     }
 
     let mut synced_files = Vec::new();
     let mut dd_indexed = Vec::new();
+    let mut discovered_domains: Vec<String> = Vec::new();
+    let mut seen_domains = std::collections::HashSet::new();
 
     for comp_name in target_names {
         let ext_info = resolve_extension_component_name(&comp_name, comp_type);
@@ -1043,6 +1156,31 @@ pub async fn sync_reference(
             if let Some(idx_name) = update_dd_cache_from_xml(&resp_xml, &eff_dd, eff_name) {
                 dd_indexed.push(idx_name);
             }
+        }
+        if with_domains && (ctype_lower == "table" || resp_xml.contains("<DR_Table")) {
+            for dom in extract_table_domain_names(&resp_xml) {
+                if seen_domains.insert(dom.to_ascii_lowercase()) {
+                    discovered_domains.push(dom);
+                }
+            }
+        }
+    }
+
+    if with_domains && !discovered_domains.is_empty() && ctype_lower != "domain" {
+        let dom_pattern = discovered_domains.join(",");
+        if let Ok(dom_res) = Box::pin(sync_reference_with_options(
+            client,
+            "domain",
+            &dom_pattern,
+            workspace_dir,
+            Some(&eff_dd),
+            connection_point,
+            false,
+        ))
+        .await
+        {
+            synced_files.extend(dom_res.files);
+            dd_indexed.extend(dom_res.dd_indexed);
         }
     }
 

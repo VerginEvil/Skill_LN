@@ -457,3 +457,70 @@ async fn test_save_function_recompiles_dependents_and_respects_no_dependents() {
     assert!(res_no_dep.dependent_compiles.is_empty());
     assert!(state.lock().await.compile_targets.is_empty());
 }
+
+#[tokio::test]
+async fn test_multi_activity_drift_blocks_and_force_overrides() {
+    let (base_url, _state) = start_save_mock_server("", "").await;
+    let client = HttpClient::new(&base_url, "mock_token");
+    let (td, ws, act1_dir) = setup_temp_workspace();
+    let _keep = td;
+
+    let act2_dir = ws.join("TASK_OTHER [PROJ_SAVE]");
+    fs::create_dir_all(act1_dir.join("tx/session/wmd")).unwrap();
+    fs::create_dir_all(act2_dir.join("tx/session/wmd")).unwrap();
+
+    let ses1 = act1_dir.join("tx/session/wmd/txwmd5430m000.ses");
+    let ses2 = act2_dir.join("tx/session/wmd/txwmd5430m000.ses");
+
+    fs::write(
+        &ses1,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Session><name>txwmd5430m000</name><modificationDateTime>2026-12-10T10:00:00Z</modificationDateTime><DR_Module><Source><expression><![CDATA[declaration:]]></expression></Source></DR_Module></DR_Session>",
+    )
+    .unwrap();
+    fs::write(
+        &ses2,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Session><name>txwmd5430m000</name><modificationDateTime>2026-12-11T12:00:00Z</modificationDateTime><DR_Module><Source><expression><![CDATA[declaration:]]></expression></Source></DR_Module></DR_Session>",
+    )
+    .unwrap();
+
+    let mut admin1 = AdminFile::new();
+    admin1.after_checkout("tx/session/wmd/txwmd5430m000.ses");
+    admin1.save_to_path(&act1_dir.join(".admin")).unwrap();
+
+    let mut admin2 = AdminFile::new();
+    admin2.after_checkout("tx/session/wmd/txwmd5430m000.ses");
+    admin2.save_to_path(&act2_dir.join(".admin")).unwrap();
+
+    // 1. Drift check detects sibling checkout/newer timestamp and blocks save_component
+    let err = save_component(
+        &client,
+        &act1_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "session".to_string(),
+            comp_name: "txwmd5430m000".to_string(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    let msg = format!("{err}");
+    assert!(msg.contains("MULTI-ACTIVITY DRIFT"), "Expected drift error, got: {msg}");
+    assert!(msg.contains("TASK_OTHER [PROJ_SAVE]"), "Expected sibling name in error: {msg}");
+
+    // 2. force: true overrides the drift block
+    let ok = save_component(
+        &client,
+        &act1_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "session".to_string(),
+            comp_name: "txwmd5430m000".to_string(),
+            force: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(ok.success);
+}

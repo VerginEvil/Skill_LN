@@ -236,3 +236,86 @@ async fn test_component_explorer_and_clone_mock() {
         .unwrap();
     assert!(!browsed.is_empty());
 }
+
+#[tokio::test]
+async fn test_sync_reference_comma_list_and_with_domains() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let body = if req_line.contains("method=connect") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+                } else if req_line.contains("method=share") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>"
+                } else if req.contains("<name>whwmd530</name>") {
+                    "<StudioComponentResponse><DataArea><DR_Table name=\"whwmd530\">\
+                        <Column name=\"huid\"><datatype><DatatypeReference><name>whwmd.huid</name></DatatypeReference></datatype><nativeDatatype>6</nativeDatatype></Column>\
+                        <Column name=\"hust\"><datatype><DatatypeReference><name>whhust</name></DatatypeReference></datatype><nativeDatatype>7</nativeDatatype></Column>\
+                    </DR_Table></DataArea></StudioComponentResponse>"
+                } else if req.contains("<name>whwmd.huid</name>") {
+                    "<StudioComponentResponse><DataArea><DR_Domain name=\"whwmd.huid\"><datatype><nativeDatatype>6</nativeDatatype></datatype></DR_Domain></DataArea></StudioComponentResponse>"
+                } else if req.contains("<name>whhust</name>") {
+                    "<StudioComponentResponse><DataArea><DR_Domain name=\"whhust\"><datatype><nativeDatatype>7</nativeDatatype><Enumeration><name>open</name><position>10</position></Enumeration></datatype></DR_Domain></DataArea></StudioComponentResponse>"
+                } else if req.contains("<name>tcprbt</name>") {
+                    "<StudioComponentResponse><DataArea><DR_Domain name=\"tcprbt\"><datatype><nativeDatatype>7</nativeDatatype><Enumeration><name>hu</name><position>80</position></Enumeration></datatype></DR_Domain></DataArea></StudioComponentResponse>"
+                } else if req.contains("<name>tcalbt</name>") {
+                    "<StudioComponentResponse><DataArea><DR_Domain name=\"tcalbt\"><datatype><nativeDatatype>7</nativeDatatype><Enumeration><name>none</name><position>1</position></Enumeration></datatype></DR_Domain></DataArea></StudioComponentResponse>"
+                } else {
+                    "<StudioComponentResponse><DataArea/></StudioComponentResponse>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "mock_token");
+    let tmp = tempdir().unwrap();
+
+    // 1. Comma-separated domain list
+    let res_csv = sync_reference_with_options(
+        &client,
+        "domain",
+        "tcprbt,tcalbt",
+        tmp.path(),
+        None,
+        "ProjectServer",
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_csv.synced_count, 2);
+    assert!(tmp.path().join(".reference/domain/tcprbt.dmn").is_file());
+    assert!(tmp.path().join(".reference/domain/tcalbt.dmn").is_file());
+
+    // 2. Table sync with --with-domains pulls referenced domains into .reference/domain/
+    let res_tbl = sync_reference_with_options(
+        &client,
+        "table",
+        "whwmd530",
+        tmp.path(),
+        None,
+        "ProjectServer",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_tbl.synced_count, 3);
+    assert!(tmp.path().join(".reference/table/whwmd530.tbl").is_file());
+    assert!(tmp.path().join(".reference/domain/whwmd.huid.dmn").is_file());
+    assert!(tmp.path().join(".reference/domain/whhust.dmn").is_file());
+}

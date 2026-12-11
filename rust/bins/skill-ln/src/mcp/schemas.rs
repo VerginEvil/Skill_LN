@@ -208,6 +208,9 @@ pub struct SyncReferenceArgs {
     pub project: Option<String>,
     /// LN Studio workspace name
     pub workspace: Option<String>,
+    /// When syncing a table, automatically sync all column domains into .reference/domain/
+    #[serde(default)]
+    pub with_domains: bool,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -324,6 +327,9 @@ pub struct SaveComponentArgs {
     /// Skip automatic recompilation of dependent components when saving a .fnc include function
     #[serde(default)]
     pub no_dependents: bool,
+    /// Override multi-activity checkout/timestamp drift guard
+    #[serde(default)]
+    pub force: bool,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,

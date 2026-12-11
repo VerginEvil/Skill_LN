@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat)](LICENSE)
 
 > **Unshackle Infor ERP LN Development from the Heavy Eclipse GUI — Built for Terminal & AI Agents.**  
-> A unified, pure-Rust Single Source of Truth binary (`skill-ln`) delivering bshell & Studio knowledge search, headless JCA 1.6 modeling, Single-Line TDE XML parity, pre-commit SCM automation, VRC sync, and 36-rule 4GL/DAL static verification for Infor ERP LN & CloudSuite (Studio 10.8 Build 0640, April 2026 tree).
+> A unified, pure-Rust Single Source of Truth binary (`skill-ln`) delivering bshell & Studio knowledge search, headless JCA 1.6 modeling, Single-Line TDE XML parity, pre-commit SCM automation, VRC sync, and 38-rule 4GL/DAL static verification for Infor ERP LN & CloudSuite (Studio 10.8 Build 0640, April 2026 tree).
 
 ---
 
@@ -44,14 +44,14 @@ Skill_LN solves the high complexity, friction, and fragility of developing on **
 | • Native Rust `skill-ln` CLI (Single Source of Truth) | • 5,118 Converted Markdown Pages (`ln-kb.db`) | • TextMate Syntax Grammar (`.tmLanguage.json`) |
 | • `.ionapi` OAuth2 Cache, Silent Refresh & Prefs Sync | • 2,266 Bshell Functions with Cloud Trust | • 19 Official Baan 4GL & DAL2 Snippets |
 | • Remote Server Explorers & `.reference/` DD Sync | • Static Linter (`skill-ln audit-4gl`) | • Language Configuration (Folding/Pairs) |
-| • 12-Component Single-Line TDE XML Generators | • 36 AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
+| • 12-Component Single-Line TDE XML Generators | • 38 AST, Semantic, Extension & Cloud Rules | • 2,491 Symbol Completions & Hovers |
 | • Pre-Commit SCM, `deploy-test`, `VSC`, `sync-activity` | • 6 Architectural Cookbooks (DAL2, SoC) | • Ready to Package into VSIX / Language Server |
 | • Schema-Driven Stdio MCP Server (33 `schemars` Tools) | • Multi-Skill Search (`fn-search` / `doc-search`) | • Full Preprocessor & Embedded SQL Support |
 
 1. **[Infor LN Studio Automation Toolset & Native MCP Server](docs/skills/ln-studio.md)** (`.agents/skills/ln-studio/`, `knowledge/studio/` & `rust/`):  
-   Native Rust CLI/MCP single binary (`skill-ln`, 33 `schemars`-validated Stdio MCP tools) with zero runtime Python or Java dependency ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, Eclipse `Ctrl+S` save-build (`save-component`), `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md), [ADR 0032](docs/adr/0032-eclipse-ctrl-s-save-build-parity.md)).
+   Native Rust CLI/MCP single binary (`skill-ln`, 33 `schemars`-validated Stdio MCP tools) with zero runtime Python or Java dependency ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md)). Automates workspace discovery, `.ionapi` OAuth2 silent refresh, remote explorers (`context_xml` + `*`->`%`), 12-component Single-Line TDE XML generation & `<LabelVariant>` context parity, Cloud SCM `DR_Create -> CheckOut -> Put/CheckIn`, Eclipse `Ctrl+S` save-build (`save-component`), multi-activity drift guard (`--force`), `--with-domains` `.reference/` sync, `deploy-test`, `VSC.executeVSC`, post-End-Activity `sync-activity`, and 4-layer static/online validation ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md), [ADR 0007](docs/adr/0007-headless-jca-connectivity-scm-and-mcp-server.md), [ADR 0021](docs/adr/0021-native-rust-skill-ln-single-binary-architecture.md), [ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md), [ADR 0032](docs/adr/0032-eclipse-ctrl-s-save-build-parity.md), [ADR 0033](docs/adr/0033-post-dv2600547-auditor-cli-and-cookbook-hardening.md)).
 2. **[Baan 4GL Programmer's Guide, Dev Tools & Standalone Audit Engine](docs/skills/erp-ln-progguide.md)** (`.agents/skills/erp-ln-progguide/` & `knowledge/progguide/`):  
-   5,086 converted Markdown reference pages (5,118 total with Studio manuals in `ln-kb.db`) covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, **1,896 public interfaces / process extensions** (Cloud `102026` through `2027.01` + On-Premises ES 10.8 availability matrix), Release `2026.12` Extensions, OData REST APIs (`ttadv2570m700`), Studio Integration (`BII` / BOD / BDE), AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools, a 6-part Best Practices Cookbook suite, official Studio script templates, and the native Rust **4GL & DAL Audit Engine** (`skill-ln audit-4gl` via `ln-linter`) enforcing 36 static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md), [ADR 0029](docs/adr/0029-kb-2026-12-update-and-toc-pdf-etl.md)).
+   5,086 converted Markdown reference pages (5,118 total with Studio manuals in `ln-kb.db`) covering **2,266 authoritative bshell functions** from Studio Build 0640 with Cloud Multi-Tenant Trust ratings, **1,896 public interfaces / process extensions** (Cloud `102026` through `2027.01` + On-Premises ES 10.8 availability matrix), Release `2026.12` Extensions, OData REST APIs (`ttadv2570m700`), Studio Integration (`BII` / BOD / BDE), AFS `stpapi.*` primitives, 13 chapters of Infor LN Development Tools, a 6-part Best Practices Cookbook suite, official Studio script templates, and the native Rust **4GL & DAL Audit Engine** (`skill-ln audit-4gl` via `ln-linter`) enforcing 38 static rules ([ADR 0005](docs/adr/0005-progguide-studio-dictionaries-and-audit-engine.md), [ADR 0008](docs/adr/0008-semantic-ast-auditor-oauth-dd-cache-and-byoj-hardening.md), [ADR 0020](docs/adr/0020-extension-modeler-non-context-std-boundary-and-anti-tamper-guardrails.md), [ADR 0029](docs/adr/0029-kb-2026-12-update-and-toc-pdf-etl.md), [ADR 0033](docs/adr/0033-post-dv2600547-auditor-cli-and-cookbook-hardening.md)).
 3. **[VS Code Extension Production-Ready Assets](export/vscode/README.md)** (`export/vscode/`):  
    Production-grade TextMate grammar (`tmLanguage.json`), 19 rich code snippets (`.code-snippets`), language configuration, and hover/completion catalog covering 2,491 symbols, ready for immediate packaging into VS Code extensions or language servers.
 
@@ -85,7 +85,7 @@ flowchart TD
         FDB["functions_db.json\n2,266 Bshell Functions + Cloud Trust"]
         COOKBOOKS["6 Architectural Cookbooks\nDAL2, SoC, SQL, Domains, MMT, Caveats"]
         DEVTOOLS["13 Development Tools Chapters\nData Dictionaries, crdd, SCM, PMC"]
-        AUDITOR["Native Rust 4GL Audit Engine\n(skill-ln audit-4gl - 36 Rules)"]
+        AUDITOR["Native Rust 4GL Audit Engine\n(skill-ln audit-4gl - 38 Rules)"]
     end
 
     subgraph Transport["Native HTTPS BDE Transport (ln-jca & ln-daemon)"]
@@ -159,7 +159,7 @@ flowchart TD
 | **Compiler Error Diagnosis** | ❌ Reading binary `.markers` file in Eclipse GUI | ✅ Line-accurate errors parsed directly from server XML response |
 | **Safety & SCM Gate** | ❌ Accidental activity closure without verification | ✅ Hard-blocked `end-activity` with `prepare-end-activity` handoff |
 | **Extension Modeler Boundary** | ❌ Confusing SCM error when checking out extensions | ✅ Authoritative guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md)) & local hook extractor |
-| **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 36-rule 4GL linter |
+| **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 38-rule 4GL linter |
 | **Post-Commit VRC Sync** | ❌ Manual re-fetch risking overwrite of local edits | ✅ `sync-activity` refreshes committed files keeping `Dirty`/`CheckedOut` edits |
 | **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 33 `schemars` tools (`skill-ln mcp-stdio`) |
 
@@ -201,6 +201,7 @@ skill-ln mcp-setup --client gemini --apply
 
 ## What's New in Recent Major Updates
 
+- **Post-`DV2600547` Auditor, CLI, Validator & Cookbook Hardening ([ADR 0033](docs/adr/0033-post-dv2600547-auditor-cli-and-cookbook-hardening.md))**: Added `DAL008` (`<bic_dal2>` UI globals), `API001` (unknown calls in `dal.*`/`db.*`/`seq.*`/`utc.*`/`stpapi.*`), `EXT004` `table.super()` expression ban, `DMN003` `etol()` literal/macro checks, and allowlisted `|#audit-ignore <RULE>: <reason>`; repaired `extension-hooks --hook`, `doc-read` external CWD KB resolution, and offline `validate` L3 inherited labels / `sel.use.*`; enforced multi-activity checkout drift checks on `inject`/`save-component` (`--force` override); added comma-separated `--name` & `--with-domains` to `sync-reference`; and hardened cookbooks (`06b`, `06d`, `01_ext`, `02_dal`).
 - **Zero-Clone Distribution, Single-File SQLite KB & 32 MCP Tools ([ADR 0031](docs/adr/0031-production-grade-skill-distribution-and-sqlite-kb.md))**: Split heavy `knowledge/` corpus from lightweight embedded skills (~205 KB, 32 files), normalized `ln-studio` naming, added `ln-kb.db` SQLite FTS5 bundling (`kb-build`, `kb-sync --from-file`, `doc-read`), offline `skill-install` + `doctor`, Safe JSON Merge `mcp-setup`, `install.ps1`/`install.sh` with SHA256 verification, `skills.sh.json` + `.claude-plugin/plugin.json`, and 4 new MCP KB/auditor tools (`ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl`).
 - **100% Native Rust Single Source of Truth (`skill-ln`) ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md))**: Retired Python runtime parity under `.agents/skills/`, introduced `schemars`-driven MCP schema validation + `export-mcp-schema`, multi-skill `doc-search` (`progguide`/`studio`/`all`), Pure-Rust golden fixtures, and automated multi-OS release packaging.
 - **Label Parity, Cloud SCM & VRC Sync Hardening ([ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Single-Line TDE XML invariant, parameterized `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` stripping, Activity-Based Cloud SCM detection, seamless `DR_Create -> CheckOut -> Put/CheckIn`, `VSC.executeVSC`, and post-End-Activity `sync-activity`.
@@ -280,7 +281,7 @@ Located in [`.agents/skills/ln-studio/`](docs/skills/ln-studio.md).
 | `ln_fn_search` | 6. Offline KB & Audit | Search 2,266 bshell functions (`--cloud-only`, category filter) |
 | `ln_doc_search` | 6. Offline KB & Audit | Full-text search across `knowledge/` or `ln-kb.db` (`progguide`/`studio`/`all`) |
 | `ln_doc_read` | 6. Offline KB & Audit | Read full Markdown pages or line ranges from `./knowledge` or `ln-kb.db` |
-| `ln_audit_4gl` | 6. Offline KB & Audit | Offline 36-rule 4GL/DAL2/Extension static analysis (`--cloud`, `--strict`) |
+| `ln_audit_4gl` | 6. Offline KB & Audit | Offline 38-rule 4GL/DAL2/Extension static analysis (`--cloud`, `--strict`) |
 
 ### Quick CLI Examples (Sanitized)
 ```bash
@@ -310,25 +311,29 @@ Located in [`.agents/skills/erp-ln-progguide/`](docs/skills/erp-ln-progguide.md)
 ### Key Capabilities
 - **5,086 Reference Pages** (`5,118` total across `knowledge/` & `ln-kb.db`): Comprehensive Markdown reference covering bshell functions, SQL, Extension Modeler, public interfaces, and dev tools.
 - **2,266 Authoritative Bshell Functions**: Complete Build 0640 runtime catalog with Cloud Multi-Tenant Trust ratings.
-- **Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)**: Zero-dependency native Rust static analyzer enforcing 36 rules (`ln-linter`).
+- **Standalone 4GL & DAL Audit Engine (`skill-ln audit-4gl`)**: Zero-dependency native Rust static analyzer enforcing 38 rules (`ln-linter`).
 - **6 Actionable Architectural Cookbooks**: Prescriptive best practices for enterprise development.
 - **Single-Line Grep Index**: `FUNCTION_INDEX.md` designed specifically for AI agent token efficiency.
 
 <details>
-<summary><b>View Key Static Audit Rules (36 Total) & Architectural Cookbooks</b></summary>
+<summary><b>View Key Static Audit Rules (38 Total) & Architectural Cookbooks</b></summary>
 
-### Key Static Audit Engine Rules (36 Rules Enforced by `ln-linter`)
+### Key Static Audit Engine Rules (38 Rules Enforced by `ln-linter`)
 | Rule ID | Category | Severity | Description & Impact |
 |---|---|---|---|
 | `TBL001` | Semantic | `ERROR` [Exit 1] | Enforces `table t<tablename>` declaration in `declaration:` for all referenced tables |
 | `TBL002` | Schema | `ERROR` [Exit 1] | Verifies `<table>.<field>` references against `.ln_dd_cache.json` (with server fallback) |
 | `DMN001` | Schema | `ERROR` [Exit 1] | Verifies `domain <domain_name>` declarations against `.ln_dd_cache.json` |
+| `DMN003` | Schema | `ERROR` / `WARN` | Flags raw integer literals, cross-domain enum comparisons, and `etol(<enum>) = <int/macro>` |
 | `SYN001` | Syntax | `ERROR` [Exit 1] | Recursive-Descent AST block balance (`select/endselect`, `if/endif`, `#define`) |
 | `SYN002` | Syntax | `WARNING` [Exit 0] | Misspelled 4GL section headers with official dictionary suggestions |
+| `API001` | Semantic | `ERROR` [Exit 1] | Rejects unrecognized calls in reserved namespaces (`dal.*`, `db.*`, `seq.*`, `utc.*`, `stpapi.*`) |
 | `DAL001` | Contract | `ERROR` [Exit 1] | Rejection of interactive dialogs (`message()`, `ask.enum()`) in DAL2 and Extensions |
 | `DAL002` | Contract | `ERROR` [Exit 1] | Enforcement of DAL field hook signatures (`long i.mode`, `long has_changed`) |
 | `DAL003` | Contract | `ERROR` [Exit 1] | Validation of hook return types |
-| `DAL004` | Architecture | `ERROR` [Exit 1] | Prohibition of direct database mutations (`db.insert`, `db.update`) in UI scripts (SoC Violation) |
+| `DAL004` | Architecture | `ERROR` [Exit 1] | Prohibition of direct database mutations (`db.insert`, `db.update`) in UI scripts (supports allowlisted `|#audit-ignore DAL004: <reason>`) |
+| `DAL008` | Contract | `ERROR` [Exit 1] | Forbids `<bic_dal2>`-poisoned UI globals (`prog.name$`, `attr.*`, `marked`) in DAL2 / Table Extensions |
+| `EXT004` | Extension | `ERROR` [Exit 1] | Enforces `get.long.arg()` before `table.super()`, standalone `table.super()` calls, and `-DAL_NEW`/`-DAL_UPDATE` |
 | `CLD001` | Governance | `ERROR` [Exit 1] | Rejection of untrusted bshell functions in Cloud Multi-Tenant mode (`--cloud`) |
 | `CLD002` | Governance | `WARNING` [Exit 0] | Warnings on deprecated bshell functions |
 | `INC001` | Semantic | `ERROR` [Exit 1] | Verification of required header includes (`#include <...>`) |

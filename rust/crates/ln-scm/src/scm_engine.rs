@@ -118,6 +118,17 @@ pub struct BatchScmResult {
     pub f5_refresh_prompt: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MultiActivityDrift {
+    pub sibling_activity: String,
+    pub sibling_file: PathBuf,
+    pub sibling_checked_out: bool,
+    pub target_checked_out: bool,
+    pub sibling_modified: Option<String>,
+    pub target_modified: Option<String>,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ScmMetadata {
     pub label_uuid: String,
@@ -1599,4 +1610,145 @@ pub fn sort_components_by_dependency_order(targets: &mut [(String, String)]) {
             .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
             .then_with(|| a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase()))
     });
+}
+
+fn find_enclosing_activity_dir(file_path: &Path) -> Option<PathBuf> {
+    let abs = fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+    for anc in abs.ancestors().skip(1) {
+        if anc.join(".admin").is_file() || anc.join(".project").is_file() {
+            return Some(anc.to_path_buf());
+        }
+    }
+    None
+}
+
+fn extract_component_modified_stamp(file_path: &Path) -> (Option<String>, Option<u128>) {
+    let xml_stamp = fs::read_to_string(file_path).ok().and_then(|raw| {
+        let re = Regex::new(r"<modificationDateTime>([^<]+)</modificationDateTime>").ok()?;
+        re.captures(&raw).map(|c| c[1].trim().to_string())
+    });
+    let fs_mtime = fs::metadata(file_path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
+    let display = xml_stamp.clone().or_else(|| fs_mtime.map(|s| format!("epoch:{s}")));
+    (display, fs_mtime.map(|s| s as u128))
+}
+
+fn read_admin_checked_out(activity_dir: &Path, norm_rel: &str) -> bool {
+    let admin_path = activity_dir.join(".admin");
+    if !admin_path.is_file() {
+        return false;
+    }
+    AdminFile::load_from_path(&admin_path)
+        .ok()
+        .and_then(|af| af.get(norm_rel).map(|e| e.is_checked_out))
+        .unwrap_or(false)
+}
+
+/// Scans sibling activities in the same workspace for checkout or timestamp drift on the same component.
+pub fn check_multi_activity_drift(target_file: &Path) -> Result<Vec<MultiActivityDrift>, ScmError> {
+    let Some(target_act) = find_enclosing_activity_dir(target_file) else {
+        return Ok(Vec::new());
+    };
+    let Some(ws_root) = target_act.parent() else {
+        return Ok(Vec::new());
+    };
+    let abs_target = fs::canonicalize(target_file).unwrap_or_else(|_| target_file.to_path_buf());
+    let Ok(rel) = abs_target.strip_prefix(&target_act) else {
+        return Ok(Vec::new());
+    };
+    let norm_rel = rel.to_string_lossy().replace('\\', "/");
+    let target_checked_out = read_admin_checked_out(&target_act, &norm_rel);
+    let (target_disp, target_mtime) = extract_component_modified_stamp(&abs_target);
+    let target_xml_ts = target_disp.as_deref().filter(|s| !s.starts_with("epoch:"));
+
+    let mut drifts = Vec::new();
+    let Ok(entries) = fs::read_dir(ws_root) else {
+        return Ok(drifts);
+    };
+    for entry in entries.flatten() {
+        let sib_dir = entry.path();
+        if !sib_dir.is_dir() || sib_dir == target_act {
+            continue;
+        }
+        let sib_name = sib_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        if sib_name.starts_with('.') {
+            continue;
+        }
+        if !sib_dir.join(".admin").is_file() && !sib_dir.join(".project").is_file() {
+            continue;
+        }
+        let sib_file = sib_dir.join(rel);
+        if !sib_file.is_file() {
+            continue;
+        }
+
+        let sib_checked_out = read_admin_checked_out(&sib_dir, &norm_rel);
+        let (sib_disp, sib_mtime) = extract_component_modified_stamp(&sib_file);
+        let sib_xml_ts = sib_disp.as_deref().filter(|s| !s.starts_with("epoch:"));
+
+        let sib_is_newer = match (sib_xml_ts, target_xml_ts) {
+            (Some(s), Some(t)) => s > t,
+            _ => match (sib_mtime, target_mtime) {
+                (Some(s), Some(t)) => s > t,
+                _ => false,
+            },
+        };
+
+        if sib_checked_out || sib_is_newer {
+            let mut reasons = Vec::new();
+            if sib_checked_out {
+                reasons.push("sibling holds isCheckedOut=true");
+            }
+            if sib_is_newer {
+                reasons.push("sibling has newer modificationDateTime");
+            }
+            drifts.push(MultiActivityDrift {
+                sibling_activity: sib_name,
+                sibling_file: sib_file,
+                sibling_checked_out: sib_checked_out,
+                target_checked_out,
+                sibling_modified: sib_disp,
+                target_modified: target_disp.clone(),
+                reason: reasons.join(" & "),
+            });
+        }
+    }
+
+    Ok(drifts)
+}
+
+/// Blocks component mutation when sibling activities in the workspace exhibit checkout or timestamp drift.
+pub fn assert_no_multi_activity_drift(target_file: &Path) -> Result<(), ScmError> {
+    let drifts = check_multi_activity_drift(target_file)?;
+    if drifts.is_empty() {
+        return Ok(());
+    }
+    let details: Vec<String> = drifts
+        .iter()
+        .map(|d| {
+            format!(
+                "  - Sibling '{}' ({}): {} [sibling_checked_out={}, target_checked_out={}, sibling_mod={:?}, target_mod={:?}]",
+                d.sibling_activity,
+                d.sibling_file.display(),
+                d.reason,
+                d.sibling_checked_out,
+                d.target_checked_out,
+                d.sibling_modified,
+                d.target_modified
+            )
+        })
+        .collect();
+    Err(ScmError::Other(format!(
+        "[MULTI-ACTIVITY DRIFT] Refusing to mutate '{}' because {} sibling activity copy/copies conflict:\n{}\nVerify the active activity in LN Studio or pass --force to override.",
+        target_file.display(),
+        drifts.len(),
+        details.join("\n")
+    )))
 }

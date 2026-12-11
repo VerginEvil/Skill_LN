@@ -338,3 +338,94 @@ async fn test_global_workspace_and_new_verbs_parse_and_strict_audit() {
     ]);
     assert!(execute_command(cli_info.command).await.is_ok());
 }
+
+#[tokio::test]
+async fn test_cli_extension_hooks_extract_and_inject_drift_guard() {
+    use clap::Parser;
+    use skill_ln::cli::{Cli, Commands};
+    use std::process::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let ext_file = tmp.path().join("whwmd530.cln");
+    std::fs::write(
+        &ext_file,
+        r#"#context_on "declarations"
+table twhwmd530
+#include <bic_dal2>
+#context_off
+
+#context_on "after.save"
+function extern long after.save.object(...)
+{
+    table.super()
+    return(0)
+}
+#context_off
+"#,
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+    let ok_out = Command::new(bin)
+        .args(["extension-hooks", ext_file.to_str().unwrap(), "--hook", "after.save"])
+        .output()
+        .unwrap();
+    assert!(ok_out.status.success(), "stderr: {}", String::from_utf8_lossy(&ok_out.stderr));
+    let stdout = String::from_utf8_lossy(&ok_out.stdout);
+    assert!(stdout.contains("function extern long after.save.object(...)"), "stdout: {stdout}");
+    assert!(stdout.contains("table.super()"), "stdout: {stdout}");
+    assert!(!stdout.contains("#context_on"), "Must strip #context_on: {stdout}");
+    assert!(!stdout.contains("#context_off"), "Must strip #context_off: {stdout}");
+    assert!(!stdout.contains("=== Extension Hooks"), "Must not print list header: {stdout}");
+
+    let bad_out = Command::new(bin)
+        .args(["extension-hooks", ext_file.to_str().unwrap(), "--hook", "missing.hook"])
+        .output()
+        .unwrap();
+    assert!(!bad_out.status.success());
+    let stderr = String::from_utf8_lossy(&bad_out.stderr);
+    assert!(stderr.contains("Available hooks:"), "Expected available hooks hint: {stderr}");
+
+    // Multi-activity drift guard on `inject` + `--force` override
+    let act1 = tmp.path().join("ACT_1 [PROJ]");
+    let act2 = tmp.path().join("ACT_2 [PROJ]");
+    std::fs::create_dir_all(act1.join("tx/session/wmd")).unwrap();
+    std::fs::create_dir_all(act2.join("tx/session/wmd")).unwrap();
+
+    let ses1 = act1.join("tx/session/wmd/txwmd5430m000.ses");
+    let ses2 = act2.join("tx/session/wmd/txwmd5430m000.ses");
+    std::fs::write(&ses1, "<DR_Controller><modificationDateTime>2026-12-10T10:00:00Z</modificationDateTime><DR_Module><Source><expression>old1</expression></Source></DR_Module></DR_Controller>").unwrap();
+    std::fs::write(&ses2, "<DR_Controller><modificationDateTime>2026-12-11T10:00:00Z</modificationDateTime><DR_Module><Source><expression>old2</expression></Source></DR_Module></DR_Controller>").unwrap();
+
+    let mut af1 = ln_eclipse_compat::AdminFile::new();
+    af1.after_checkout("tx/session/wmd/txwmd5430m000.ses");
+    af1.save_to_path(&act1.join(".admin")).unwrap();
+    let mut af2 = ln_eclipse_compat::AdminFile::new();
+    af2.after_checkout("tx/session/wmd/txwmd5430m000.ses");
+    af2.save_to_path(&act2.join(".admin")).unwrap();
+
+    let new_src = tmp.path().join("new_src.cln");
+    std::fs::write(&new_src, "before.program:\n").unwrap();
+
+    let cli_blocked = Cli::parse_from([
+        "skill-ln", "inject", "--source", new_src.to_str().unwrap(), "--target", ses1.to_str().unwrap(),
+    ]);
+    let err = execute_command(cli_blocked.command).await.unwrap_err();
+    assert!(err.to_string().contains("MULTI-ACTIVITY DRIFT"), "Expected drift block, got: {err}");
+
+    let cli_force = Cli::parse_from([
+        "skill-ln", "inject", "--source", new_src.to_str().unwrap(), "--target", ses1.to_str().unwrap(), "--force",
+    ]);
+    execute_command(cli_force.command).await.unwrap();
+    assert!(std::fs::read_to_string(&ses1).unwrap().contains("before.program:"));
+
+    // Verify --with-domains and save --force flags parse cleanly
+    let c_sr = Cli::parse_from([
+        "skill-ln", "sync-reference", "--type", "table", "--name", "whwmd530", "--with-domains",
+    ]);
+    assert!(matches!(c_sr.command, Commands::SyncReference { with_domains: true, .. }));
+    let c_sv = Cli::parse_from([
+        "skill-ln", "save", "--type", "session", "--name", "txwmd5430m000", "--force",
+    ]);
+    assert!(matches!(c_sv.command, Commands::SaveComponent { force: true, .. }));
+}

@@ -1482,3 +1482,286 @@ declaration:
     );
 }
 
+#[test]
+fn test_dal008_bic_dal2_poisoned_ui_globals() {
+    let auditor = Auditor4GL::new();
+
+    let bad_ext = r#"
+#include <bic_dal2>
+#include <bic_tableext>
+#context_on "declarations"
+#context_off
+#context_on "functions"
+function void log_caller()
+{
+    string caller(32)
+    caller = strip$(prog.name$)
+    if marked then
+        attr.color = 1
+    endif
+    fattr.total = form.curr
+    if actual.occ > filled.occ or curr.key = 1 then
+    endif
+}
+#context_off
+"#;
+    let diags = auditor.audit_content(bad_ext, "whwmd530.cln", Some("dal2"), None);
+    let dal008: Vec<_> = diags.iter().filter(|d| d.code == "DAL008").collect();
+    assert!(
+        dal008.len() >= 8,
+        "Expected >= 8 DAL008 errors for UI globals in DAL2, got: {dal008:?}"
+    );
+    assert!(dal008.iter().all(|d| d.severity == Severity::Error));
+    assert!(dal008.iter().any(|d| d.message.contains("prog.name$")));
+    assert!(dal008.iter().any(|d| d.message.contains("attr.color")));
+
+    // Also triggered via #include <bic_dal2> even in auto mode
+    let diags_auto = auditor.audit_content(bad_ext, "custom_dal.cln", None, None);
+    assert!(diags_auto.iter().any(|d| d.code == "DAL008"));
+
+    // Normal UI session script AND table field whwmd530.marked must NOT trigger DAL008
+    let ok_ui = r#"
+declaration:
+    table twhwmd530
+functions:
+function void ui_ok()
+{
+    string s(32)
+    s = strip$(prog.name$)
+    if whwmd530.marked = tcyesno.yes then
+    endif
+}
+"#;
+    let ok_diags = auditor.audit_content(ok_ui, "txwmd5430m000.cln", Some("general"), None);
+    assert!(
+        !ok_diags.iter().any(|d| d.code == "DAL008"),
+        "UI script should not trigger DAL008: {ok_diags:?}"
+    );
+
+    let ok_dal_col = r#"
+#include <bic_dal2>
+#include <bic_tableext>
+#context_on "functions"
+function void check_tbl_col()
+{
+    if whwmd530.marked = tcyesno.yes then
+    endif
+}
+#context_off
+"#;
+    let ok_col_diags = auditor.audit_content(ok_dal_col, "whwmd530.cln", Some("dal2"), None);
+    assert!(
+        !ok_col_diags.iter().any(|d| d.code == "DAL008"),
+        "Table column whwmd530.marked should not trigger DAL008: {ok_col_diags:?}"
+    );
+}
+
+#[test]
+fn test_ext004_table_super_expression_context_forbidden() {
+    let auditor = Auditor4GL::new();
+
+    let bad_super = r#"
+| Additional generated declarations
+table ttdsls401
+#include <bic_dal2>
+#include <bic_tableext>
+#context_on "after.save"
+function extern long after.save.object(...)
+{
+    static long mode
+    static long ret
+    if get.argc() >= 1 then
+        mode = get.long.arg(1)
+    endif
+    ret = table.super()
+    if table.super() then
+    endif
+    if mode = DAL_NEW or mode = -DAL_NEW then
+    endif
+    return(table.super())
+}
+#context_off
+function extern long get.extension.point.version()
+{
+    return(3)
+}
+"#;
+    let diags = auditor.audit_content(bad_super, "tdsls401.cln", Some("dal2"), None);
+    let ext004: Vec<_> = diags
+        .iter()
+        .filter(|d| d.code == "EXT004" && d.severity == Severity::Error && d.message.contains("statement macro"))
+        .collect();
+    assert_eq!(
+        ext004.len(),
+        3,
+        "Expected 3 EXT004 statement-macro errors for assign/if/return table.super(), got: {diags:?}"
+    );
+
+    let good_super = r#"
+| Additional generated declarations
+table ttdsls401
+#include <bic_dal2>
+#include <bic_tableext>
+#context_on "after.save"
+function extern long after.save.object(...)
+{
+    static long mode
+    if get.argc() >= 1 then
+        mode = get.long.arg(1)
+    endif
+    table.super()
+    if mode = DAL_NEW or mode = -DAL_NEW then
+    endif
+    return(0)
+}
+#context_off
+function extern long get.extension.point.version()
+{
+    return(3)
+}
+"#;
+    let good_diags = auditor.audit_content(good_super, "tdsls401.cln", Some("dal2"), None);
+    assert!(
+        !good_diags.iter().any(|d| d.code == "EXT004"),
+        "Standalone table.super() must not trigger EXT004: {good_diags:?}"
+    );
+}
+
+#[test]
+fn test_api001_reserved_namespace_unknown_functions() {
+    let auditor = Auditor4GL::new().with_cloud_mode(true);
+
+    let script = r#"
+declaration:
+    #include <bic_dam>
+    #define db.macro.helper(x) x
+
+function long db.local.helper()
+{
+    return(0)
+}
+
+function void test_calls()
+{
+    long fp
+    string buf(32)
+    dal.reset.object("tdsls400")
+    db.nonexistent.op()
+    seq.fake.read(fp)
+    utc.nonexistent.fn()
+    stpapi.nonexistent.cmd("tdsls4100m000")
+
+    |* Valid calls in KB, AFS allowlist, local fn, and #define macro
+    dal.clear.error.messages()
+    buf = utc.to.inputstr$(utc.num(), "%D002", "%u001", "UTC")
+    stpapi.put.field("tdsls4100m000", "tdsls400.orno", "SO1")
+    stpapi.end.session("tdsls4100m000")
+    db.local.helper()
+    fp = db.macro.helper(1)
+}
+"#;
+    let diags = auditor.audit_content(script, "txwmd5430m000.cln", Some("general"), None);
+    let api001: Vec<_> = diags.iter().filter(|d| d.code == "API001").collect();
+    assert_eq!(
+        api001.len(),
+        5,
+        "Expected 5 API001 errors (1 per reserved namespace), got: {api001:?}"
+    );
+    assert!(api001.iter().all(|d| d.severity == Severity::Error));
+    for bad in [
+        "dal.reset.object",
+        "db.nonexistent.op",
+        "seq.fake.read",
+        "utc.nonexistent.fn",
+        "stpapi.nonexistent.cmd",
+    ] {
+        assert!(
+            api001.iter().any(|d| d.message.contains(bad)),
+            "Missing API001 for {bad}: {api001:?}"
+        );
+    }
+    for ok in [
+        "dal.clear.error.messages",
+        "utc.to.inputstr$",
+        "stpapi.put.field",
+        "stpapi.end.session",
+        "db.local.helper",
+        "db.macro.helper",
+    ] {
+        assert!(
+            !api001.iter().any(|d| d.message.contains(ok)),
+            "Unexpected API001 false positive for {ok}: {api001:?}"
+        );
+    }
+}
+
+#[test]
+fn test_dmn003_etol_numeric_and_macro_comparison() {
+    let auditor = Auditor4GL::new();
+    let script = r#"
+declaration:
+    #define PRBT.HANDLING.UNIT 80
+    domain tcprbt l.prbt
+
+functions:
+function void check_prbt()
+{
+    if etol(l.prbt) = 80 then
+    endif
+    if etol(l.prbt) = PRBT.HANDLING.UNIT then
+    endif
+    if 80 <> etol(l.prbt) then
+    endif
+    if etol(l.prbt) = etol(tcprbt.handling.units) then
+    endif
+}
+"#;
+    let diags = auditor.audit_content(script, "tdsls401.cln", Some("general"), None);
+    let dmn003: Vec<_> = diags.iter().filter(|d| d.code == "DMN003").collect();
+    assert_eq!(
+        dmn003.len(),
+        3,
+        "Expected 3 DMN003 warnings for etol() literal/macro comparisons, got: {dmn003:?}"
+    );
+    assert!(dmn003.iter().all(|d| d.severity == Severity::Warning));
+}
+
+#[test]
+fn test_audit_ignore_inline_suppression_allowlist() {
+    let auditor = Auditor4GL::new().with_cloud_mode(true);
+    let script = r#"
+declaration:
+    table twhwmd530
+
+functions:
+function void test_suppressions()
+{
+    |#audit-ignore DAL004: ADR-0006 server stamp on read-only CDF
+    db.update(twhwmd530, db.retry)
+
+    db.update(twhwmd530, db.retry)  |#audit-ignore DAL004: ADR-0006 same-line stamp
+
+    |#audit-ignore DAL004:
+    db.update(twhwmd530, db.retry)
+
+    dal.reset.object("whwmd530")    |#audit-ignore API001: cannot suppress hard rule
+    message("debug")                |#audit-ignore DBG001: approved interactive prompt
+}
+"#;
+    let diags = auditor.audit_content(script, "txwmd5430m000.cln", Some("general"), None);
+    let dal004: Vec<_> = diags.iter().filter(|d| d.code == "DAL004").collect();
+    assert_eq!(
+        dal004.len(),
+        1,
+        "Only the DAL004 missing a reason should remain; got: {dal004:?}"
+    );
+    assert!(
+        diags.iter().any(|d| d.code == "API001"),
+        "API001 must NOT be suppressible via #audit-ignore: {diags:?}"
+    );
+    assert!(
+        !diags.iter().any(|d| d.code == "DBG001"),
+        "Allowlisted DBG001 with reason should be suppressed: {diags:?}"
+    );
+}
+
