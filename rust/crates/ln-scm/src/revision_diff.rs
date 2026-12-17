@@ -76,7 +76,11 @@ pub struct ServerReportResult {
 }
 
 fn build_context_envelope(activity_dir: Option<&Path>, project_name: &str) -> (Option<String>, String) {
-    let dev_cp = format!("{project_name}_dev");
+    let dev_cp = if project_name.trim().is_empty() {
+        "ProjectServer".to_string()
+    } else {
+        format!("{}_dev", project_name.trim())
+    };
     if let Some(act_dir) = activity_dir {
         let meta = resolve_activity_scm_metadata(act_dir);
         let cp = if !meta.task_context.is_empty() { meta.task_context } else { dev_cp };
@@ -218,7 +222,7 @@ pub async fn list_component_revisions(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<ComponentRevisionsResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
     let req_xml = format!(
         "<FglStudio>\n\
@@ -228,7 +232,7 @@ pub async fn list_component_revisions(
          </FglStudio>"
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: "FglStudio".to_string(),
         method_name: "GetRevisions".to_string(),
@@ -316,7 +320,7 @@ pub async fn get_component_revision(
 ) -> Result<String, ScmError> {
     let info = get_bde_type_info(comp_type);
     let bde_name = info.map(|i| i.bde).unwrap_or("StudioComponent");
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
     let req_xml = format!(
         "<{bde_name}>\n\
@@ -329,7 +333,7 @@ pub async fn get_component_revision(
         comp_type.to_lowercase()
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: bde_name.to_string(),
         method_name: "GetRevision".to_string(),
@@ -506,7 +510,7 @@ pub async fn generate_report_on_server(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<ServerReportResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
     let mut fields_xml = String::new();
     if let Some(fields) = input_fields {
@@ -530,7 +534,7 @@ pub async fn generate_report_on_server(
          </DR_Report>"
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: "DR_Report".to_string(),
         method_name: "Generate".to_string(),
@@ -575,7 +579,7 @@ pub async fn generate_report_on_server(
         output_path = Some(rpt_file.to_string_lossy().to_string());
     }
 
-    let success = !resp_xml.to_lowercase().contains("error") || resp_xml.contains("<DR_Report");
+    let success = crate::xml_tree::extract_xml_fault(&resp_xml).is_none();
 
     Ok(ServerReportResult {
         success,

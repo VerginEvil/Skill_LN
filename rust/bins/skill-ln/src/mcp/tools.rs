@@ -859,7 +859,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = checkout_component(&client, ctype, cname, &dir, &proj_name, trim_opt(&args.comment), Some(&dev_cp)).await;
+            let res = checkout_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
             let _ = client.disconnect_all().await;
             match res {
                 Ok(co) => mcp_ok(

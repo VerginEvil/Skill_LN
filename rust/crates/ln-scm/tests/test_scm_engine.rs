@@ -480,3 +480,214 @@ fn test_sort_components_by_dependency_order() {
     assert_eq!(targets[0].1, "txcmg.rmkc005");
     assert_eq!(targets[1].1, "txtxcmg011.rmkc");
 }
+
+#[test]
+fn test_resolve_activity_context_reads_binary_property_bucket() {
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    let act_dir = ws.join("TASK99 [EXTproj]");
+    fs::create_dir_all(&act_dir).unwrap();
+
+    // No .settings/properties.index — only Eclipse binary PropertyBucket!
+    let idx_path = ws
+        .join(".metadata")
+        .join(".plugins")
+        .join("org.eclipse.core.resources")
+        .join(".projects")
+        .join("TASK99 [EXTproj]")
+        .join(".indexes")
+        .join("properties.index");
+    let mut bucket = ln_eclipse_compat::PropertyBucket::new();
+    bucket.set_property("Label", "uuid-bucket-99", "", "");
+    bucket.set_property("DevelopmentTimeRepositoryAddress", "EXTproj_dev", "", "");
+    bucket.set_property("ApplicationRelease", "B61O_a_ext", "", "");
+    bucket.set_property("TaskName", "TASK99", "", "");
+    bucket.save_to_path(&idx_path).unwrap();
+
+    let (ctx, cp) = ln_scm::activity::resolve_activity_context(&act_dir);
+    let ctx_xml = ctx.expect("Expected <ActivityID> context resolved from binary PropertyBucket");
+    assert!(
+        ctx_xml.contains("<activityUUID>uuid-bucket-99</activityUUID>"),
+        "Got ctx: {ctx_xml}"
+    );
+    assert_eq!(cp, "EXTproj_dev");
+
+    // Binary PropertyBucket takes precedence over stale .settings/properties.index
+    let settings_dir = act_dir.join(".settings");
+    fs::create_dir_all(&settings_dir).unwrap();
+    fs::write(
+        settings_dir.join("properties.index"),
+        "activityUUID=stale-text-uuid\nconnectionPoint=STALE_dev\n",
+    )
+    .unwrap();
+    let (ctx2, cp2) = ln_scm::activity::resolve_activity_context(&act_dir);
+    assert!(ctx2.unwrap().contains("<activityUUID>uuid-bucket-99</activityUUID>"));
+    assert_eq!(cp2, "EXTproj_dev");
+}
+
+#[test]
+fn test_discover_dirty_components_does_not_collide_same_stem_tbl_and_lbl() {
+    let tmp = tempdir().unwrap();
+    let act_dir = tmp.path().join("TASK_SAME [PROJ_1]");
+    fs::create_dir_all(act_dir.join("tx/table/abc")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/label")).unwrap();
+    fs::write(act_dir.join("tx/table/abc/txabc001.tbl"), "<DR_Table><name>txabc001</name></DR_Table>").unwrap();
+    fs::write(act_dir.join("tx/label/txabc001.lbl"), "<DR_Label><name>txabc001</name></DR_Label>").unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/table/abc/txabc001.tbl");
+    admin.after_create("tx/label/txabc001.lbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let discovered = discover_dirty_components(&act_dir);
+    let pairs: Vec<(&str, &str)> = discovered
+        .iter()
+        .map(|d| (d.comp_type.as_str(), d.name.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![("label", "txabc001"), ("table", "txabc001")],
+        "Both label and table with identical stem must be discovered and sorted label-first"
+    );
+}
+
+#[tokio::test]
+async fn test_checkout_uncheckout_checkin_route_dev_and_use_dependency_order() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let bde_ops: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_clone = share_targets.clone();
+    let ops_clone = bde_ops.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                share_clone.lock().await.push(req_line.to_string());
+                "<ConnectResponse><SessionID>s</SessionID><conid>5</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=bdecall") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                let bde = req_line
+                    .split("bdename=")
+                    .nth(1)
+                    .and_then(|s| s.split('&').next())
+                    .unwrap_or("")
+                    .to_string();
+                let method = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                assert!(
+                    req.contains("<activityContext>PROJ_ORD_dev</activityContext>"),
+                    "BDE request must carry <activityContext>PROJ_ORD_dev</activityContext>, got: {req}"
+                );
+                ops_clone.lock().await.push((method.clone(), bde.clone(), conid));
+                format!("<{bde}Response><DataArea><{bde}><versionID>B61O_a_ext</versionID><Source><expression>code</expression></Source></{bde}></DataArea></{bde}Response>")
+            } else {
+                "<ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let tmp = tempdir().unwrap();
+    let act_dir = tmp.path().join("TASK_ORD [PROJ_ORD]");
+    fs::create_dir_all(act_dir.join("tx/menu/cmg")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/session/cmg")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/table/cmg")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/domain")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/label")).unwrap();
+    fs::write(act_dir.join("tx/menu/cmg/txcmg0000m001.mnu"), "<DR_Menu><name>txcmg0000m001</name></DR_Menu>").unwrap();
+    fs::write(act_dir.join("tx/session/cmg/txcmg0100m000.ses"), "<DR_Controller><name>txcmg0100m000</name><DR_Module><Source><expression>code</expression></Source></DR_Module></DR_Controller>").unwrap();
+    fs::write(act_dir.join("tx/table/cmg/txcmg011.tbl"), "<DR_Table><name>txcmg011</name><expression>code</expression></DR_Table>").unwrap();
+    fs::write(act_dir.join("tx/domain/txcmg.dom1.dmn"), "<DR_Domain><name>txcmg.dom1</name></DR_Domain>").unwrap();
+    fs::write(act_dir.join("tx/label/txcmg.lbl1.lbl"), "<DR_Label><name>txcmg.lbl1</name></DR_Label>").unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    // 1. checkout_activity without filter must order label -> domain -> table -> session -> menu and route via PROJ_ORD_dev (conid=5)
+    let cko_batch = checkout_activity(&client, &act_dir, "PROJ_ORD", None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(cko_batch.processed_count, 5);
+
+    // 2. uncheckout_component must route via PROJ_ORD_dev (conid=5)
+    let _ = uncheckout_component(&client, "table", "txcmg011", &act_dir, "PROJ_ORD", None, None)
+        .await
+        .unwrap();
+
+    // 3. checkin_activity with reversed filter_components must sort in dependency order
+    let rev_filter = vec![
+        ("menu".to_string(), "txcmg0000m001".to_string()),
+        ("session".to_string(), "txcmg0100m000".to_string()),
+        ("table".to_string(), "txcmg011".to_string()),
+        ("domain".to_string(), "txcmg.dom1".to_string()),
+        ("label".to_string(), "txcmg.lbl1".to_string()),
+    ];
+    let _ = checkout_component(&client, "table", "txcmg011", &act_dir, "PROJ_ORD", None, None).await.unwrap();
+    let cki_batch = checkin_activity(&client, &act_dir, "PROJ_ORD", "ordered checkin", None, None, Some(&rev_filter))
+        .await
+        .unwrap();
+    assert_eq!(cki_batch.processed_count, 5);
+
+    let shares = share_targets.lock().await.clone();
+    assert!(
+        !shares.is_empty(),
+        "Expected method=share for PROJ_ORD_dev, got: {shares:?}"
+    );
+    assert_eq!(
+        client.resolve_conid("PROJ_ORD_dev").await.unwrap(),
+        "5",
+        "PROJ_ORD_dev must be cached in shared conids"
+    );
+
+    let recorded = bde_ops.lock().await.clone();
+    assert!(
+        recorded.iter().all(|(_, _, conid)| conid == "5"),
+        "Every BDE call (CheckOut, UndoCheckOut, CheckIn) must route through shared PROJ_ORD_dev conid=5, got: {recorded:?}"
+    );
+    let cko_bdes: Vec<&str> = recorded
+        .iter()
+        .take(5)
+        .map(|(_, bde, _)| bde.as_str())
+        .collect();
+    assert_eq!(
+        cko_bdes,
+        vec!["DR_Label", "DR_Domain", "DR_Table", "DR_Controller", "DR_Menu"]
+    );
+    let cki_bdes: Vec<&str> = recorded
+        .iter()
+        .rev()
+        .take(5)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|(_, bde, _)| bde.as_str())
+        .collect();
+    assert_eq!(
+        cki_bdes,
+        vec!["DR_Label", "DR_Domain", "DR_Table", "DR_Controller", "DR_Menu"]
+    );
+}

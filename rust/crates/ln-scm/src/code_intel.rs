@@ -85,7 +85,11 @@ pub struct RelatedComponentsResult {
 }
 
 fn build_context_envelope(activity_dir: Option<&Path>, project_name: &str) -> (Option<String>, String) {
-    let dev_cp = format!("{project_name}_dev");
+    let dev_cp = if project_name.trim().is_empty() {
+        "ProjectServer".to_string()
+    } else {
+        format!("{}_dev", project_name.trim())
+    };
     if let Some(act_dir) = activity_dir {
         let meta = resolve_activity_scm_metadata(act_dir);
         let cp = if !meta.task_context.is_empty() { meta.task_context } else { dev_cp };
@@ -209,7 +213,7 @@ pub async fn search_server_pattern(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<SearchServerResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
     let req_xml = format!(
         "<FglStudio>\n\
@@ -218,7 +222,7 @@ pub async fn search_server_pattern(
          </FglStudio>"
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: "FglStudio".to_string(),
         method_name: "Searchpattern".to_string(),
@@ -291,9 +295,9 @@ pub async fn get_call_hierarchy(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<CallHierarchyResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
 
     // 1. Check if function is valid on server via fglstudio.isValidFunction
     let val_req = format!(
@@ -398,7 +402,7 @@ pub async fn open_declaration(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<OpenDeclarationResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
     let req_xml = format!(
         "<FglStudio>\n\
@@ -409,7 +413,7 @@ pub async fn open_declaration(
          </FglStudio>"
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: "FglStudio".to_string(),
         method_name: "OpenDeclarationFunction".to_string(),
@@ -458,7 +462,7 @@ pub async fn get_related_script_components(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<RelatedComponentsResult, ScmError> {
-    let (context_xml, _dev_cp) = build_context_envelope(activity_dir, project_name);
+    let (context_xml, dev_cp) = build_context_envelope(activity_dir, project_name);
 
     let req_xml = format!(
         "<FglStudio>\n\
@@ -467,7 +471,7 @@ pub async fn get_related_script_components(
          </FglStudio>"
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let params = BdeParams {
         bde_name: "FglStudio".to_string(),
         method_name: "GetScriptComponents".to_string(),
