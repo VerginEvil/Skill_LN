@@ -513,14 +513,38 @@ pub enum Commands {
         dry_run: bool,
     },
 
+    #[command(about = "Generate Label (.lbl) XML")]
+    Label {
+        #[arg(long)]
+        code: String,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        context: Option<u8>,
+        #[arg(long)]
+        language: Option<usize>,
+        #[arg(long)]
+        height: Option<usize>,
+        #[arg(long)]
+        length: Option<usize>,
+        #[arg(long)]
+        keyword: Option<String>,
+        #[arg(long)]
+        activity: String,
+    },
+
     #[command(about = "Generate Message (.msg) XML")]
     Message {
         #[arg(long)]
         code: String,
         #[arg(long, default_value = "1")]
         severity: String,
+        #[arg(long, default_value = "2")]
+        language: usize,
         #[arg(long)]
         text: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
         #[arg(long)]
         activity: String,
     },
@@ -531,8 +555,16 @@ pub enum Commands {
         code: String,
         #[arg(long)]
         domain: Option<String>,
+        #[arg(long, default_value = "2")]
+        severity: String,
+        #[arg(long, default_value = "yes")]
+        default_answer: String,
+        #[arg(long, default_value = "2")]
+        language: usize,
         #[arg(long)]
         text: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
         #[arg(long)]
         activity: String,
     },
@@ -541,6 +573,8 @@ pub enum Commands {
     Function {
         #[arg(long)]
         code: String,
+        #[arg(long)]
+        description: Option<String>,
         #[arg(long)]
         script_file: Option<String>,
         #[arg(long)]
@@ -551,6 +585,14 @@ pub enum Commands {
     Additional {
         #[arg(long)]
         code: String,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        keyword1: Option<String>,
+        #[arg(long)]
+        keyword2: Option<String>,
+        #[arg(long)]
+        keyword3: Option<String>,
         #[arg(long)]
         content_file: Option<String>,
         #[arg(long)]
@@ -563,6 +605,10 @@ pub enum Commands {
         code: String,
         #[arg(long, default_value = "132")]
         paper_width: String,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        script_file: Option<String>,
         #[arg(long)]
         activity: String,
     },

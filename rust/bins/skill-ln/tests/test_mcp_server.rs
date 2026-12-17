@@ -637,3 +637,194 @@ async fn test_mcp_kb_and_audit_tools() {
     assert_eq!(audit_res["isError"], false);
     assert!(audit_res["content"][0]["text"].as_str().unwrap().contains("\"passed\": true"));
 }
+
+#[tokio::test]
+async fn test_mcp_create_component_core5_rich_authoring() {
+    let td = tempfile::tempdir().unwrap();
+    let act_dir = td.path().join("dev_act1");
+    std::fs::create_dir_all(&act_dir).unwrap();
+    std::fs::write(
+        act_dir.join(".project"),
+        "<projectDescription><name>dev_act1 [EXTce01108]</name></projectDescription>",
+    )
+    .unwrap();
+    AdminFile::default().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let rich_cases = vec![
+        (
+            "label",
+            "txcmg.richlbl",
+            "lbl",
+            json!({
+                "context": 10,
+                "language": 2,
+                "height": 2,
+                "length": 20,
+                "keyword": "KWD",
+                "variants": [
+                    { "length": 10, "context": 1, "description": "Short Lbl" },
+                    { "length": 30, "context": 2, "description": "Long & Detailed" }
+                ]
+            }),
+            vec!["<context>1</context>", "<context>2</context>", "<height>2</height>", "<keyword>KWD</keyword>", "<description>Long &amp; Detailed</description>"],
+        ),
+        (
+            "domain",
+            "txcmg.amt",
+            "dmn",
+            json!({
+                "datatype": "numeric",
+                "length": 15,
+                "totalDigits": 15,
+                "fractionDigits": 4,
+                "range": "0..99999999999.9999",
+                "rangeMessage": "txcmg0001",
+                "displayFormat": "ZZZ,ZZZ,ZZ9.9999",
+                "internalFormat": "99999999999V9999",
+                "alignment": "right",
+                "conversion": "none",
+                "roundingMethod": "normal",
+                "divideFactor": 1
+            }),
+            vec!["<Facet><value>15</value><type>totalDigits</type></Facet>", "<Facet><value>4</value><type>fractionDigits</type></Facet>", "<rangeMessage>txcmg0001</rangeMessage>", "<alignment>2</alignment>"],
+        ),
+        (
+            "table",
+            "txcmg101",
+            "tbl",
+            json!({
+                "has_dal": false,
+                "fields": [
+                    {
+                        "name": "btno",
+                        "domain": "txcmg.amt",
+                        "is_primary_key": true,
+                        "is_unique": true,
+                        "display_length": 12,
+                        "columnDepth": 1
+                    },
+                    {
+                        "name": "cwar",
+                        "domain": "tccwar",
+                        "combined": ["btno"]
+                    }
+                ],
+                "indices": [
+                    { "number": 1, "columns": ["btno"], "is_unique": true, "is_primary_key": true }
+                ],
+                "references": [
+                    {
+                        "to_table": "tcibd001",
+                        "companyField": "txcmg101.comp",
+                        "from_columns": ["cwar"],
+                        "to_columns": ["cwar"]
+                    }
+                ]
+            }),
+            vec!["<companyField>txcmg101.comp</companyField>", "<isPrimaryKey>true</isPrimaryKey>", "<isUnique>true</isUnique>", "<ColumnRelationship>", "<column>btno</column>", "<descriptionReference>txcmg101.btno</descriptionReference>"],
+        ),
+        (
+            "session",
+            "txcmg1101m000",
+            "ses",
+            json!({
+                "type": "display",
+                "main_table": "txcmg101",
+                "form_groups": [
+                    { "name": "grp1", "description": "Header Group" }
+                ],
+                "fields": [
+                    { "name": "txcmg101.btno", "sequence": 1, "form_group": "grp1", "mandatory": true }
+                ],
+                "form_commands": [
+                    { "name": "cmd_ok", "label": "txcmg.richlbl", "command_type": "function", "target": "exec.ok" }
+                ],
+                "reports": [
+                    { "report": "rtxcmg110111000", "group": 1 }
+                ],
+                "synchronized_children": [
+                    { "session": "txcmg1102m000" }
+                ]
+            }),
+            vec!["<subType>2</subType>", "<FormGroup>", "<groupHeader>Header Group</groupHeader>", "<FormCommand>", "<ControllerReportRelationship>", "<ControllerSynchronizedChildRelationship>"],
+        ),
+        (
+            "report",
+            "rtxcmg110111000",
+            "rpt",
+            json!({
+                "paper_width": 132,
+                "input_fields": [
+                    { "name": "txcmg101.btno", "domain": "txcmg.amt" }
+                ],
+                "layouts": [
+                    { "type": "before.field", "input_field": "txcmg101.btno", "text": "Batch:" }
+                ]
+            }),
+            vec!["<inputField>txcmg101.btno</inputField>"],
+        ),
+        (
+            "menu",
+            "txcmg1000m00",
+            "mnu",
+            json!({
+                "filter_library": "txcmg0001lib",
+                "filter_function": "filter.menu",
+                "items": [
+                    { "sequence": 1, "type": "session", "target": "txcmg1101m000", "description": "Maintain" }
+                ]
+            }),
+            vec!["<filterLibrary>txcmg0001lib</filterLibrary>", "<filterFunction>filter.menu</filterFunction>"],
+        ),
+    ];
+
+    for (ctype, code, ext, spec, expected_snippets) in rich_cases {
+        let res = execute_tool(
+            "ln_create_component",
+            &json!({
+                "type": ctype,
+                "code": code,
+                "description": format!("Rich {}", code),
+                "activity": act_dir.to_string_lossy(),
+                "spec": spec
+            }),
+        )
+        .await;
+        assert_eq!(res["isError"], false, "ln_create_component failed for {}: {:?}", ctype, res);
+
+        let rel = resolve_tde_relative_path(ctype, code, ext).unwrap();
+        let full = act_dir.join(&rel);
+        let content = std::fs::read_to_string(&full).unwrap();
+        for snip in expected_snippets {
+            assert!(
+                content.contains(snip),
+                "Expected snippet '{}' in {} XML:\n{}",
+                snip,
+                ctype,
+                content
+            );
+        }
+        if ctype == "table" {
+            assert!(!content.contains("<DR_Module>"), "has_dal: false must omit <DR_Module>");
+            assert!(!content.contains("txtx"), "Must not double tx prefix: {}", content);
+        }
+        if ctype == "report" {
+            assert!(!content.contains("<Source>"), "report without script must omit <Source>");
+        }
+        if ctype == "session" {
+            let form_pos = content.find("<Form>").unwrap();
+            let form_end = content.find("</Form>").unwrap();
+            let cmd_pos = content.find("<FormCommand>").unwrap();
+            assert!(cmd_pos > form_pos && cmd_pos < form_end, "<FormCommand> must be inside <Form>");
+        }
+
+        let insp = ln_model::inspector::inspect_unknown_nodes_with_log_path(&content, ext, None)
+            .expect("inspector succeeds");
+        assert!(
+            insp.is_empty(),
+            "Schema unmapped packets for {}: {:?}",
+            ctype,
+            insp
+        );
+    }
+}

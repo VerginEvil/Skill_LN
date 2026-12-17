@@ -42,7 +42,7 @@ impl NativeDatatype {
             NativeDatatype::Byte
         } else if lower == "double" || lower == "float" || lower == "2" {
             NativeDatatype::Double
-        } else if lower == "long" || lower == "int" || lower == "integer" || lower == "3" {
+        } else if lower == "long" || lower == "int" || lower == "integer" || lower == "3" || lower.ends_with(".long") {
             NativeDatatype::Long
         } else if lower == "numeric" || lower == "amount" || lower == "amnt" || lower == "5" {
             NativeDatatype::Numeric

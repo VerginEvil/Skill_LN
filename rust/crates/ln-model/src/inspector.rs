@@ -310,26 +310,28 @@ pub fn inspect_unknown_nodes_with_log_path(
 fn resolve_tag_class(tag_name: &str, parent_class: Option<&str>) -> Option<String> {
     let schema = get_tde_schema();
 
-    // 1. Direct class match
+    // When inside a known TDE class, enforce parent-child field membership first
+    // so misplaced tags (e.g. <FormCommand> directly under <DR_Controller>) are caught.
+    if let Some(p_cls_name) = parent_class {
+        if let Some(p_meta) = lookup_class(p_cls_name) {
+            if let Some(field) = p_meta.get_field(tag_name) {
+                return field.target_type.clone();
+            }
+            if is_envelope_tag(tag_name) && schema.classes.contains_key(tag_name) {
+                return Some(tag_name.to_string());
+            }
+            return None;
+        }
+    }
+
+    // Root-level (or unknown parent) class lookup
     if schema.classes.contains_key(tag_name) {
         return Some(tag_name.to_string());
     }
 
-    // 2. Try prefix "DR_" or strip "DR_"
     let alt_name = tag_name.strip_prefix("DR_").unwrap_or(tag_name);
     if schema.classes.contains_key(alt_name) {
         return Some(alt_name.to_string());
-    }
-
-    // 3. If parent class exists, check if parent class has a field targeting a known class
-    if let Some(p_cls_name) = parent_class {
-        if let Some(p_meta) = lookup_class(p_cls_name) {
-            if let Some(field) = p_meta.get_field(tag_name) {
-                if let Some(ref target) = field.target_type {
-                    return Some(target.clone());
-                }
-            }
-        }
     }
 
     None

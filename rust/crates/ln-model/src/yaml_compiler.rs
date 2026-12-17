@@ -54,6 +54,32 @@ pub struct RawDomainSpec {
     pub length: Option<usize>,
     #[serde(default)]
     pub display_length: Option<usize>,
+    #[serde(alias = "totalDigits", default)]
+    pub total_digits: Option<usize>,
+    #[serde(alias = "fractionDigits", default)]
+    pub fraction_digits: Option<usize>,
+    #[serde(alias = "maxLength", default)]
+    pub max_length: Option<usize>,
+    #[serde(alias = "minLength", default)]
+    pub min_length: Option<usize>,
+    #[serde(default)]
+    pub range: Option<String>,
+    #[serde(alias = "rangeMessage", default)]
+    pub range_message: Option<String>,
+    #[serde(alias = "displayFormat", default)]
+    pub display_format: Option<String>,
+    #[serde(alias = "internalFormat", default)]
+    pub internal_format: Option<String>,
+    #[serde(default)]
+    pub alignment: Option<u32>,
+    #[serde(default)]
+    pub conversion: Option<u32>,
+    #[serde(alias = "roundingMethod", default)]
+    pub rounding_method: Option<u32>,
+    #[serde(alias = "divideFactor", default)]
+    pub divide_factor: Option<u32>,
+    #[serde(default)]
+    pub facets: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub version_id: Option<String>,
     #[serde(default)]
@@ -62,6 +88,13 @@ pub struct RawDomainSpec {
     pub constants: Vec<RawEnumOrString>,
     #[serde(default)]
     pub enums: Vec<RawEnumOrString>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RawCombinedColumn {
+    Str(String),
+    Obj(ColumnRelationshipSpec),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,8 +118,18 @@ pub struct RawFieldSpec {
     pub default_value: Option<String>,
     #[serde(default)]
     pub is_primary_key: Option<bool>,
+    #[serde(alias = "unique", default)]
+    pub is_unique: Option<bool>,
     #[serde(alias = "mandatory", default)]
     pub is_mandatory: Option<bool>,
+    #[serde(default)]
+    pub is_nullable: Option<bool>,
+    #[serde(alias = "columnDepth", default)]
+    pub column_depth: Option<usize>,
+    #[serde(alias = "combined_columns", default)]
+    pub combined: Vec<RawCombinedColumn>,
+    #[serde(default)]
+    pub facets: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +155,8 @@ pub struct RawReferenceSpec {
     pub reference_table: String,
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(alias = "companyField", default)]
+    pub company_field: Option<String>,
     #[serde(default)]
     pub delete_rule: Option<String>,
     #[serde(default)]
@@ -138,6 +183,8 @@ pub struct RawTableSpec {
     #[serde(default)]
     pub module: Option<String>,
     #[serde(default)]
+    pub has_dal: Option<bool>,
+    #[serde(default)]
     pub fields: Vec<RawFieldSpec>,
     #[serde(default)]
     pub indices: Vec<RawIndexSpec>,
@@ -152,6 +199,20 @@ pub struct RawTableSpec {
 pub enum RawSatellite {
     Str(String),
     Obj(SatelliteSpec),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RawControllerReport {
+    Str(String),
+    Obj(ControllerReportSpec),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RawSynchronizedChild {
+    Str(String),
+    Obj(SynchronizedChildSpec),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,6 +236,14 @@ pub struct RawSessionSpec {
     pub table_description: Option<String>,
     #[serde(default)]
     pub satellites: Vec<RawSatellite>,
+    #[serde(default)]
+    pub reports: Vec<RawControllerReport>,
+    #[serde(alias = "synchronized_child", default)]
+    pub synchronized_children: Vec<RawSynchronizedChild>,
+    #[serde(alias = "groups", default)]
+    pub form_groups: Vec<FormGroupSpec>,
+    #[serde(default)]
+    pub standard_commands: Vec<StandardCommandSpec>,
     #[serde(default)]
     pub form_commands: Vec<FormCommandSpec>,
     #[serde(default)]
@@ -265,17 +334,44 @@ pub fn compile_schema_to_tde(
         let mut fields = Vec::new();
         for f in &raw_t.fields {
             let fname = f.name.to_lowercase();
-            let flabel = f.label_code.clone().unwrap_or_else(|| format!("{eff_pkg}{tcode}.{fname}"));
+            let flabel_prefix = if !eff_pkg.is_empty()
+                && tcode.to_ascii_lowercase().starts_with(&eff_pkg.to_ascii_lowercase())
+            {
+                tcode.clone()
+            } else {
+                format!("{eff_pkg}{tcode}")
+            };
+            let flabel = f.label_code.clone().unwrap_or_else(|| format!("{flabel_prefix}.{fname}"));
             let fdesc = f.description.clone().unwrap_or_else(|| fname.clone());
             let dt = f.native_datatype.unwrap_or_else(|| {
-                if let Some(ref d) = f.domain {
-                    NativeDatatype::from_str_hint(d).as_u32()
-                } else if let Some(ref t) = f.r#type {
+                if let Some(ref t) = f.r#type {
                     NativeDatatype::from_str_hint(t).as_u32()
+                } else if let Some(ref d) = f.domain {
+                    NativeDatatype::from_str_hint(d).as_u32()
                 } else {
                     6
                 }
             });
+            let combined_columns: Vec<ColumnRelationshipSpec> = f
+                .combined
+                .iter()
+                .enumerate()
+                .map(|(idx, c)| match c {
+                    RawCombinedColumn::Str(s) => ColumnRelationshipSpec {
+                        column: s.clone(),
+                        description: None,
+                        position: Some(idx + 1),
+                    },
+                    RawCombinedColumn::Obj(o) => o.clone(),
+                })
+                .collect();
+            let col_type = if f.r#type.as_deref().map(|t| t.eq_ignore_ascii_case("combined")).unwrap_or(false)
+                || !combined_columns.is_empty()
+            {
+                Some("combined".to_string())
+            } else {
+                None
+            };
 
             fields.push(TableFieldSpec {
                 name: fname,
@@ -286,10 +382,14 @@ pub fn compile_schema_to_tde(
                 display_length: f.display_length.or(f.length),
                 default_value: f.default_value.clone(),
                 is_primary_key: f.is_primary_key,
+                is_unique: f.is_unique,
                 is_mandatory: f.is_mandatory,
-                is_nullable: None,
+                is_nullable: f.is_nullable,
                 active: Some(true),
-                facets: std::collections::HashMap::new(),
+                column_depth: f.column_depth,
+                column_type: col_type,
+                combined_columns,
+                facets: f.facets.clone(),
             });
         }
 
@@ -348,6 +448,7 @@ pub fn compile_schema_to_tde(
             references.push(TableReferenceSpec {
                 reference_table: r.reference_table.to_lowercase(),
                 name: r.name.clone(),
+                company_field: r.company_field.clone(),
                 delete_rule: r.delete_rule.clone(),
                 update_rule: r.update_rule.clone(),
                 multiplicity: r.multiplicity.clone(),
@@ -361,6 +462,7 @@ pub fn compile_schema_to_tde(
             description: Some(desc.clone()),
             version_id: Some(t_ver.to_string()),
             package: Some(eff_pkg.clone()),
+            has_dal: raw_t.has_dal,
             fields: fields.clone(),
             indices: indices.clone(),
             references,
@@ -472,15 +574,30 @@ pub fn compile_schema_to_tde(
             }
         }
 
+        let disp_len = raw_d.display_length.or(raw_d.length).unwrap_or(20);
+        let eff_max_len = raw_d.max_length.or(if !matches!(dt, 3 | 5 | 7) { raw_d.length } else { None });
+        let eff_tot_digits = raw_d.total_digits.or(if matches!(dt, 3 | 5) { raw_d.length } else { None });
         let domain_spec = DomainSpec {
             name: dname.clone(),
             description: desc,
             native_datatype: dt,
-            display_length: raw_d.display_length.or(raw_d.length).unwrap_or(20),
+            display_length: disp_len,
             version_id: Some(d_ver.to_string()),
             application: Some(d_app.to_string()),
             enums: enums.clone(),
-            facets: std::collections::HashMap::new(),
+            facets: raw_d.facets.clone(),
+            total_digits: eff_tot_digits,
+            fraction_digits: raw_d.fraction_digits,
+            max_length: eff_max_len,
+            min_length: raw_d.min_length,
+            range: raw_d.range.clone(),
+            range_message: raw_d.range_message.clone(),
+            display_format: raw_d.display_format.clone(),
+            internal_format: raw_d.internal_format.clone(),
+            alignment: raw_d.alignment,
+            conversion: raw_d.conversion,
+            rounding_method: raw_d.rounding_method,
+            divide_factor: raw_d.divide_factor,
         };
 
         let dmn_xml = generate_domain_xml(&domain_spec, d_ver, d_app);
@@ -541,6 +658,20 @@ pub fn compile_schema_to_tde(
                 RawSatellite::Obj(obj) => satellites.push(obj.clone()),
             }
         }
+        let mut reports = Vec::new();
+        for rpt in &raw_s.reports {
+            match rpt {
+                RawControllerReport::Str(s) => reports.push(ControllerReportSpec { code: s.clone(), ..Default::default() }),
+                RawControllerReport::Obj(obj) => reports.push(obj.clone()),
+            }
+        }
+        let mut synchronized_children = Vec::new();
+        for ch in &raw_s.synchronized_children {
+            match ch {
+                RawSynchronizedChild::Str(s) => synchronized_children.push(SynchronizedChildSpec { code: s.clone(), ..Default::default() }),
+                RawSynchronizedChild::Obj(obj) => synchronized_children.push(obj.clone()),
+            }
+        }
 
         let session_spec = SessionSpec {
             code: scode.clone(),
@@ -552,6 +683,10 @@ pub fn compile_schema_to_tde(
             table: raw_s.table.clone(),
             table_description: raw_s.table_description.clone(),
             satellites,
+            reports,
+            synchronized_children,
+            form_groups: raw_s.form_groups.clone(),
+            standard_commands: raw_s.standard_commands.clone(),
             form_commands: raw_s.form_commands.clone(),
             fields: raw_s.fields.clone(),
             script: raw_s.script.clone(),
@@ -803,9 +938,10 @@ pub fn compile_schema_to_tde(
         let (pkg, _, _) = split_component_name(&lcode);
         let l_ver = lbl.version_id.as_deref().unwrap_or(ver);
         let l_app = lbl.application.as_deref().unwrap_or(app);
-        let l_desc = &lbl.description;
+        let mut lbl_spec = lbl.clone();
+        lbl_spec.name = lcode.clone();
 
-        let lbl_xml = generate_label_xml(&lcode, l_desc, l_ver, l_app, lbl.length, created_time);
+        let lbl_xml = generate_label_xml_from_spec(&lbl_spec, l_ver, l_app, created_time);
         let lbl_rel = format!("{pkg}/label/{lcode}.lbl");
         let lbl_abs = output_root.join(&lbl_rel);
         generated_files.push(GeneratedFile {

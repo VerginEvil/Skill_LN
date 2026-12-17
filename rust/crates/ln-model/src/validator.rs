@@ -11,6 +11,7 @@ use ln_eclipse_compat::AdminFile;
 use ln_linter::{audit_content, Auditor4GL, DataDictionaryCache, DomainMeta, Severity as LinterSeverity};
 use crate::dom_surgery::extract_script;
 use crate::generators::label::{compact_tde_xml, has_multiline_outside_script};
+use crate::inspector::inspect_unknown_nodes_with_log_path;
 
 pub const MANAGED_EXTENSIONS: &[&str] = &[
     ".tbl", ".ses", ".dmn", ".lib", ".mnu", ".lbl", ".rpt", ".msg", ".qst", ".fnc", ".add", ".bus", ".rptdsrc"
@@ -231,6 +232,7 @@ pub struct ActivityValidator {
     menus: HashMap<String, MenuMeta>,
     reports: HashMap<String, ReportMeta>,
     functions: HashMap<String, PathBuf>,
+    all_xml_components: Vec<(String, String, PathBuf, String)>, // (dot_ext, stem, path, raw_xml)
     admin_loaded: bool,
     created_or_untracked: HashSet<String>,
     unpushed_labels: HashSet<String>,
@@ -268,6 +270,7 @@ impl ActivityValidator {
             menus: HashMap::new(),
             reports: HashMap::new(),
             functions: HashMap::new(),
+            all_xml_components: Vec::new(),
             admin_loaded: false,
             created_or_untracked: HashSet::new(),
             unpushed_labels: HashSet::new(),
@@ -283,12 +286,12 @@ impl ActivityValidator {
 
     pub fn set_online_labels(&mut self, labels: HashSet<String>) {
         self.online = true;
-        self.server_labels = labels;
+        self.server_labels = labels.into_iter().map(|s| s.to_ascii_lowercase()).collect();
     }
 
     pub fn set_online_domains(&mut self, domains: HashSet<String>) {
         self.online = true;
-        self.server_domains = domains;
+        self.server_domains = domains.into_iter().map(|s| s.to_ascii_lowercase()).collect();
     }
 
     pub fn set_online_components(&mut self, components: HashSet<(String, String)>) {
@@ -444,35 +447,56 @@ impl ActivityValidator {
             match dot_ext.as_str() {
                 ".tbl" => {
                     let meta = self.parse_table_metadata(&path);
+                    self.all_xml_components.push((dot_ext, code.clone(), path, meta.raw_xml.clone()));
                     self.tables.insert(code, meta);
                 }
                 ".ses" => {
                     let meta = self.parse_session_metadata(&path);
+                    self.all_xml_components.push((dot_ext, code.clone(), path, meta.raw_xml.clone()));
                     self.sessions.insert(code, meta);
                 }
                 ".dmn" => {
                     let dmeta = self.parse_domain_metadata(&path);
+                    self.all_xml_components.push((dot_ext, code.clone(), path.clone(), dmeta.raw_xml.clone()));
                     self.domain_metas.insert(code.clone(), dmeta);
                     self.domains.insert(code, path);
                 }
                 ".lbl" => {
                     let lmeta = self.parse_label_metadata(&path);
+                    self.all_xml_components.push((dot_ext, code.clone(), path, lmeta.raw_xml.clone()));
                     self.label_metas.insert(code.clone(), lmeta);
                     self.labels.insert(code);
                 }
                 ".lib" => {
+                    if let Ok(raw) = fs::read_to_string(&path) {
+                        self.all_xml_components.push((dot_ext, code.clone(), path.clone(), raw));
+                    }
                     self.libraries.insert(code, path);
                 }
                 ".mnu" => {
+                    if let Ok(raw) = fs::read_to_string(&path) {
+                        self.all_xml_components.push((dot_ext, code.clone(), path.clone(), raw));
+                    }
                     let meta = self.parse_menu_metadata(&path);
                     self.menus.insert(code, meta);
                 }
                 ".rpt" | ".rptdsrc" => {
                     let meta = self.parse_report_metadata(&path);
+                    if dot_ext == ".rpt" {
+                        self.all_xml_components.push((dot_ext, code.clone(), path, meta.raw_xml.clone()));
+                    }
                     self.reports.insert(code, meta);
                 }
                 ".fnc" => {
+                    if let Ok(raw) = fs::read_to_string(&path) {
+                        self.all_xml_components.push((dot_ext, code.clone(), path.clone(), raw));
+                    }
                     self.functions.insert(code, path);
+                }
+                ".msg" | ".qst" | ".add" | ".bus" => {
+                    if let Ok(raw) = fs::read_to_string(&path) {
+                        self.all_xml_components.push((dot_ext, code, path, raw));
+                    }
                 }
                 _ => {}
             }
@@ -902,7 +926,7 @@ impl ActivityValidator {
             }
 
             let inp_re = Regex::new(r"(?s)<InputField>(.*?)</InputField>").unwrap();
-            let iname_re = Regex::new(r"<name>([^<]+)</name>").unwrap();
+            let iname_re = Regex::new(r"<(?:fieldname|name)>([^<]+)</(?:fieldname|name)>").unwrap();
             let idom_re = Regex::new(r"<domain>([^<]+)</domain>").unwrap();
             let idref_re = Regex::new(r#"descriptionReference="([^"]+)""#).unwrap();
 
@@ -1456,6 +1480,64 @@ impl ActivityValidator {
             }
         }
 
+        // 3d. Remaining 7 component types root check & tde_schema_0640 inspection across all 12 types
+        for (dot_ext, stem, path, raw_xml) in &self.all_xml_components {
+            let p_str = path.to_string_lossy().to_string();
+            let expected_root = match dot_ext.as_str() {
+                ".lib" | ".fnc" => Some("<DR_Module"),
+                ".mnu" => Some("<DR_Menu"),
+                ".msg" => Some("<DR_Message"),
+                ".qst" => Some("<DR_Question"),
+                ".add" => Some("<DR_AdditionalFile"),
+                ".bus" => Some("<DR_BusinessObject"),
+                _ => None,
+            };
+            if let Some(root_tag) = expected_root {
+                if !raw_xml.contains(root_tag) {
+                    self.report.add(
+                        &p_str, 1, 1,
+                        ValidationSeverity::Error,
+                        &format!("Expected root {}>", root_tag),
+                        2,
+                    );
+                }
+            }
+            if raw_xml.trim_start().starts_with('<') {
+                match inspect_unknown_nodes_with_log_path(raw_xml, stem, None) {
+                    Ok(unmapped) => {
+                        let sev = if self.strict {
+                            ValidationSeverity::Error
+                        } else {
+                            ValidationSeverity::Warning
+                        };
+                        for pkt in unmapped {
+                            self.report.add(
+                                &p_str,
+                                1,
+                                1,
+                                sev,
+                                &format!(
+                                    "Schema inspection (tde_schema_0640): unknown tag/attribute '{}' at '{}' (parent class '{}').",
+                                    pkt.unknown_tag, pkt.xml_path, pkt.parent_class
+                                ),
+                                2,
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        self.report.add(
+                            &p_str,
+                            1,
+                            1,
+                            ValidationSeverity::Error,
+                            &format!("XML parse error during schema inspection: {e}"),
+                            2,
+                        );
+                    }
+                }
+            }
+        }
+
         // 4. Single-line TDE XML check (Eclipse CMComponentProperties ClassCastException prevention)
         self.multiline_files.clear();
         let managed_ext_set: HashSet<&str> = MANAGED_EXTENSIONS.iter().copied().collect();
@@ -1819,6 +1901,7 @@ impl ActivityValidator {
                     }
                     if self.packages.iter().any(|pkg| dom_lower.starts_with(pkg))
                         && !self.domains.contains_key(&dom_lower)
+                        && !self.server_domains.contains(&dom_lower)
                     {
                         self.report.add(
                             &p_str, 1, 1,
@@ -1839,7 +1922,7 @@ impl ActivityValidator {
         let mut script_targets: Vec<(PathBuf, String, String)> = Vec::new(); // (path, xml, mode)
 
         for tdata in self.tables.values() {
-            script_targets.push((tdata.path.clone(), tdata.raw_xml.clone(), "table".to_string()));
+            script_targets.push((tdata.path.clone(), tdata.raw_xml.clone(), "dal2".to_string()));
         }
         for sdata in self.sessions.values() {
             script_targets.push((sdata.path.clone(), sdata.raw_xml.clone(), "session".to_string()));

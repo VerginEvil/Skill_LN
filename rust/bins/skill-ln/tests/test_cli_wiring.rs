@@ -106,7 +106,7 @@ async fn test_cli_five_generators_single_xml_canonical_paths() {
     ] {
         assert!(p.exists(), "Canonical file missing: {:?}", p);
         let xml = std::fs::read_to_string(p).unwrap();
-        assert!(xml.contains(&format!("<{elem} ")), "Expected <{elem} in {:?}", p);
+        assert!(xml.contains(&format!("<{elem}>")), "Expected <{elem}> in {:?}", p);
         assert!(xml.contains(&format!("<name>{name_val}</name>")), "Expected <name> child in {:?}", p);
         assert!(
             !xml.contains(&format!("<{elem} name=")),
@@ -324,4 +324,136 @@ fn test_cli_login_missing_ionapi_reports_actionable_error() {
         !stderr.contains("<authorization_url>"),
         "Must not emit fake <authorization_url> placeholder: {stderr}"
     );
+}
+
+#[tokio::test]
+async fn test_cli_core5_and_remaining_authoring_flags() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    std::fs::write(
+        act.join(".project"),
+        "<projectDescription><name>dev_act [EXTce01108]</name></projectDescription>",
+    )
+    .unwrap();
+    AdminFile::new().save_to_path(&act.join(".admin")).unwrap();
+
+    let rpt_script = tmp.path().join("rpt_body.4gl");
+    std::fs::write(&rpt_script, "detail.1:\nbefore.layout:\n\tlattr.print = true\n").unwrap();
+
+    let cmds = vec![
+        vec![
+            "skill-ln",
+            "label",
+            "--code",
+            "txcmg.lbl1",
+            "--description",
+            "Batch & <ID>",
+            "--context",
+            "10",
+            "--language",
+            "3",
+            "--height",
+            "2",
+            "--length",
+            "25",
+            "--keyword",
+            "BATCH",
+            "--activity",
+            act.to_str().unwrap(),
+        ],
+        vec![
+            "skill-ln",
+            "message",
+            "--code",
+            "txcmg0011",
+            "--severity",
+            "4",
+            "--language",
+            "3",
+            "--text",
+            "A & B < C",
+            "--activity",
+            act.to_str().unwrap(),
+        ],
+        vec![
+            "skill-ln",
+            "question",
+            "--code",
+            "txcmg0012",
+            "--domain",
+            "tcyesno",
+            "--severity",
+            "3",
+            "--default-answer",
+            "no",
+            "--language",
+            "4",
+            "--text",
+            "Continue > 0?",
+            "--activity",
+            act.to_str().unwrap(),
+        ],
+        vec![
+            "skill-ln",
+            "additional",
+            "--code",
+            "txcmgcfg2",
+            "--description",
+            "Config file",
+            "--keyword1",
+            "CFG",
+            "--activity",
+            act.to_str().unwrap(),
+        ],
+        vec![
+            "skill-ln",
+            "report",
+            "--code",
+            "txcmg04010101",
+            "--paper-width",
+            "132",
+            "--description",
+            "Wide report",
+            "--script-file",
+            rpt_script.to_str().unwrap(),
+            "--activity",
+            act.to_str().unwrap(),
+        ],
+    ];
+
+    for args in cmds {
+        let cli = Cli::parse_from(args);
+        execute_command(cli.command).await.unwrap();
+    }
+
+    let lbl_xml = std::fs::read_to_string(act.join("tx/label/txcmg.lbl1.lbl")).unwrap();
+    assert!(lbl_xml.contains("<DR_Label>"));
+    assert!(lbl_xml.contains("<context>10</context>"));
+    assert!(lbl_xml.contains("<language>3</language>"));
+    assert!(lbl_xml.contains("<height>2</height>"));
+    assert!(lbl_xml.contains("<length>25</length>"));
+    assert!(lbl_xml.contains("<keyword>BATCH</keyword>"));
+    assert!(lbl_xml.contains("<description>Batch &amp; &lt;ID&gt;</description>"));
+
+    let msg_xml = std::fs::read_to_string(act.join("tx/message/txcmg0011.msg")).unwrap();
+    assert!(msg_xml.contains("<severity>4</severity>"));
+    assert!(msg_xml.contains("<language>3</language>"));
+    assert!(msg_xml.contains("<description>A &amp; B &lt; C</description>"));
+    assert!(!msg_xml.contains("<text>"));
+
+    let qst_xml = std::fs::read_to_string(act.join("tx/question/txcmg0012.qst")).unwrap();
+    assert!(qst_xml.contains("<severity>3</severity>"));
+    assert!(qst_xml.contains("<defaultAnswer>no</defaultAnswer>"));
+    assert!(qst_xml.contains("<language>4</language>"));
+    assert!(qst_xml.contains("<description>Continue &gt; 0?</description>"));
+    assert!(!qst_xml.contains("<text>"));
+
+    let add_xml = std::fs::read_to_string(act.join("tx/additional/cmg/txcmgcfg2.add")).unwrap();
+    assert!(add_xml.contains("<keyword1>CFG</keyword1>"));
+    assert!(add_xml.contains("<FileString>"));
+
+    let rpt_xml = std::fs::read_to_string(act.join("tx/report/cmg/txcmg04010101.rpt")).unwrap();
+    assert!(rpt_xml.contains("<description>Wide report</description>"));
+    assert!(rpt_xml.contains("<Source>"));
+    assert!(rpt_xml.contains("lattr.print = true"));
 }
