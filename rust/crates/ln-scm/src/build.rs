@@ -202,12 +202,7 @@ pub async fn build_activity(
 
     let discovered = crate::scm_engine::discover_dirty_components(activity_dir);
     let (mut standard, extensions) = crate::scm_engine::segregate_extension_components(discovered);
-    standard.sort_by(|a, b| {
-        crate::scm_engine::component_dependency_rank(&a.comp_type)
-            .cmp(&crate::scm_engine::component_dependency_rank(&b.comp_type))
-            .then_with(|| a.comp_type.to_ascii_lowercase().cmp(&b.comp_type.to_ascii_lowercase()))
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
-    });
+    crate::scm_engine::sort_discovered_components(&mut standard);
 
     // Phase 1: Put all dirty standard components in dependency order before compiling any
     let mut put_count = 0usize;
@@ -691,6 +686,37 @@ pub async fn compile_component(
     Ok(parse_compile_response(&resp_xml, local_source_for_remap.as_deref()))
 }
 
+fn resolve_dev_connection_and_context(
+    activity_dir: Option<&Path>,
+    project_name: &str,
+) -> (Option<String>, String) {
+    let default_dev_cp = if project_name.trim().is_empty() {
+        "ProjectServer".to_string()
+    } else {
+        format!("{}_dev", project_name.trim())
+    };
+    if let Some(act_dir) = activity_dir {
+        let meta = resolve_activity_scm_metadata(act_dir);
+        let cp = if !meta.task_context.is_empty() {
+            meta.task_context
+        } else {
+            default_dev_cp
+        };
+        let doc = (!meta.task_documentation.is_empty()).then_some(meta.task_documentation.as_str());
+        let ctx = build_activity_context_xml(
+            &meta.task_name,
+            &meta.base_vrc,
+            &cp,
+            Some(&meta.label_uuid),
+            &meta.task_description,
+            doc,
+        );
+        (Some(ctx), cp)
+    } else {
+        (None, default_dev_cp)
+    }
+}
+
 /// Converts component to runtime data dictionary (CRDD) via `DR_*.ConvertToRuntime`
 /// in BDE mode (2) with Controlling Attribute `{"executionMethod": "synchronous"}`.
 pub async fn convert_to_runtime(
@@ -703,22 +729,7 @@ pub async fn convert_to_runtime(
     let info = get_bde_type_info(comp_type)
         .ok_or_else(|| ScmError::Other(format!("Unsupported component type '{comp_type}'")))?;
     let bde_name = info.bde;
-    let dev_cp = format!("{project_name}_dev");
-
-    let context_xml = if let Some(act_dir) = activity_dir {
-        let meta = resolve_activity_scm_metadata(act_dir);
-        let cp = if !meta.task_context.is_empty() { &meta.task_context } else { &dev_cp };
-        Some(build_activity_context_xml(
-            &meta.task_name,
-            &meta.base_vrc,
-            cp,
-            Some(&meta.label_uuid),
-            &meta.task_description,
-            None,
-        ))
-    } else {
-        None
-    };
+    let (context_xml, eff_cp) = resolve_dev_connection_and_context(activity_dir, project_name);
 
     let req_xml = format!(
         "<{bde_name}>\n\
@@ -731,7 +742,7 @@ pub async fn convert_to_runtime(
     let mut ctrl_attrs = HashMap::new();
     ctrl_attrs.insert("executionMethod".to_string(), "synchronous".to_string());
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &eff_cp);
     let params = BdeParams {
         bde_name: bde_name.to_string(),
         method_name: "ConvertToRuntime".to_string(),
@@ -743,8 +754,7 @@ pub async fn convert_to_runtime(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let lower = resp_xml.to_lowercase();
-    Ok(!lower.contains("error") || lower.contains("ok"))
+    Ok(crate::xml_tree::extract_xml_fault(&resp_xml).is_none())
 }
 
 /// Invokes `DR_Table.CreateTables` in BDE mode (2) with Controlling Attribute
@@ -755,22 +765,7 @@ pub async fn create_tables(
     project_name: &str,
     activity_dir: Option<&Path>,
 ) -> Result<bool, ScmError> {
-    let dev_cp = format!("{project_name}_dev");
-
-    let context_xml = if let Some(act_dir) = activity_dir {
-        let meta = resolve_activity_scm_metadata(act_dir);
-        let cp = if !meta.task_context.is_empty() { &meta.task_context } else { &dev_cp };
-        Some(build_activity_context_xml(
-            &meta.task_name,
-            &meta.base_vrc,
-            cp,
-            Some(&meta.label_uuid),
-            &meta.task_description,
-            None,
-        ))
-    } else {
-        None
-    };
+    let (context_xml, eff_cp) = resolve_dev_connection_and_context(activity_dir, project_name);
 
     let req_xml = format!(
         "<DR_Table>\n\
@@ -782,7 +777,7 @@ pub async fn create_tables(
     let mut ctrl_attrs = HashMap::new();
     ctrl_attrs.insert("executionMethod".to_string(), "synchronous".to_string());
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &eff_cp);
     let params = BdeParams {
         bde_name: "DR_Table".to_string(),
         method_name: "CreateTables".to_string(),
@@ -794,8 +789,7 @@ pub async fn create_tables(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let lower = resp_xml.to_lowercase();
-    Ok(!lower.contains("error") || lower.contains("ok"))
+    Ok(crate::xml_tree::extract_xml_fault(&resp_xml).is_none())
 }
 
 /// Executes Verification of Source Code (VSC) on the LN Server via `VSC.executeVSC` in SHOW mode (1).
@@ -1135,7 +1129,7 @@ pub async fn prepare_end_activity(
          \x20\x20<labelUUID>{label_uuid}</labelUUID>\n\
          </CMLabel>"
     );
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, &dev_cp);
     let mod_resp = mgr.execute(&BdeParams {
         bde_name: "CMLabel".to_string(),
         method_name: "GetModifiedComponents".to_string(),
@@ -1329,6 +1323,7 @@ fn map_tde_extension_to_type(ext: &str) -> Option<&'static str> {
         "lbl" => Some("label"),
         "add" => Some("additional"),
         "bus" => Some("businessobject"),
+        "cha" => Some("chart"),
         _ => None,
     }
 }

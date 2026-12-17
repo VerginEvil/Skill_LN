@@ -319,3 +319,18 @@ async fn test_sync_reference_comma_list_and_with_domains() {
     assert!(tmp.path().join(".reference/domain/whwmd.huid.dmn").is_file());
     assert!(tmp.path().join(".reference/domain/whhust.dmn").is_file());
 }
+
+#[test]
+fn test_chart_type_lookup_in_ln_scm() {
+    let info = get_bde_type_info("chart").expect("chart type must be registered in get_bde_type_info");
+    assert_eq!(info.bde, "DR_Chart");
+    assert_eq!(info.ext, ".cha");
+    assert_eq!(
+        get_bde_type_info("cha").map(|i| i.bde),
+        Some("DR_Chart")
+    );
+    assert_eq!(
+        ln_scm::scm_engine::get_component_type_from_extension(".cha").as_deref(),
+        Some("chart")
+    );
+}

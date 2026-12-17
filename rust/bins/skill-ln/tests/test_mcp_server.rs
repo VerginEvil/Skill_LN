@@ -828,3 +828,96 @@ async fn test_mcp_create_component_core5_rich_authoring() {
         );
     }
 }
+
+#[tokio::test]
+async fn test_ln_checkout_component_does_not_pass_comment_as_base_vrc() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured_checkout_xml: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let cap_clone = captured_checkout_xml.clone();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let cap = cap_clone.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let req_line = raw.lines().next().unwrap_or("");
+                let query = req_line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|u| u.split_once('?').map(|(_, q)| q))
+                    .unwrap_or("");
+                let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let mut params = form_decode(query);
+                params.extend(form_decode(body));
+                let method = params.get("method").map(String::as_str).unwrap_or("");
+
+                let resp_xml = match method {
+                    "ping" => "pong".to_string(),
+                    "connect" | "share" => "<ConnectResponse><SessionID>s</SessionID><conid>2</conid></ConnectResponse>".to_string(),
+                    "disconnect" => "<DisconnectResponse/>".to_string(),
+                    "bdecall" => {
+                        let bde_m = params.get("bdemethod").map(String::as_str).unwrap_or("");
+                        if bde_m == "CheckOut" {
+                            *cap.lock().unwrap() = body.to_string();
+                            "<DR_TableResponse><DataArea><DR_Table><name>tcibd001</name><versionID>B61O_a_ext</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                        } else {
+                            "<ok/>".to_string()
+                        }
+                    }
+                    _ => "<ok/>".to_string(),
+                };
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp_xml.len(),
+                    resp_xml
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let act_dir = dir.path().join("act1 [PROJ_1]");
+    std::fs::create_dir_all(act_dir.join("tc/table/ibd")).unwrap();
+    let mut bucket = ln_eclipse_compat::PropertyBucket::new();
+    bucket.set_property("ApplicationRelease", "B61O_a_ext", "", "");
+    bucket.set_property("Label", "uuid-cko-1", "", "");
+    bucket.set_property("TaskName", "act1", "", "");
+    bucket.set_property("DevelopmentTimeRepositoryAddress", "PROJ_1_dev", "", "");
+    let idx = dir.path().join(".metadata/.plugins/org.eclipse.core.resources/.projects/act1 [PROJ_1]/.indexes/properties.index");
+    bucket.save_to_path(&idx).unwrap();
+
+    let res = execute_tool(
+        "ln_checkout_component",
+        &json!({
+            "type": "table",
+            "name": "tcibd001",
+            "activity": act_dir.to_string_lossy(),
+            "project": "PROJ_1",
+            "comment": "my checkout note",
+            "endpoint": format!("http://{}", addr),
+            "access_token": "tok-mcp",
+            "workspace": dir.path().to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res["isError"], false, "ln_checkout_component failed: {:?}", res);
+    let req_xml = captured_checkout_xml.lock().unwrap().clone();
+    assert!(
+        req_xml.contains("<versionID>B61O_a_ext</versionID>"),
+        "CheckOut must use resolved base_vrc, got: {req_xml}"
+    );
+    assert!(
+        !req_xml.contains("<versionID>my checkout note</versionID>"),
+        "CheckOut must NEVER pass comment into <versionID>, got: {req_xml}"
+    );
+}

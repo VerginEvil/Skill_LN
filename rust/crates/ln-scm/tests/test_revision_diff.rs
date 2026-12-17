@@ -206,3 +206,69 @@ async fn test_fglstudio_revisions_and_diff_mock_suite() {
     assert!(rpt_entry.is_created);
     assert!(rpt_entry.is_checked_out);
 }
+
+#[tokio::test]
+async fn test_revision_diff_and_report_generate_route_through_project_dev() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let bde_conids: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_clone = share_targets.clone();
+    let conids_clone = bde_conids.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                share_clone.lock().await.push(req_line.to_string());
+                "<ConnectResponse><SessionID>s</SessionID><conid>4</conid></ConnectResponse>"
+            } else if req_line.contains("method=bdecall") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                let bde_m = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                conids_clone.lock().await.push((bde_m, conid));
+                "<DR_ReportResponse><DataArea><DR_Report name=\"txabc010011000\"/></DataArea></DR_ReportResponse>"
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let _ = list_component_revisions(&client, "table", "tcibd001", "B61O_a_ext", "REV_PROJ", None).await.unwrap();
+    let _ = get_component_revision(&client, "table", "tcibd001", "B61O_a_ext", 1, "REV_PROJ", None).await.unwrap();
+    let _ = generate_report_on_server(&client, "txabc010011000", "tcibd001", "B61O_a_ext", "Desc", "80", "tabular", "1", None, true, "REV_PROJ", None).await.unwrap();
+
+    let shares = share_targets.lock().await.clone();
+    assert!(!shares.is_empty(), "Expected method=share for REV_PROJ_dev");
+    assert_eq!(client.resolve_conid("REV_PROJ_dev").await.unwrap(), "4");
+    let conids = bde_conids.lock().await.clone();
+    assert!(
+        conids.iter().all(|(_, cid)| cid == "4"),
+        "All revision_diff/report_generate calls must route through REV_PROJ_dev conid=4, got: {conids:?}"
+    );
+}

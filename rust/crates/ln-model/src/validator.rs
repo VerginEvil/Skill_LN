@@ -422,7 +422,7 @@ impl ActivityValidator {
                             let known_subdirs = [
                                 "table", "session", "label", "menu", "library", "domain",
                                 "report", "message", "question", "function", "additional",
-                                "businessobject", ".admin",
+                                "businessobject", "chart", ".admin",
                             ];
                             if known_subdirs.iter().any(|k| sub_names.contains(*k)) {
                                 self.packages.insert(name.to_ascii_lowercase());
@@ -1070,6 +1070,7 @@ impl ActivityValidator {
                                     "fnc" | "fun" => "function",
                                     "add" => "additional",
                                     "bus" => "businessobject",
+                                    "cha" => "chart",
                                     _ => "",
                                 };
                                 let in_server_catalog = match ctype {

@@ -1888,7 +1888,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 if let Some(ref d) = dir_opt {
                     discover_dirty_components(d)
                         .iter()
-                        .any(|c| c.name.eq_ignore_ascii_case(&name))
+                        .any(|c| c.comp_type.eq_ignore_ascii_case(&comp_type) && c.name.eq_ignore_ascii_case(&name))
                 } else {
                     true
                 }

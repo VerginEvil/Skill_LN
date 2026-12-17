@@ -220,3 +220,100 @@ async fn test_project_and_activity_lifecycle_mock() {
     assert_eq!(clean_res.cleaned_components, 1);
     assert!(!target_dir.join("tc").join("table").join("ibd").join("tcibd001.tbl").exists());
 }
+
+#[tokio::test]
+async fn test_open_activity_preserves_is_checked_out_and_rejects_xml_faults_with_ok_substring() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>"
+            } else if req.contains("bdename=SoftwareProject_V2") && req.contains("bdemethod=Show") {
+                "<SoftwareProject_V2ShowResponse><DataArea><SoftwareProject_V2><projectName>PROJ_1</projectName><projectVersionID>B61O_a_ext</projectVersionID><developmentEnvironment>DEV_ENV</developmentEnvironment><developmentRepositoryAddress>PROJ_1_dev</developmentRepositoryAddress><runtimeRepositoryAddress>PROJ_1_rt</runtimeRepositoryAddress><Task><taskName>TASK1</taskName><labelUUID>uuid-label-12345</labelUUID><taskVersionID>1</taskVersionID><taskStatus>opened</taskStatus></Task></SoftwareProject_V2></DataArea></SoftwareProject_V2ShowResponse>"
+            } else if req.contains("bdename=SoftwareProject") && req.contains("bdemethod=List") {
+                "<SoftwareProjectListResponse><DataArea><SoftwareProject><projectName>PROJ_1</projectName><Task><taskName>TASK1</taskName><labelUUID>uuid-label-12345</labelUUID><taskVersionID>1</taskVersionID><taskStatus>opened</taskStatus></Task></SoftwareProject></DataArea></SoftwareProjectListResponse>"
+            } else if req.contains("bdename=SoftwareProject") && req.contains("bdemethod=Change") {
+                "<SoftwareProjectChangeResponse><DataArea><SoftwareProject><Task><taskVersionID>2</taskVersionID></Task></SoftwareProject></DataArea></SoftwareProjectChangeResponse>"
+            } else if req.contains("bdename=CMLabel") && req.contains("bdemethod=GetModifiedComponents") {
+                "<CMLabelResponse><DataArea><ModifiedComponent><name>txabc001</name><type>table</type><package>tx</package></ModifiedComponent></DataArea></CMLabelResponse>"
+            } else if req.contains("bdename=StudioComponent") && req.contains("bdemethod=GetActivitySource") {
+                "<StudioComponentResponse><DataArea><DR_Table><name>txabc001</name></DR_Table></DataArea></StudioComponentResponse>"
+            } else if req.contains("bdename=FglStudio") && req.contains("bdemethod=MoveComponent") {
+                // Contains "ok" inside "Token" — must be parsed as XML fault!
+                "<FglStudioResponse><DataArea><error><message>Token error on component</message></error></DataArea></FglStudioResponse>"
+            } else if req.contains("bdename=FglStudio") && req.contains("bdemethod=CleanComponents") {
+                // Contains "ok" inside "bookkeeper" — must be parsed as XML fault!
+                "<Fault><faultstring>Locked by bookkeeper</faultstring></Fault>"
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "mock_token");
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+
+    // 1. open_remote_activity must preserve is_checked_out=true in .admin for writable modified files
+    let open_res = open_remote_activity(&client, "PROJ_1", "TASK1", Some(ws), true)
+        .await
+        .unwrap();
+    let act_dir = PathBuf::from(open_res.workspace_path.unwrap());
+    let tbl_path = act_dir.join("tx/table/abc/txabc001.tbl");
+    assert!(tbl_path.is_file());
+    assert!(
+        !std::fs::metadata(&tbl_path).unwrap().permissions().readonly(),
+        "Modified file downloaded by open-activity must be writable"
+    );
+    let admin = AdminFile::load_from_path(&act_dir.join(".admin")).unwrap();
+    let entry = admin.get("tx/table/abc/txabc001.tbl").expect(".admin entry must exist");
+    assert!(
+        entry.is_checked_out,
+        "open-activity must preserve is_checked_out=true in .admin for writable modified files"
+    );
+
+    // 2. move_activity_components & clean_activity_components must reject XML faults even if text contains "ok"
+    let mv = move_activity_components(
+        &client,
+        &[ComponentRef { name: "txabc001".to_string(), comp_type: "table".to_string() }],
+        &act_dir,
+        "TASK2",
+        "uuid-2",
+        "B61O_a_ext",
+        "PROJ_1_dev",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(!mv.success, "move_activity_components must reject <error> XML fault containing 'ok'");
+    assert_eq!(mv.moved_components, 0);
+    assert!(tbl_path.is_file(), "Local file must NOT be deleted when MoveComponent faults");
+
+    let cl = clean_activity_components(
+        &client,
+        &[ComponentRef { name: "txabc001".to_string(), comp_type: "table".to_string() }],
+        &act_dir,
+    )
+    .await
+    .unwrap();
+    assert!(!cl.success, "clean_activity_components must reject <Fault> XML fault containing 'ok'");
+    assert_eq!(cl.cleaned_components, 0);
+    assert!(tbl_path.is_file(), "Local file must NOT be deleted when CleanComponents faults");
+}

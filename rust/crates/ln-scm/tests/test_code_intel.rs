@@ -278,3 +278,70 @@ async fn test_compile_source_adhoc_bde_mode_default_flags_escaping_and_faults() 
     assert_eq!(base_res.errors.len(), 1);
     assert!(!base_res.errors[0].is_include, "Basename matching full-path rootFileName is not an #include");
 }
+
+#[tokio::test]
+async fn test_code_intel_routes_through_project_dev() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let bde_conids: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_clone = share_targets.clone();
+    let conids_clone = bde_conids.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                share_clone.lock().await.push(req_line.to_string());
+                "<ConnectResponse><SessionID>s</SessionID><conid>3</conid></ConnectResponse>"
+            } else if req_line.contains("method=bdecall") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                let bde_m = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                conids_clone.lock().await.push((bde_m, conid));
+                "<FglStudioResponse><DataArea><ok/></DataArea></FglStudioResponse>"
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let _ = search_server_pattern(&client, "pat", "tx", "DEV_PROJ", None).await.unwrap();
+    let _ = get_call_hierarchy(&client, "lib.4gl", "fn_a", "callers", "DEV_PROJ", None).await.unwrap();
+    let _ = open_declaration(&client, "lib", "library", "fn_a", "", "DEV_PROJ", None).await.unwrap();
+    let _ = get_related_script_components(&client, "tx", "", "DEV_PROJ", None).await.unwrap();
+
+    let shares = share_targets.lock().await.clone();
+    assert!(!shares.is_empty(), "Expected method=share for DEV_PROJ_dev");
+    assert_eq!(client.resolve_conid("DEV_PROJ_dev").await.unwrap(), "3");
+    let conids = bde_conids.lock().await.clone();
+    assert!(
+        conids.iter().all(|(_, cid)| cid == "3"),
+        "All code_intel calls must route through DEV_PROJ_dev conid=3, got: {conids:?}"
+    );
+}

@@ -114,3 +114,9 @@ fn test_owtemplates_catalog() {
     let dal2_tpl = get_script_template("DalTwo").expect("DalTwo ScriptTemplate must exist");
     assert!(dal2_tpl.content.contains("Script Type: DAL"));
 }
+
+#[test]
+fn test_chart_component_lookup_registered() {
+    assert_eq!(lookup_root_component("chart"), Some((".cha", "chart")));
+    assert_eq!(lookup_root_component("DR_Chart"), Some((".cha", "chart")));
+}
