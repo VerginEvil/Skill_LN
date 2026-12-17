@@ -1,12 +1,20 @@
 use serde::{Deserialize, Serialize};
 
 use crate::datatypes::NativeDatatype;
+use super::common::{escape_xml_text, opt_text_tag, render_version_xml, wrap_cdata};
+use super::label::XML_DECL_STANDARD;
 
 pub const DEFAULT_80COL_GRID_BASE64: &str =
     "AQgBjDoBEwGMWwEZAYwsAR4BjF0BSwGMOgJLAYs6/yAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\
     ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\
     ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\
     ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=";
+
+pub const DEFAULT_132COL_GRID_BASE64: &str =
+    "/yAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\
+    ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\
+    ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\
+    ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReportInputFieldSpec {
@@ -75,20 +83,65 @@ fn default_special_len() -> usize {
     10
 }
 
+fn deserialize_layout_type<'de, D>(deserializer: D) -> Result<usize, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    match val {
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .map(|u| u as usize)
+            .ok_or_else(|| serde::de::Error::custom("invalid layout_type number")),
+        serde_json::Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "before.report" | "before_report" | "1" => Ok(1),
+            "header" | "page_header" | "page.header" | "2" => Ok(2),
+            "before.field" | "before_field" | "3" => Ok(3),
+            "detail" | "4" => Ok(4),
+            "after.field" | "after_field" | "5" => Ok(5),
+            "after.report" | "after_report" | "6" => Ok(6),
+            "footer" | "page_footer" | "page.footer" | "7" => Ok(7),
+            other => other
+                .parse::<usize>()
+                .map_err(|_| serde::de::Error::custom(format!("unknown layout_type '{other}'"))),
+        },
+        _ => Ok(default_layout_type()),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReportLayoutSpec {
-    #[serde(default = "default_layout_type")]
-    pub layout_type: usize, // 2 = page_header, 4 = detail, 6 = footer
+    #[serde(default = "default_layout_type", deserialize_with = "deserialize_layout_type")]
+    pub layout_type: usize, // 1 = before.report, 2 = header, 3 = before.field, 4 = detail, 5 = after.field, 6 = after.report, 7 = footer
     #[serde(default = "default_two")]
     pub rows: usize,
     #[serde(default = "default_cols")]
     pub columns: usize,
     #[serde(default = "default_expr_one")]
     pub output_expression: String,
+    #[serde(alias = "inputField", default)]
+    pub input_field: Option<String>,
+    #[serde(alias = "layoutText", default)]
+    pub layout_text: Option<String>,
     #[serde(default)]
     pub output_fields: Vec<ReportOutputFieldSpec>,
     #[serde(default)]
     pub specials: Vec<ReportSpecialSpec>,
+}
+
+impl Default for ReportLayoutSpec {
+    fn default() -> Self {
+        Self {
+            layout_type: default_layout_type(),
+            rows: default_two(),
+            columns: default_cols(),
+            output_expression: default_expr_one(),
+            input_field: None,
+            layout_text: None,
+            output_fields: Vec::new(),
+            specials: Vec::new(),
+        }
+    }
 }
 
 fn default_layout_type() -> usize {
@@ -133,25 +186,20 @@ pub fn generate_report_xml(
     default_version_id: &str,
     script_override: Option<&str>,
 ) -> String {
-    let desc = spec.description.as_deref().unwrap_or(&spec.code);
-    let ver = spec.version_id.as_deref().unwrap_or(default_version_id);
-    let app = spec.application.as_deref().unwrap_or(application);
-    let code = &spec.code;
+    let desc = escape_xml_text(spec.description.as_deref().unwrap_or(&spec.code));
+    let ver = escape_xml_text(spec.version_id.as_deref().unwrap_or(default_version_id));
+    let app = escape_xml_text(spec.application.as_deref().unwrap_or(application));
+    let code = escape_xml_text(&spec.code);
     let paper_width = spec.paper_width;
 
     let mut lines = Vec::new();
-    lines.push(r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#.to_string());
-    lines.push(r#"<DR_Report xmlns="http://www.infor.com/businessline/application/dr" version="1.0">"#.to_string());
+    lines.push(XML_DECL_STANDARD.to_string());
+    lines.push("<DR_Report>".to_string());
     lines.push(format!("  <description>{desc}</description>"));
     lines.push(format!("  <versionID>{ver}</versionID>"));
     lines.push("  <type>report</type>".to_string());
     lines.push(format!("  <name>{code}</name>"));
-    lines.push("  <Version>".to_string());
-    lines.push("    <ObjectID/><classID/><checkInLabel/><documentation/>".to_string());
-    lines.push("    <isExpired>no</isExpired>".to_string());
-    lines.push("    <isCheckedOutParallel>no</isCheckedOutParallel>".to_string());
-    lines.push("    <isCheckedOut>no</isCheckedOut>".to_string());
-    lines.push("  </Version>".to_string());
+    lines.push(format!("  {}", render_version_xml(None, "", "")));
     lines.push(format!("  <descriptionReference>{code}</descriptionReference>"));
     lines.push("  <SSRSDesignPresent>false</SSRSDesignPresent>".to_string());
 
@@ -173,13 +221,14 @@ pub fn generate_report_xml(
     };
 
     for f in input_fields {
-        let fname = &f.fieldname;
-        let dom = f.domain.as_deref().unwrap_or("tcdsca");
-        let dt = f.native_datatype.unwrap_or_else(|| NativeDatatype::from_str_hint(dom).as_u32());
+        let fname = escape_xml_text(&f.fieldname);
+        let raw_dom = f.domain.as_deref().unwrap_or("tcdsca");
+        let dom = escape_xml_text(raw_dom);
+        let dt = f.native_datatype.unwrap_or_else(|| NativeDatatype::from_str_hint(raw_dom).as_u32());
         let is_tbl = if f.is_table_field.unwrap_or(false) { "yes" } else { "no" };
         let s_seq = f.sort_sequence;
         let s_mode = f.sort_mode;
-        let lbl = f.label.as_deref().unwrap_or("");
+        let lbl = escape_xml_text(f.label.as_deref().unwrap_or(""));
 
         lines.push("  <InputField>".to_string());
         lines.push(format!("    <label>{lbl}</label>"));
@@ -198,16 +247,19 @@ pub fn generate_report_xml(
     let layouts: &[ReportLayoutSpec] = if spec.layouts.is_empty() {
         let dummy_name = &input_fields[0].fieldname;
         let dummy_dom = input_fields[0].domain.as_deref().unwrap_or("tcdsca");
+        let page_col = if paper_width >= 132 { paper_width - 15 } else { 65 };
         default_layouts = vec![
             ReportLayoutSpec {
                 layout_type: 2, // header
                 rows: 2,
                 columns: paper_width,
                 output_expression: "1".to_string(),
+                input_field: None,
+                layout_text: None,
                 output_fields: Vec::new(),
                 specials: vec![
                     ReportSpecialSpec { special_type: 8, label: "tcgen.h.date".to_string(), row: 1, col: 1, len: 10 },
-                    ReportSpecialSpec { special_type: 8, label: "tcgen.page".to_string(), row: 1, col: 65, len: 10 },
+                    ReportSpecialSpec { special_type: 8, label: "tcgen.page".to_string(), row: 1, col: page_col, len: 10 },
                 ],
             },
             ReportLayoutSpec {
@@ -215,6 +267,8 @@ pub fn generate_report_xml(
                 rows: 2,
                 columns: paper_width,
                 output_expression: "1".to_string(),
+                input_field: None,
+                layout_text: None,
                 output_fields: vec![
                     ReportOutputFieldSpec { print_expression: dummy_name.clone(), domain: Some(dummy_dom.to_string()), row: 1, col: 1, len: 30 }
                 ],
@@ -228,17 +282,29 @@ pub fn generate_report_xml(
 
     for (seq, lay) in layouts.iter().enumerate() {
         let seq_num = seq + 1;
+        let eff_cols = if lay.columns == 80 && paper_width > 80 && spec.layouts.is_empty() {
+            paper_width
+        } else {
+            lay.columns
+        };
+        let grid_b64 = lay.layout_text.as_deref().unwrap_or(
+            if eff_cols > 80 || paper_width > 80 && lay.columns > 80 {
+                DEFAULT_132COL_GRID_BASE64
+            } else {
+                DEFAULT_80COL_GRID_BASE64
+            },
+        );
         lines.push("  <Layout>".to_string());
         lines.push("    <PhysicalReportLayout>".to_string());
         lines.push("      <ReportLayoutText>".to_string());
-        lines.push(format!("        <content>{DEFAULT_80COL_GRID_BASE64}</content>"));
+        lines.push(format!("        <content>{}</content>", escape_xml_text(grid_b64)));
         lines.push("        <position>1</position>".to_string());
         lines.push("      </ReportLayoutText>".to_string());
 
         // Output fields
         for (of_pos, of) in lay.output_fields.iter().enumerate() {
-            let expr = &of.print_expression;
-            let dom = of.domain.as_deref().unwrap_or("tcdsca");
+            let expr = escape_xml_text(&of.print_expression);
+            let dom = escape_xml_text(of.domain.as_deref().unwrap_or("tcdsca"));
             let row = of.row;
             let col = of.col;
             let plen = of.len;
@@ -259,7 +325,7 @@ pub fn generate_report_xml(
         // Specials
         for (sp_pos, sp) in lay.specials.iter().enumerate() {
             let sp_type = sp.special_type;
-            let lbl = &sp.label;
+            let lbl = escape_xml_text(&sp.label);
             let row = sp.row;
             let col = sp.col;
             let slen = sp.len;
@@ -278,9 +344,9 @@ pub fn generate_report_xml(
         lines.push("    <positioningColumns>1</positioningColumns>".to_string());
         lines.push("    <extraNeed>0</extraNeed><newPage>false</newPage><lineFont>2</lineFont>".to_string());
         lines.push(format!("    <rows>{}</rows><columns>{}</columns>", lay.rows, lay.columns));
-        lines.push(format!("    <outputExpression>{}</outputExpression>", lay.output_expression));
+        lines.push(format!("    <outputExpression>{}</outputExpression>", escape_xml_text(&lay.output_expression)));
         lines.push(format!("    <sequence>{seq_num}</sequence>"));
-        lines.push("    <inputField/>".to_string());
+        lines.push(format!("    {}", opt_text_tag("inputField", lay.input_field.as_deref())));
         lines.push(format!("    <layoutType>{}</layoutType>", lay.layout_type));
         lines.push("  </Layout>".to_string());
     }
@@ -298,7 +364,7 @@ pub fn generate_report_xml(
     if let Some(s) = script {
         if !s.is_empty() {
             lines.push("  <Source>".to_string());
-            lines.push(format!("    <expression><![CDATA[{s}]]></expression>"));
+            lines.push(format!("    <expression>{}</expression>", wrap_cdata(s)));
             lines.push("    <sourceType>6</sourceType>".to_string());
             lines.push(format!("    <sourceName>{code}</sourceName>"));
             lines.push("  </Source>".to_string());

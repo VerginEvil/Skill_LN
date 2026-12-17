@@ -21,6 +21,7 @@ fn test_generate_table_xml() {
                 is_nullable: None,
                 active: Some(true),
                 facets: Default::default(),
+                ..Default::default()
             },
             TableFieldSpec {
                 name: "lino".to_string(),
@@ -35,6 +36,7 @@ fn test_generate_table_xml() {
                 is_nullable: None,
                 active: Some(true),
                 facets: Default::default(),
+                ..Default::default()
             },
         ],
         indices: vec![IndexSpec {
@@ -57,7 +59,9 @@ fn test_generate_table_xml() {
             multiplicity: Some("one_to_many".to_string()),
             from_columns: vec!["btno".to_string()],
             to_columns: vec!["emno".to_string()],
+            ..Default::default()
         }],
+        ..Default::default()
     };
 
     let xml = generate_table_xml(
@@ -102,6 +106,7 @@ fn test_generate_session_xml() {
             description: Some("Generate Billing".to_string()),
             position: Some("1".to_string()),
             sequence: Some("10".to_string()),
+            ..Default::default()
         }],
         fields: vec![SessionFormFieldSpec {
             name: "btno".to_string(),
@@ -112,8 +117,10 @@ fn test_generate_session_xml() {
             length: Some(10),
             zoom_program: None,
             zoom_return_field: None,
+            ..Default::default()
         }],
         script: Some("declaration: table ttxcmg011".to_string()),
+        ..Default::default()
     };
 
     let xml = generate_session_xml(
@@ -162,6 +169,7 @@ fn test_generate_domain_xml() {
             },
         ],
         facets: Default::default(),
+        ..Default::default()
     };
 
     let xml = generate_domain_xml(&spec, "B61O_a_ext", "EXTce01107");
@@ -199,6 +207,7 @@ fn test_generate_library_xml() {
         target: None,
         version_id: Some("B61O_a_ext".to_string()),
         script: Some("function extern long get_item() { return(0); }".to_string()),
+        ..Default::default()
     };
 
     let xml = generate_library_xml(&spec, "EXTce01107", "B61O_a_ext", Some("2026-01-01T00:00:00Z"));
@@ -222,6 +231,7 @@ fn test_generate_menu_xml() {
             choice_type: "session".to_string(),
             target: "txcmg0110m100".to_string(),
             description: Some("Billing Batch".to_string()),
+            ..Default::default()
         }],
     };
 
@@ -264,6 +274,7 @@ fn test_generate_report_xml() {
                 len: 10,
             }],
             specials: vec![],
+            ..Default::default()
         }],
         script: Some("detail.1: before.layout:".to_string()),
     };
@@ -294,7 +305,7 @@ fn test_generate_message_xml() {
     assert!(xml.contains("<DR_Message"));
     assert!(xml.contains("<name>txcmg0001</name>"));
     assert!(xml.contains("<severity>3</severity>"));
-    assert!(xml.contains("<text>Batch cannot be processed without approval.</text>"));
+    assert!(xml.contains("<MessageTranslation><language>2</language><description>Batch cannot be processed without approval.</description></MessageTranslation>"));
     assert!(xml.ends_with("</DR_Message>"));
 }
 
@@ -357,7 +368,7 @@ fn test_generate_additional_xml() {
     assert!(xml.contains("<DR_AdditionalFile"));
     assert!(xml.contains("<name>txcmgcfg</name>"));
     assert!(xml.contains("<keyword1>billing</keyword1>"));
-    assert!(xml.contains("<content><![CDATA[{\"mode\": \"auto\"}]]></content>"));
+    assert!(xml.contains("<FileString><position>1</position><base64EncodedString>eyJtb2RlIjogImF1dG8ifQ==</base64EncodedString></FileString>"));
     assert!(xml.ends_with("</DR_AdditionalFile>"));
 }
 
@@ -370,6 +381,7 @@ fn test_generate_business_object_xml() {
         application: Some("EXTce01107".to_string()),
         type_of_business_object: "document".to_string(),
         schema_version: "1.0".to_string(),
+        ..Default::default()
     };
 
     let xml = generate_business_object_xml(&spec, "EXTce01107", "B61O_a_ext", Some("2026-01-01T00:00:00Z"));
@@ -421,6 +433,7 @@ fn test_session_field_label_prefix_stripping_and_command_full_name() {
             description: Some("Export CSV".to_string()),
             position: None,
             sequence: None,
+            ..Default::default()
         }],
         fields: vec![
             SessionFormFieldSpec {
@@ -432,6 +445,7 @@ fn test_session_field_label_prefix_stripping_and_command_full_name() {
                 mandatory: None,
                 zoom_program: None,
                 zoom_return_field: None,
+                ..Default::default()
             },
             SessionFormFieldSpec {
                 name: "cwar".to_string(),
@@ -442,6 +456,7 @@ fn test_session_field_label_prefix_stripping_and_command_full_name() {
                 mandatory: None,
                 zoom_program: None,
                 zoom_return_field: None,
+                ..Default::default()
             },
             SessionFormFieldSpec {
                 name: "item".to_string(),
@@ -452,9 +467,11 @@ fn test_session_field_label_prefix_stripping_and_command_full_name() {
                 mandatory: None,
                 zoom_program: None,
                 zoom_return_field: None,
+                ..Default::default()
             },
         ],
         script: None,
+        ..Default::default()
     };
 
     let xml = generate_session_xml(&spec, "EXTce01108", "B61O_a_ext", None, None);

@@ -240,6 +240,7 @@ fn test_golden_domain_generator() {
             },
         ],
         facets: Default::default(),
+        ..Default::default()
     };
 
     let rust_xml = generate_domain_xml(&spec, "B61O_a_ext", "EXTce01107");
@@ -259,12 +260,14 @@ fn test_golden_menu_generator() {
                 choice_type: "session".to_string(),
                 target: "txcmg0110m100".to_string(),
                 description: Some("Billing Batch".to_string()),
+                ..Default::default()
             },
             MenuChoiceSpec {
                 position: 20,
                 choice_type: "menu".to_string(),
                 target: "txgld0000m002".to_string(),
                 description: Some("Sub Menu".to_string()),
+                ..Default::default()
             },
         ],
     };
@@ -282,6 +285,7 @@ fn test_golden_library_generator() {
         target: None,
         version_id: Some("B61O_a_ext".to_string()),
         script: Some("function extern long get_item() { return(0); }".to_string()),
+        ..Default::default()
     };
 
     let rust_xml = generate_library_xml(&spec, "EXTce01107", "B61O_a_ext", Some("1970-01-01T00:00:00Z"));
@@ -318,6 +322,7 @@ fn test_golden_report_generator() {
                     ReportSpecialSpec { special_type: 8, label: "tcgen.h.date".to_string(), row: 1, col: 1, len: 10 },
                     ReportSpecialSpec { special_type: 8, label: "tcgen.page".to_string(), row: 1, col: 65, len: 10 },
                 ],
+                ..Default::default()
             },
             ReportLayoutSpec {
                 layout_type: 4,
@@ -334,6 +339,7 @@ fn test_golden_report_generator() {
                     },
                 ],
                 specials: vec![],
+                ..Default::default()
             },
         ],
         script: Some("detail.1: before.layout:".to_string()),
@@ -364,6 +370,7 @@ fn test_golden_table_generator() {
                 is_nullable: Some(false),
                 active: Some(true),
                 facets: Default::default(),
+                ..Default::default()
             },
         ],
         indices: vec![
@@ -381,6 +388,7 @@ fn test_golden_table_generator() {
             },
         ],
         references: vec![],
+        ..Default::default()
     };
 
     let rust_xml = generate_table_xml(&spec, "EXTce01107", "B61O_a_ext", None, Some("1970-01-01T00:00:00Z"));
@@ -402,6 +410,7 @@ fn test_golden_session_generator() {
         form_commands: vec![],
         fields: vec![],
         script: None,
+        ..Default::default()
     };
 
     let rust_xml = generate_session_xml(&spec, "EXTce01107", "B61O_a_ext", None, Some("1970-01-01T00:00:00Z"));
@@ -417,6 +426,7 @@ fn test_golden_business_object_generator() {
         application: Some("EXTce01107".to_string()),
         type_of_business_object: "document".to_string(),
         schema_version: "1.0".to_string(),
+        ..Default::default()
     };
     let rust_xml = generate_business_object_xml(&spec, "EXTce01107", "B61O_a_ext", Some("1970-01-01T00:00:00Z"));
     let expected = concat!(
