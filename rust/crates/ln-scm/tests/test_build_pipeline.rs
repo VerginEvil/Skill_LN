@@ -548,3 +548,106 @@ fn test_parse_compile_response_basename_root_file_not_marked_as_include() {
     assert_eq!(res.warnings.len(), 1);
     assert!(!res.warnings[0].is_include);
 }
+
+#[tokio::test]
+async fn test_crdd_create_tables_prepare_end_activity_route_dev_and_reject_xml_faults() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let bde_conids: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_clone = share_targets.clone();
+    let conids_clone = bde_conids.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                share_clone.lock().await.push(req_line.to_string());
+                "<ConnectResponse><SessionID>s</SessionID><conid>9</conid></ConnectResponse>"
+            } else if req_line.contains("method=bdecall") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                let bde_m = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                conids_clone.lock().await.push((bde_m.clone(), conid));
+                if bde_m == "ConvertToRuntime" {
+                    // Contains "ok" in "Token"
+                    "<DR_TableResponse><DataArea><error><message>Token error in CRDD</message></error></DataArea></DR_TableResponse>"
+                } else if bde_m == "CreateTables" {
+                    // Contains "ok" in "bookkeeper"
+                    "<Fault><faultstring>Locked by bookkeeper</faultstring></Fault>"
+                } else if bde_m == "GetModifiedComponents" {
+                    "<CMLabelResponse><DataArea/></CMLabelResponse>"
+                } else if bde_m == "ValidateDevelopmentActivity" {
+                    "<DR_SolutionShowResponse><DataArea><result>VALID</result></DataArea></DR_SolutionShowResponse>"
+                } else {
+                    "<ok/>"
+                }
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_DEV [DEV_P]");
+    fs::create_dir_all(&act_dir).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_DEV [DEV_P]</name></projectDescription>").unwrap();
+    AdminFile::new().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    let crdd_ok = convert_to_runtime(&client, "table", "txabc001", "DEV_P", Some(&act_dir))
+        .await
+        .unwrap();
+    assert!(!crdd_ok, "convert_to_runtime must reject <error> XML fault containing 'ok'");
+
+    let ct_ok = create_tables(&client, "txabc001", "DEV_P", Some(&act_dir))
+        .await
+        .unwrap();
+    assert!(!ct_ok, "create_tables must reject <Fault> XML fault containing 'ok'");
+
+    let prep = prepare_end_activity(&client, &act_dir, "DEV_P", true)
+        .await
+        .unwrap();
+    assert!(prep.server_valid);
+
+    let shares = share_targets.lock().await.clone();
+    assert!(
+        !shares.is_empty(),
+        "Expected method=share for DEV_P_dev, got: {shares:?}"
+    );
+    assert_eq!(
+        client.resolve_conid("DEV_P_dev").await.unwrap(),
+        "9",
+        "DEV_P_dev must be cached in shared conids"
+    );
+    let recorded = bde_conids.lock().await.clone();
+    assert!(
+        recorded.iter().all(|(_, cid)| cid == "9"),
+        "ConvertToRuntime, CreateTables, and prepare_end_activity must route through DEV_P_dev conid=9, got: {recorded:?}"
+    );
+}
