@@ -135,12 +135,12 @@ fn test_validate_real_server_tbl_with_datatype_and_indexcolumn() {
 
     let tbl_path = act.join("tx").join("etable").join("cmg").join("cmg011.tbl");
     fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
-    let tbl_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>cmg011</name><Column><Audited>true</Audited><Mandatory>true</Mandatory><datatype><DatatypeReference><name>tfgld.btno</name><type>domain</type></DatatypeReference></datatype><label><LabelReference><name>txcmg011.btno</name><type>label</type></LabelReference></label><nativeDatatype>3</nativeDatatype><type>simple</type><name>btno</name></Column><Index><Active>true</Active><AllowDuplicates>false</AllowDuplicates><IndexColumn><sortingOrder>ascending</sortingOrder><column>btno</column><position>1</position></IndexColumn><name>1</name></Index></DR_Table>"#;
+    let tbl_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>cmg011</name><Column><isMandatory>true</isMandatory><datatype><nativeDatatype>3</nativeDatatype><name>tfgld.btno</name></datatype><descriptionReference>txcmg011.btno</descriptionReference><type>simple</type><name>btno</name></Column><Index><isActive>true</isActive><isUnique>true</isUnique><IndexColumn><sortingOrder>asc</sortingOrder><column>btno</column><position>1</position></IndexColumn><name>1</name></Index></DR_Table>"#;
     fs::write(&tbl_path, tbl_xml).unwrap();
 
     let ses_path = act.join("tx").join("esess").join("cmg").join("cmg0512m000.ses");
     fs::create_dir_all(ses_path.parent().unwrap()).unwrap();
-    let ses_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Session><name>cmg0512m000</name><toTable>txcmg011</toTable><FormField><fieldName>txcmg011.btno</fieldName></FormField></DR_Session>"#;
+    let ses_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Controller><name>cmg0512m000</name><ControllerTableRelationship><toTable>txcmg011</toTable></ControllerTableRelationship><Form><PhysicalFormLayout><FormField><fieldName>txcmg011.btno</fieldName></FormField></PhysicalFormLayout></Form></DR_Controller>"#;
     fs::write(&ses_path, ses_xml).unwrap();
 
     let mut af = AdminFile::new();
@@ -573,5 +573,165 @@ fn test_validator_l3_inherited_std_labels_and_sel_use_no_false_positives() {
     assert!(
         l3.is_empty(),
         "Expected 0 Layer 3 diagnostics for inherited gen.*/whgen.* labels and sel.use.whwmd530, got: {l3:?}"
+    );
+}
+
+#[test]
+fn test_layer2_checks_all_12_types_against_tde_schema_0640() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    // Generate all 12 valid component types via YAML compiler
+    let valid_yaml = r#"
+version_id: B61O_a_ext
+application: EXTce01107
+labels:
+  - { name: txcmg.lbl1, description: Label One }
+domains:
+  - { name: txcmg.dmn1, datatype: string, length: 20, description: Domain One }
+tables:
+  - code: txcmg011
+    description: Table One
+    module: cmg
+    fields:
+      - { name: btno, domain: tcmcs.long, type: long, mandatory: true }
+    indices:
+      - { id: 1, columns: [btno], primary_key: true }
+sessions:
+  - { code: txcmg0110m000, description: Session One, table: txcmg011 }
+libraries:
+  - { code: txcmgdll01, module: cmg, type: dll, description: Lib One }
+menus:
+  - code: txgld0000m001
+    module: gld
+    description: Menu One
+    choices:
+      - { position: 10, type: session, target: txcmg0110m000, description: Open }
+reports:
+  - { code: txcmg04010100, module: cmg, description: Report One }
+messages:
+  - { code: txcmg0001, description: Msg One, severity: "3", text: "Error" }
+questions:
+  - { code: txcmg0002, description: Qst One, severity: "2", domain: tcyesno, default_answer: yes, text: "Ok?" }
+functions:
+  - { code: txcmgf001, module: cmg, description: Fn One }
+additionals:
+  - { code: txcmgcfg, module: cmg, description: Add One, content: "{}" }
+business_objects:
+  - { code: txcmgbus01, module: cmg, description: Bus One }
+"#;
+    ln_model::compile_schema_to_tde(valid_yaml, act, true, Some("2026-01-01T00:00:00Z")).unwrap();
+
+    let ok_report = validate_activity(act, true, false);
+    let l2_diags: Vec<_> = ok_report.diagnostics.iter().filter(|d| d.layer == 2).collect();
+    assert!(
+        l2_diags.is_empty(),
+        "Expected 0 Layer 2 diagnostics for all 12 schema-true components, got: {l2_diags:?}"
+    );
+
+    // Inject invalid tags into remaining component types (.msg, .add, .bus, .fnc, .mnu, .lib)
+    fs::write(
+        act.join("tx/message/txcmg0001.msg"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Message><name>txcmg0001</name><MessageTranslation><language>2</language><text>Invalid tag</text></MessageTranslation></DR_Message>"#,
+    ).unwrap();
+    fs::write(
+        act.join("tx/additional/cmg/txcmgcfg.add"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_AdditionalFile><name>txcmgcfg</name><FileContent><content>bad</content></FileContent></DR_AdditionalFile>"#,
+    ).unwrap();
+    fs::write(
+        act.join("tx/businessobject/cmg/txcmgbus01.bus"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_BusinessObject><name>txcmgbus01</name><bogusBusField>x</bogusBusField></DR_BusinessObject>"#,
+    ).unwrap();
+    fs::write(
+        act.join("tx/function/cmg/txcmgf001.fnc"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Module><name>txcmgf001</name><bogusFncField>x</bogusFncField></DR_Module>"#,
+    ).unwrap();
+    fs::write(
+        act.join("tx/menu/gld/txgld0000m001.mnu"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Menu><name>txgld0000m001</name><bogusMenuField>x</bogusMenuField></DR_Menu>"#,
+    ).unwrap();
+    fs::write(
+        act.join("tx/library/cmg/txcmgdll01.lib"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Module><name>txcmgdll01</name><bogusLibField>x</bogusLibField></DR_Module>"#,
+    ).unwrap();
+
+    let bad_report = validate_activity(act, false, false);
+    let l2_msgs: Vec<String> = bad_report
+        .diagnostics
+        .iter()
+        .filter(|d| d.layer == 2)
+        .map(|d| d.message.clone())
+        .collect();
+    for needle in ["text", "content", "bogusBusField", "bogusFncField", "bogusMenuField", "bogusLibField"] {
+        assert!(
+            l2_msgs.iter().any(|m| m.contains(needle)),
+            "Expected Layer 2 schema inspection to catch '{needle}', got: {l2_msgs:?}"
+        );
+    }
+}
+
+#[test]
+fn test_layer4_audits_table_dal_scripts_in_dal2_mode() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    let tbl_dir = act.join("tx/table/cmg");
+    fs::create_dir_all(&tbl_dir).unwrap();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    // Script intentionally omits #include <bic_dal2> so only explicit mode="dal2" triggers DAL001/DAL005
+    let dal_script = "table ttxcmg011\nfunction extern long before.save.object(long mode)\n{\n\tmessage(\"forbidden ui in dal\")\n\tcommit.transaction()\n\treturn(0)\n}\n";
+    let tbl_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>txcmg011</name><Column><name>btno</name><datatype><nativeDatatype>3</nativeDatatype></datatype></Column><Index><name>1</name><IndexColumn><column>btno</column></IndexColumn></Index><DR_Module><Source><expression>{}</expression></Source></DR_Module></DR_Table>"#,
+        dal_script.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    );
+    fs::write(tbl_dir.join("txcmg011.tbl"), tbl_xml).unwrap();
+    let mut af = AdminFile::new();
+    af.after_create("tx/table/cmg/txcmg011.tbl");
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    let report = validate_activity(act, false, false);
+    let l4_msgs: Vec<String> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.layer == 4)
+        .map(|d| d.message.clone())
+        .collect();
+    assert!(
+        l4_msgs.iter().any(|m| m.contains("DAL001") || m.contains("DAL005") || m.contains("commit.transaction")),
+        "Expected Layer 4 to audit .tbl in dal2 mode and trigger DAL001/DAL005, got: {l4_msgs:?}"
+    );
+}
+
+#[test]
+fn test_layer3_honors_server_domains_on_report_input_fields() {
+    let tmp = tempdir().unwrap();
+    let act = tmp.path();
+    let rpt_dir = act.join("tx/report/cmg");
+    fs::create_dir_all(&rpt_dir).unwrap();
+    fs::write(act.join(".project"), "<projectDescription/>").unwrap();
+
+    let rpt_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Report><name>txcmg04010100</name><InputField><fieldname>txval</fieldname><domain>txcmg.srvdom</domain></InputField></DR_Report>"#;
+    fs::write(rpt_dir.join("txcmg04010100.rpt"), rpt_xml).unwrap();
+    let mut af = AdminFile::new();
+    af.after_create("tx/report/cmg/txcmg04010100.rpt");
+    af.save_to_path(&act.join(".admin")).unwrap();
+
+    // Offline without server_domains -> warns about unknown activity domain txcmg.srvdom
+    let offline_rep = validate_activity(act, false, false);
+    assert!(
+        offline_rep.warnings().iter().any(|d| d.layer == 3 && d.message.contains("txcmg.srvdom")),
+        "Expected offline warning for unknown txcmg.srvdom: {:?}",
+        offline_rep.warnings()
+    );
+
+    // Online with server_domains containing txcmg.srvdom -> no unknown domain warning
+    let mut v = ln_model::validator::ActivityValidator::new(act.to_path_buf(), false, false);
+    v.set_online_domains(["txcmg.srvdom".to_string()].into_iter().collect());
+    v.run();
+    assert!(
+        !v.report.diagnostics.iter().any(|d| d.layer == 3 && d.message.contains("txcmg.srvdom")),
+        "Expected server_domains to suppress unknown domain warning for txcmg.srvdom: {:?}",
+        v.report.diagnostics
     );
 }

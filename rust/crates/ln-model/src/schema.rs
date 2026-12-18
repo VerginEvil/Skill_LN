@@ -116,6 +116,9 @@ pub fn lookup_root_component(name_or_type: &str) -> Option<(&'static str, &'stat
             return Some((info.file_extension.as_str(), info.type_name.as_str()));
         }
     }
+    if name_or_type.eq_ignore_ascii_case("DR_Chart") || name_or_type.eq_ignore_ascii_case("chart") {
+        return Some((".cha", "chart"));
+    }
     None
 }
 

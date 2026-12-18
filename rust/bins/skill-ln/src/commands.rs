@@ -7,7 +7,7 @@ use ln_model::generators::{
     business_object::{generate_business_object_xml, BusinessObjectSpec},
     domain::{generate_domain_xml, DomainSpec},
     function::{generate_function_xml, FunctionSpec},
-    label::generate_label_xml,
+    label::{generate_label_xml_from_spec, LabelSpec},
     library::{generate_library_xml, LibrarySpec},
     menu::{generate_menu_xml, MenuSpec},
     message::{generate_message_xml, MessageSpec},
@@ -16,6 +16,7 @@ use ln_model::generators::{
     session::{generate_session_xml, SessionSpec},
     table::{generate_table_xml, TableSpec},
 };
+use ln_model::NativeDatatype;
 use ln_model::path_resolver::{resolve_tde_relative_path, split_component_name};
 use ln_scm::activity::{
     bootstrap_local_activity, clean_activity_components, clean_remote_activity,
@@ -107,6 +108,296 @@ fn merge_spec_defaults(
     serde_json::Value::Object(map)
 }
 
+fn normalize_u32_enum_str(val: &serde_json::Value, map: &[(&str, u32)]) -> Option<serde_json::Value> {
+    if val.is_u64() {
+        return Some(val.clone());
+    }
+    let s = val.as_str()?.trim().to_ascii_lowercase();
+    if let Ok(n) = s.parse::<u32>() {
+        return Some(serde_json::json!(n));
+    }
+    map.iter()
+        .find(|(k, _)| *k == s)
+        .map(|(_, v)| serde_json::json!(v))
+}
+
+fn normalize_component_spec(norm_type: &str, mut merged: serde_json::Value) -> (serde_json::Value, Option<String>) {
+    let mut extra_script: Option<String> = None;
+    let Some(obj) = merged.as_object_mut() else {
+        return (merged, extra_script);
+    };
+    match norm_type {
+        "label" => {
+            if let Some(c) = obj.remove("code") {
+                obj.entry("name").or_insert(c);
+            }
+            let inherited: Vec<(&str, serde_json::Value)> = ["context", "language", "height", "keyword", "length"]
+                .iter()
+                .filter_map(|&k| obj.get(k).cloned().map(|v| (k, v)))
+                .collect();
+            if let Some(vars) = obj.get_mut("variants").and_then(|v| v.as_array_mut()) {
+                for var in vars {
+                    if let Some(vm) = var.as_object_mut() {
+                        for (k, v) in &inherited {
+                            vm.entry(*k).or_insert_with(|| v.clone());
+                        }
+                    }
+                }
+            }
+        }
+        "domain" => {
+            if !obj.contains_key("native_datatype") {
+                if let Some(dt_val) = obj.get("datatype").or_else(|| obj.get("type")).cloned() {
+                    if let Some(n) = dt_val.as_u64() {
+                        obj.insert("native_datatype".into(), serde_json::json!(n));
+                    } else if let Some(s) = dt_val.as_str() {
+                        obj.insert(
+                            "native_datatype".into(),
+                            serde_json::json!(NativeDatatype::from_str_hint(s).as_u32()),
+                        );
+                    }
+                }
+            }
+            if !obj.contains_key("enums") {
+                if let Some(consts) = obj.remove("constants") {
+                    if let Some(arr) = consts.as_array() {
+                        let enums: Vec<serde_json::Value> = arr
+                            .iter()
+                            .enumerate()
+                            .map(|(i, item)| {
+                                let pos = (i + 1) * 10;
+                                if let Some(s) = item.as_str() {
+                                    serde_json::json!({
+                                        "name": s,
+                                        "description": s.replace('.', " "),
+                                        "position": pos
+                                    })
+                                } else {
+                                    item.clone()
+                                }
+                            })
+                            .collect();
+                        obj.insert("enums".into(), serde_json::Value::Array(enums));
+                    }
+                }
+            }
+            if let Some(v) = obj.get("alignment").cloned().and_then(|v| {
+                normalize_u32_enum_str(&v, &[("left", 1), ("right", 2), ("center", 3), ("proportional", 4), ("none", 5)])
+            }) {
+                obj.insert("alignment".into(), v);
+            }
+            if let Some(v) = obj.get("conversion").cloned().and_then(|v| {
+                normalize_u32_enum_str(&v, &[("uppercase", 1), ("lowercase", 2), ("capitalize", 3), ("none", 4)])
+            }) {
+                obj.insert("conversion".into(), v);
+            }
+            if let Some(v) = obj.get("roundingMethod").cloned().and_then(|v| {
+                normalize_u32_enum_str(&v, &[("down", 1), ("truncate", 1), ("up", 2), ("nearest", 3), ("normal", 4)])
+            }) {
+                obj.insert("roundingMethod".into(), v);
+            }
+            if let Some(v) = obj.get("divideFactor").cloned().and_then(|v| normalize_u32_enum_str(&v, &[])) {
+                obj.insert("divideFactor".into(), v);
+            }
+        }
+        "table" => {
+            extra_script = obj
+                .get("dal_code")
+                .or_else(|| obj.get("script"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            if let Some(fields) = obj.get_mut("fields").and_then(|v| v.as_array_mut()) {
+                for fval in fields {
+                    if let Some(fobj) = fval.as_object_mut() {
+                        if let Some(len) = fobj.get("length").cloned() {
+                            fobj.entry("display_length").or_insert(len);
+                        }
+                        if !fobj.contains_key("native_datatype") {
+                            if let Some(dt_s) = fobj.get("datatype").and_then(|v| v.as_str()) {
+                                fobj.insert(
+                                    "native_datatype".into(),
+                                    serde_json::json!(NativeDatatype::from_str_hint(dt_s).as_u32()),
+                                );
+                            }
+                        }
+                        if let Some(comb) = fobj.get_mut("combined").and_then(|v| v.as_array_mut()) {
+                            for (idx, c) in comb.iter_mut().enumerate() {
+                                if let Some(s) = c.as_str() {
+                                    *c = serde_json::json!({ "column": s, "position": idx + 1 });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(indices) = obj.get_mut("indices").and_then(|v| v.as_array_mut()) {
+                for (idx, ival) in indices.iter_mut().enumerate() {
+                    if let Some(iobj) = ival.as_object_mut() {
+                        if !iobj.contains_key("id") {
+                            let id_val = iobj
+                                .get("number")
+                                .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+                                .unwrap_or_else(|| (idx + 1).to_string());
+                            iobj.insert("id".into(), serde_json::json!(id_val));
+                        }
+                        if let Some(v) = iobj.get("is_primary_key").cloned() {
+                            iobj.entry("primary_key").or_insert(v);
+                        }
+                        if let Some(v) = iobj.get("is_unique").cloned() {
+                            iobj.entry("unique").or_insert(v);
+                        }
+                        if let Some(cols) = iobj.get_mut("columns").and_then(|v| v.as_array_mut()) {
+                            for c in cols {
+                                if let Some(s) = c.as_str() {
+                                    *c = serde_json::json!({ "column": s });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "session" => {
+            if !obj.contains_key("table") {
+                if let Some(mt) = obj.get("main_table").cloned() {
+                    obj.insert("table".into(), mt);
+                }
+            }
+            if let Some(stype) = obj.get("type").and_then(|v| v.as_str()).map(|s| s.to_ascii_lowercase()) {
+                let (wt, st) = match stype.as_str() {
+                    "maintain_details" | "satellite" => (1, 1),
+                    "mmt_controller" => (3, 1),
+                    "display" => (1, 2),
+                    "process" => (1, 3),
+                    "print" => (1, 4),
+                    _ => (2, 1),
+                };
+                obj.entry("window_type").or_insert_with(|| serde_json::json!(wt));
+                obj.entry("sub_type").or_insert_with(|| serde_json::json!(st));
+            }
+            for key in ["satellites", "reports", "synchronized_children"] {
+                if let Some(arr) = obj.get_mut(key).and_then(|v| v.as_array_mut()) {
+                    for item in arr {
+                        if let Some(s) = item.as_str() {
+                            *item = serde_json::json!({ "code": s });
+                        } else if let Some(m) = item.as_object_mut() {
+                            if !m.contains_key("code") {
+                                if let Some(alt) = m
+                                    .get("report")
+                                    .or_else(|| m.get("session"))
+                                    .or_else(|| m.get("name"))
+                                    .cloned()
+                                {
+                                    m.insert("code".into(), alt);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = obj.get_mut("form_groups").and_then(|v| v.as_array_mut()) {
+                for (idx, g) in arr.iter_mut().enumerate() {
+                    if let Some(m) = g.as_object_mut() {
+                        if !m.contains_key("group_id") && !m.contains_key("groupID") && !m.contains_key("group_number") {
+                            m.insert("group_id".into(), serde_json::json!(idx + 1));
+                        }
+                        if !m.contains_key("groupHeader") && !m.contains_key("group_header") {
+                            if let Some(hdr) = m.get("description").or_else(|| m.get("header")).cloned() {
+                                m.insert("groupHeader".into(), hdr);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = obj.get_mut("form_commands").and_then(|v| v.as_array_mut()) {
+                for c in arr {
+                    if let Some(m) = c.as_object_mut() {
+                        if !m.contains_key("function") {
+                            if let Some(t) = m.get("target").cloned() {
+                                m.insert("function".into(), t);
+                            }
+                        }
+                        if !m.contains_key("label_code") {
+                            if let Some(l) = m.get("label").cloned() {
+                                m.insert("label_code".into(), l);
+                            }
+                        }
+                        if let Some(ct) = m.get("command_type").and_then(|v| v.as_str()).map(|s| s.to_ascii_lowercase()) {
+                            let code = match ct.as_str() {
+                                "session" => "2",
+                                "menu" => "3",
+                                _ => "1",
+                            };
+                            m.entry("type").or_insert_with(|| serde_json::json!(code));
+                        }
+                    }
+                }
+            }
+        }
+        "report" => {
+            if let Some(arr) = obj.get_mut("input_fields").and_then(|v| v.as_array_mut()) {
+                for f in arr {
+                    if let Some(m) = f.as_object_mut() {
+                        if !m.contains_key("fieldname") {
+                            if let Some(n) = m.get("name").cloned() {
+                                m.insert("fieldname".into(), n);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(arr) = obj.get_mut("layouts").and_then(|v| v.as_array_mut()) {
+                for l in arr {
+                    if let Some(m) = l.as_object_mut() {
+                        if !m.contains_key("layout_type") {
+                            if let Some(t) = m.get("type").cloned() {
+                                m.insert("layout_type".into(), t);
+                            }
+                        }
+                        if !m.contains_key("layout_text") && !m.contains_key("layoutText") {
+                            if let Some(t) = m.get("text").cloned() {
+                                m.insert("layout_text".into(), t);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "menu" => {
+            if !obj.contains_key("choices") {
+                if let Some(items) = obj.remove("items") {
+                    obj.insert("choices".into(), items);
+                }
+            }
+            let top_flib = obj.get("filter_library").cloned();
+            let top_ffn = obj.get("filter_function").cloned();
+            if let Some(arr) = obj.get_mut("choices").and_then(|v| v.as_array_mut()) {
+                for c in arr {
+                    if let Some(m) = c.as_object_mut() {
+                        if !m.contains_key("position") {
+                            if let Some(seq) = m.get("sequence").cloned() {
+                                m.insert("position".into(), seq);
+                            }
+                        }
+                        if let Some(ref fl) = top_flib {
+                            if !m.contains_key("filter_library") && !m.contains_key("filterLibrary") {
+                                m.insert("filter_library".into(), fl.clone());
+                            }
+                        }
+                        if let Some(ref ff) = top_ffn {
+                            if !m.contains_key("filter_function") && !m.contains_key("filterFunction") {
+                                m.insert("filter_function".into(), ff.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    (merged, extra_script)
+}
+
 /// Generates a Single-XML TDE component for any of the 12 component types and optionally writes + registers `.admin`.
 pub(crate) fn create_single_xml_component(
     act_dir: &Path,
@@ -122,12 +413,13 @@ pub(crate) fn create_single_xml_component(
     }
     .to_string();
     let (app, ver) = infer_app_and_version(act_dir);
-    let merged = merge_spec_defaults(code, desc, spec_val);
+    let raw_merged = merge_spec_defaults(code, desc, spec_val);
+    let (merged, extra_script) = normalize_component_spec(&norm_type, raw_merged);
 
     let (ext, xml) = match norm_type.as_str() {
         "table" => {
             let spec: TableSpec = serde_json::from_value(merged)?;
-            (".tbl", generate_table_xml(&spec, &app, &ver, None, None))
+            (".tbl", generate_table_xml(&spec, &app, &ver, extra_script.as_deref(), None))
         }
         "session" => {
             let spec: SessionSpec = serde_json::from_value(merged)?;
@@ -146,8 +438,8 @@ pub(crate) fn create_single_xml_component(
             (".mnu", generate_menu_xml(&spec, &app, &ver, None))
         }
         "label" => {
-            let len = merged.get("length").and_then(|v| v.as_u64()).map(|n| n as usize);
-            (".lbl", generate_label_xml(code, desc, &ver, &app, len, None))
+            let spec: LabelSpec = serde_json::from_value(merged)?;
+            (".lbl", generate_label_xml_from_spec(&spec, &ver, &app, None))
         }
         "message" => {
             let spec: MessageSpec = serde_json::from_value(merged)?;
@@ -1011,6 +1303,7 @@ fn dispatch_command_boxed<'a>(
         | Commands::Menu { .. }
         | Commands::Component { .. }
         | Commands::Pipeline { .. }
+        | Commands::Label { .. }
         | Commands::Message { .. }
         | Commands::Question { .. }
         | Commands::Function { .. }
@@ -1899,7 +2192,7 @@ async fn exec_project_scm(
                 if let Some(ref d) = dir_opt {
                     discover_dirty_components(d)
                         .iter()
-                        .any(|c| c.name.eq_ignore_ascii_case(&name))
+                        .any(|c| c.comp_type.eq_ignore_ascii_case(&comp_type) && c.name.eq_ignore_ascii_case(&name))
                 } else {
                     true
                 }
@@ -2336,43 +2629,72 @@ async fn exec_model_build(
             println!("[SUCCESS] Pipeline completed for '{}'.", spec);
         }
 
-        Commands::Message { code, severity, text, activity } => {
+        Commands::Label {
+            code,
+            description,
+            context,
+            language,
+            height,
+            length,
+            keyword,
+            activity,
+        } => {
+            let act_path = PathBuf::from(&activity);
+            let (app, ver) = infer_app_and_version(&act_path);
+            let spec = LabelSpec {
+                name: code.clone(),
+                description: description.unwrap_or_else(|| code.clone()),
+                length,
+                context,
+                language,
+                height,
+                keyword,
+                variants: Vec::new(),
+                version_id: Some(ver.clone()),
+                application: Some(app.clone()),
+            };
+            let xml = generate_label_xml_from_spec(&spec, &ver, &app, None);
+            let saved = write_generated_tde_file(&act_path, "label", &code, ".lbl", &xml)?;
+            println!("[SUCCESS] Generated label Single-XML at: {:?}", saved);
+        }
+
+        Commands::Message { code, severity, language, text, description, activity } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let spec = MessageSpec {
                 code: code.clone(),
-                description: Some(text.clone().unwrap_or_else(|| code.clone())),
+                description: description.or_else(|| text.clone()).or_else(|| Some(code.clone())),
                 version_id: Some(ver.clone()),
                 application: Some(app.clone()),
                 severity,
                 text,
-                language: 2,
+                language,
             };
             let xml = generate_message_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "message", &code, ".msg", &xml)?;
             println!("[SUCCESS] Generated message Single-XML at: {:?}", saved);
         }
 
-        Commands::Question { code, domain, text, activity } => {
+        Commands::Question { code, domain, severity, default_answer, language, text, description, activity } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let spec = QuestionSpec {
                 code: code.clone(),
-                description: Some(text.clone().unwrap_or_else(|| code.clone())),
+                description: description.or_else(|| text.clone()).or_else(|| Some(code.clone())),
                 version_id: Some(ver.clone()),
                 application: Some(app.clone()),
-                severity: "2".to_string(),
+                severity,
                 domain: domain.unwrap_or_else(|| "tcyesno".to_string()),
-                default_answer: "yes".to_string(),
+                default_answer,
                 text,
-                language: 2,
+                language,
             };
             let xml = generate_question_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "question", &code, ".qst", &xml)?;
             println!("[SUCCESS] Generated question Single-XML at: {:?}", saved);
         }
 
-        Commands::Function { code, script_file, activity } => {
+        Commands::Function { code, description, script_file, activity } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let script = match script_file {
@@ -2381,7 +2703,7 @@ async fn exec_model_build(
             };
             let spec = FunctionSpec {
                 code: code.clone(),
-                description: Some(code.clone()),
+                description: description.or_else(|| Some(code.clone())),
                 version_id: Some(ver.clone()),
                 application: Some(app.clone()),
                 script,
@@ -2391,7 +2713,15 @@ async fn exec_model_build(
             println!("[SUCCESS] Generated include function Single-XML at: {:?}", saved);
         }
 
-        Commands::Additional { code, content_file, activity } => {
+        Commands::Additional {
+            code,
+            description,
+            keyword1,
+            keyword2,
+            keyword3,
+            content_file,
+            activity,
+        } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let content = match content_file {
@@ -2400,32 +2730,36 @@ async fn exec_model_build(
             };
             let spec = AdditionalFileSpec {
                 code: code.clone(),
-                description: Some(code.clone()),
+                description: description.or_else(|| Some(code.clone())),
                 version_id: Some(ver.clone()),
                 application: Some(app.clone()),
                 content,
-                keyword1: None,
-                keyword2: None,
-                keyword3: None,
+                keyword1,
+                keyword2,
+                keyword3,
             };
             let xml = generate_additional_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "additional", &code, ".add", &xml)?;
             println!("[SUCCESS] Generated additional file Single-XML at: {:?}", saved);
         }
 
-        Commands::Report { code, paper_width, activity } => {
+        Commands::Report { code, paper_width, description, script_file, activity } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let width = paper_width.parse::<usize>().unwrap_or(132);
+            let script = match script_file {
+                Some(p) => Some(std::fs::read_to_string(&p)?),
+                None => None,
+            };
             let spec = ReportSpec {
                 code: code.clone(),
-                description: Some(code.clone()),
+                description: description.or_else(|| Some(code.clone())),
                 version_id: Some(ver.clone()),
                 application: Some(app.clone()),
                 paper_width: width,
                 input_fields: Vec::new(),
                 layouts: Vec::new(),
-                script: None,
+                script,
             };
             let xml = generate_report_xml(&spec, &app, &ver, None);
             let saved = write_generated_tde_file(&act_path, "report", &code, ".rpt", &xml)?;

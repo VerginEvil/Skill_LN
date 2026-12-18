@@ -1,5 +1,6 @@
 pub mod additional;
 pub mod business_object;
+pub mod common;
 pub mod domain;
 pub mod function;
 pub mod label;
@@ -13,6 +14,7 @@ pub mod table;
 
 pub use additional::*;
 pub use business_object::*;
+pub use common::*;
 pub use domain::*;
 pub use function::*;
 pub use label::*;

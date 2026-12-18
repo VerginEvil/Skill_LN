@@ -164,3 +164,108 @@ pub fn parse_xml_to_tree(xml: &str) -> Result<SimpleXmlNode, String> {
 
     Err("Empty XML document".to_string())
 }
+
+/// Inspects a BDE response payload via structured XML parsing and returns `Some(fault_message)`
+/// when a server fault, error, exception, or rejection status is detected.
+pub fn extract_xml_fault(resp_xml: &str) -> Option<String> {
+    let trimmed = resp_xml.trim();
+    if trimmed.is_empty() {
+        return Some("Empty XML response from server".to_string());
+    }
+    if !trimmed.starts_with('<') {
+        if trimmed.eq_ignore_ascii_case("ok") || trimmed.eq_ignore_ascii_case("success") {
+            return None;
+        }
+        return Some(trimmed.to_string());
+    }
+
+    let tree = match parse_xml_to_tree(trimmed) {
+        Ok(t) => t,
+        Err(e) => return Some(format!("Invalid XML response from server: {e}")),
+    };
+
+    find_node_fault(&tree)
+}
+
+fn find_node_fault(node: &SimpleXmlNode) -> Option<String> {
+    let tag_lower = node.tag.to_ascii_lowercase();
+    let count_zero = node
+        .attr("count")
+        .is_some_and(|v| v.trim() == "0");
+
+    if !count_zero
+        && matches!(
+            tag_lower.as_str(),
+            "error"
+                | "fault"
+                | "exception"
+                | "bdeexecutionerror"
+                | "jcabderesultexception"
+                | "faultstring"
+                | "faultcode"
+        )
+    {
+        return Some(extract_fault_text(node));
+    }
+
+    if tag_lower == "message" {
+        let is_err_attr = ["type", "severity", "level"].iter().any(|k| {
+            node.attr(k).is_some_and(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "error" | "fatal" | "fail" | "exception"
+                )
+            })
+        });
+        if is_err_attr {
+            return Some(extract_fault_text(node));
+        }
+    }
+
+    if matches!(tag_lower.as_str(), "result" | "status") {
+        let val = node.text.trim().to_ascii_lowercase();
+        if matches!(
+            val.as_str(),
+            "error" | "failed" | "fail" | "fault" | "false" | "nok" | "rejected" | "0"
+        ) || val.starts_with("error:")
+            || val.starts_with("fail:")
+        {
+            return Some(extract_fault_text(node));
+        }
+    }
+
+    if tag_lower == "success" {
+        let val = node.text.trim().to_ascii_lowercase();
+        if matches!(val.as_str(), "false" | "no" | "0" | "error" | "failed") {
+            return Some(extract_fault_text(node));
+        }
+    }
+
+    if node
+        .attr("isError")
+        .or_else(|| node.attr("error"))
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true") || v.trim() == "1")
+    {
+        return Some(extract_fault_text(node));
+    }
+
+    for child in &node.children {
+        if let Some(msg) = find_node_fault(child) {
+            return Some(msg);
+        }
+    }
+
+    None
+}
+
+fn extract_fault_text(node: &SimpleXmlNode) -> String {
+    node.find_text("message")
+        .or_else(|| node.find_text("description"))
+        .or_else(|| node.find_text("faultstring"))
+        .or_else(|| {
+            let t = node.text.trim();
+            (!t.is_empty()).then_some(t)
+        })
+        .unwrap_or(node.tag.as_str())
+        .to_string()
+}

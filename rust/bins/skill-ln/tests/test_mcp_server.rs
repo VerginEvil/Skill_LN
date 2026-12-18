@@ -874,3 +874,287 @@ async fn test_mcp_stdio_session_pool_reuses_conid_hot_swaps_token_and_disconnect
         assert!(s.disconnect_calls >= 2, "EOF shutdown must disconnect primary and shared conids, got {}", s.disconnect_calls);
     }
 }
+
+#[tokio::test]
+async fn test_mcp_create_component_core5_rich_authoring() {
+    let td = tempfile::tempdir().unwrap();
+    let act_dir = td.path().join("dev_act1");
+    std::fs::create_dir_all(&act_dir).unwrap();
+    std::fs::write(
+        act_dir.join(".project"),
+        "<projectDescription><name>dev_act1 [EXTce01108]</name></projectDescription>",
+    )
+    .unwrap();
+    AdminFile::default().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let rich_cases = vec![
+        (
+            "label",
+            "txcmg.richlbl",
+            "lbl",
+            json!({
+                "context": 10,
+                "language": 2,
+                "height": 2,
+                "length": 20,
+                "keyword": "KWD",
+                "variants": [
+                    { "length": 10, "context": 1, "description": "Short Lbl" },
+                    { "length": 30, "context": 2, "description": "Long & Detailed" }
+                ]
+            }),
+            vec!["<context>1</context>", "<context>2</context>", "<height>2</height>", "<keyword>KWD</keyword>", "<description>Long &amp; Detailed</description>"],
+        ),
+        (
+            "domain",
+            "txcmg.amt",
+            "dmn",
+            json!({
+                "datatype": "numeric",
+                "length": 15,
+                "totalDigits": 15,
+                "fractionDigits": 4,
+                "range": "0..99999999999.9999",
+                "rangeMessage": "txcmg0001",
+                "displayFormat": "ZZZ,ZZZ,ZZ9.9999",
+                "internalFormat": "99999999999V9999",
+                "alignment": "right",
+                "conversion": "none",
+                "roundingMethod": "normal",
+                "divideFactor": 1
+            }),
+            vec!["<Facet><value>15</value><type>totalDigits</type></Facet>", "<Facet><value>4</value><type>fractionDigits</type></Facet>", "<rangeMessage>txcmg0001</rangeMessage>", "<alignment>2</alignment>"],
+        ),
+        (
+            "table",
+            "txcmg101",
+            "tbl",
+            json!({
+                "has_dal": false,
+                "fields": [
+                    {
+                        "name": "btno",
+                        "domain": "txcmg.amt",
+                        "is_primary_key": true,
+                        "is_unique": true,
+                        "display_length": 12,
+                        "columnDepth": 1
+                    },
+                    {
+                        "name": "cwar",
+                        "domain": "tccwar",
+                        "combined": ["btno"]
+                    }
+                ],
+                "indices": [
+                    { "number": 1, "columns": ["btno"], "is_unique": true, "is_primary_key": true }
+                ],
+                "references": [
+                    {
+                        "to_table": "tcibd001",
+                        "companyField": "txcmg101.comp",
+                        "from_columns": ["cwar"],
+                        "to_columns": ["cwar"]
+                    }
+                ]
+            }),
+            vec!["<companyField>txcmg101.comp</companyField>", "<isPrimaryKey>true</isPrimaryKey>", "<isUnique>true</isUnique>", "<ColumnRelationship>", "<column>btno</column>", "<descriptionReference>txcmg101.btno</descriptionReference>"],
+        ),
+        (
+            "session",
+            "txcmg1101m000",
+            "ses",
+            json!({
+                "type": "display",
+                "main_table": "txcmg101",
+                "form_groups": [
+                    { "name": "grp1", "description": "Header Group" }
+                ],
+                "fields": [
+                    { "name": "txcmg101.btno", "sequence": 1, "form_group": "grp1", "mandatory": true }
+                ],
+                "form_commands": [
+                    { "name": "cmd_ok", "label": "txcmg.richlbl", "command_type": "function", "target": "exec.ok" }
+                ],
+                "reports": [
+                    { "report": "rtxcmg110111000", "group": 1 }
+                ],
+                "synchronized_children": [
+                    { "session": "txcmg1102m000" }
+                ]
+            }),
+            vec!["<subType>2</subType>", "<FormGroup>", "<groupHeader>Header Group</groupHeader>", "<FormCommand>", "<ControllerReportRelationship>", "<ControllerSynchronizedChildRelationship>"],
+        ),
+        (
+            "report",
+            "rtxcmg110111000",
+            "rpt",
+            json!({
+                "paper_width": 132,
+                "input_fields": [
+                    { "name": "txcmg101.btno", "domain": "txcmg.amt" }
+                ],
+                "layouts": [
+                    { "type": "before.field", "input_field": "txcmg101.btno", "text": "Batch:" }
+                ]
+            }),
+            vec!["<inputField>txcmg101.btno</inputField>"],
+        ),
+        (
+            "menu",
+            "txcmg1000m00",
+            "mnu",
+            json!({
+                "filter_library": "txcmg0001lib",
+                "filter_function": "filter.menu",
+                "items": [
+                    { "sequence": 1, "type": "session", "target": "txcmg1101m000", "description": "Maintain" }
+                ]
+            }),
+            vec!["<filterLibrary>txcmg0001lib</filterLibrary>", "<filterFunction>filter.menu</filterFunction>"],
+        ),
+    ];
+
+    for (ctype, code, ext, spec, expected_snippets) in rich_cases {
+        let res = execute_tool(
+            "ln_create_component",
+            &json!({
+                "type": ctype,
+                "code": code,
+                "description": format!("Rich {}", code),
+                "activity": act_dir.to_string_lossy(),
+                "spec": spec
+            }),
+        )
+        .await;
+        assert_eq!(res["isError"], false, "ln_create_component failed for {}: {:?}", ctype, res);
+
+        let rel = resolve_tde_relative_path(ctype, code, ext).unwrap();
+        let full = act_dir.join(&rel);
+        let content = std::fs::read_to_string(&full).unwrap();
+        for snip in expected_snippets {
+            assert!(
+                content.contains(snip),
+                "Expected snippet '{}' in {} XML:\n{}",
+                snip,
+                ctype,
+                content
+            );
+        }
+        if ctype == "table" {
+            assert!(!content.contains("<DR_Module>"), "has_dal: false must omit <DR_Module>");
+            assert!(!content.contains("txtx"), "Must not double tx prefix: {}", content);
+        }
+        if ctype == "report" {
+            assert!(!content.contains("<Source>"), "report without script must omit <Source>");
+        }
+        if ctype == "session" {
+            let form_pos = content.find("<Form>").unwrap();
+            let form_end = content.find("</Form>").unwrap();
+            let cmd_pos = content.find("<FormCommand>").unwrap();
+            assert!(cmd_pos > form_pos && cmd_pos < form_end, "<FormCommand> must be inside <Form>");
+        }
+
+        let insp = ln_model::inspector::inspect_unknown_nodes_with_log_path(&content, ext, None)
+            .expect("inspector succeeds");
+        assert!(
+            insp.is_empty(),
+            "Schema unmapped packets for {}: {:?}",
+            ctype,
+            insp
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_ln_checkout_component_does_not_pass_comment_as_base_vrc() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured_checkout_xml: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let cap_clone = captured_checkout_xml.clone();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let cap = cap_clone.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let req_line = raw.lines().next().unwrap_or("");
+                let query = req_line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|u| u.split_once('?').map(|(_, q)| q))
+                    .unwrap_or("");
+                let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let mut params = form_decode(query);
+                params.extend(form_decode(body));
+                let method = params.get("method").map(String::as_str).unwrap_or("");
+
+                let resp_xml = match method {
+                    "ping" => "pong".to_string(),
+                    "connect" | "share" => "<ConnectResponse><SessionID>s</SessionID><conid>2</conid></ConnectResponse>".to_string(),
+                    "disconnect" => "<DisconnectResponse/>".to_string(),
+                    "bdecall" => {
+                        let bde_m = params.get("bdemethod").map(String::as_str).unwrap_or("");
+                        if bde_m == "CheckOut" {
+                            *cap.lock().unwrap() = body.to_string();
+                            "<DR_TableResponse><DataArea><DR_Table><name>tcibd001</name><versionID>B61O_a_ext</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                        } else {
+                            "<ok/>".to_string()
+                        }
+                    }
+                    _ => "<ok/>".to_string(),
+                };
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp_xml.len(),
+                    resp_xml
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let act_dir = dir.path().join("act1 [PROJ_1]");
+    std::fs::create_dir_all(act_dir.join("tc/table/ibd")).unwrap();
+    let mut bucket = ln_eclipse_compat::PropertyBucket::new();
+    bucket.set_property("ApplicationRelease", "B61O_a_ext", "", "");
+    bucket.set_property("Label", "uuid-cko-1", "", "");
+    bucket.set_property("TaskName", "act1", "", "");
+    bucket.set_property("DevelopmentTimeRepositoryAddress", "PROJ_1_dev", "", "");
+    let idx = dir.path().join(".metadata/.plugins/org.eclipse.core.resources/.projects/act1 [PROJ_1]/.indexes/properties.index");
+    bucket.save_to_path(&idx).unwrap();
+
+    let res = execute_tool(
+        "ln_checkout_component",
+        &json!({
+            "type": "table",
+            "name": "tcibd001",
+            "activity": act_dir.to_string_lossy(),
+            "project": "PROJ_1",
+            "comment": "my checkout note",
+            "endpoint": format!("http://{}", addr),
+            "access_token": "tok-mcp",
+            "workspace": dir.path().to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res["isError"], false, "ln_checkout_component failed: {:?}", res);
+    let req_xml = captured_checkout_xml.lock().unwrap().clone();
+    assert!(
+        req_xml.contains("<versionID>B61O_a_ext</versionID>"),
+        "CheckOut must use resolved base_vrc, got: {req_xml}"
+    );
+    assert!(
+        !req_xml.contains("<versionID>my checkout note</versionID>"),
+        "CheckOut must NEVER pass comment into <versionID>, got: {req_xml}"
+    );
+}
