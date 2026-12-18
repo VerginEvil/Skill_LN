@@ -537,9 +537,9 @@ def check_parity(
 
     tools_list = schema_data.get("tools", [])
     tool_count = schema_data.get("tool_count")
-    if tool_count != 33 or len(tools_list) != 33:
+    if tool_count != 34 or len(tools_list) != 34:
         errors.append(
-            f"Expected 33 exported MCP tools, got tool_count={tool_count!r}, len(tools)={len(tools_list)}."
+            f"Expected 34 exported MCP tools, got tool_count={tool_count!r}, len(tools)={len(tools_list)}."
         )
 
     rs_tools = set()
@@ -821,8 +821,8 @@ def run_unit_tests(
                 return False
             try:
                 parsed = json.loads(p_schema.stdout)
-                if parsed.get("tool_count") != 33:
-                    print(f"[FAIL] export-mcp-schema returned tool_count={parsed.get('tool_count')!r}, expected 33")
+                if parsed.get("tool_count") != 34:
+                    print(f"[FAIL] export-mcp-schema returned tool_count={parsed.get('tool_count')!r}, expected 34")
                     return False
             except json.JSONDecodeError as e:
                 print(f"[FAIL] export-mcp-schema emitted invalid JSON: {e}")

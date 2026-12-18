@@ -885,3 +885,125 @@ async fn test_put_component_surfaces_dr_create_and_checkout_receipt_failures() {
         &["DR_Table.DR_Create", "DR_Table.CheckOut"]
     );
 }
+
+#[tokio::test]
+async fn test_checkin_precondition_blocks_readonly_and_not_checked_out() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let hit_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hit_clone = hit_count.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            hit_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_CI [PROJ_CI]");
+    let tbl_path = act_dir.join("tx/table/abc/txabc201.tbl");
+    fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_CI [PROJ_CI]</name></projectDescription>").unwrap();
+    fs::write(&tbl_path, "<DR_Table><name>txabc201</name></DR_Table>").unwrap();
+
+    // 1. OS Read-Only file must be rejected before any server call
+    set_file_readonly(&tbl_path, true).unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/abc/txabc201.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let err_ro = checkin_component(&client, "table", "txabc201", &act_dir, "PROJ_CI", "ci", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(err_ro, ScmError::ReadOnlyComponent(_)), "Expected ReadOnlyComponent, got: {err_ro}");
+    assert_eq!(hit_count.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // 2. Writable file that is NOT checked out / created in .admin must also be rejected before any server call
+    set_file_readonly(&tbl_path, false).unwrap();
+    let mut admin2 = AdminFile::new();
+    admin2.after_get("tx/table/abc/txabc201.tbl");
+    admin2.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let err_not_co = checkin_component(&client, "table", "txabc201", &act_dir, "PROJ_CI", "ci", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(err_not_co, ScmError::ReadOnlyComponent(_)), "Expected ReadOnlyComponent for non-checked-out .admin entry, got: {err_not_co}");
+    assert_eq!(hit_count.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn test_checkin_writes_back_server_dr_xml_compacted_and_readonly() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let captured_req: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let cap_clone = captured_req.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>3</conid></ConnectResponse>".to_string()
+            } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=CheckIn") {
+                *cap_clone.lock().await = req.clone();
+                // Multi-line server-returned <DR_Table> inside <DataArea> with committed revision/timestamp
+                "<DR_TableResponse>\n  <DataArea>\n    <DR_Table>\n      <name>txabc202</name>\n      <versionID>B61O_a_ext.7</versionID>\n      <serverCommittedStamp>2026-12-18T04:00:00Z</serverCommittedStamp>\n      <Version>\n        <documentation>Committed doc</documentation>\n      </Version>\n    </DR_Table>\n  </DataArea>\n</DR_TableResponse>".to_string()
+            } else {
+                "<Ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_WB [PROJ_WB]");
+    let tbl_path = act_dir.join("tx/table/abc/txabc202.tbl");
+    fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_WB [PROJ_WB]</name></projectDescription>").unwrap();
+    fs::write(&tbl_path, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc202</name><Version/></DR_Table>").unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/abc/txabc202.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let receipt = checkin_component(&client, "table", "txabc202", &act_dir, "PROJ_WB", "Committed doc", None, None)
+        .await
+        .unwrap();
+    assert_eq!(receipt.version_id, "B61O_a_ext.7");
+
+    let req_sent = captured_req.lock().await.clone();
+    assert!(req_sent.contains("<Version><documentation>Committed doc</documentation></Version>"), "CheckIn must attach documentation, got: {req_sent}");
+
+    let disk_xml = fs::read_to_string(&tbl_path).unwrap();
+    assert!(disk_xml.contains("<serverCommittedStamp>2026-12-18T04:00:00Z</serverCommittedStamp>"), "Server-returned <DR_Table> must be written back to disk, got: {disk_xml}");
+    assert!(disk_xml.starts_with(r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#));
+    assert!(!ln_model::generators::label::has_multiline_outside_script(&disk_xml), "Written XML must be Single-Line TDE XML, got: {disk_xml}");
+    assert!(is_file_readonly(&tbl_path), "Checked-in file must have OS Read-Only set");
+
+    let reloaded = AdminFile::load_from_path(&act_dir.join(".admin")).unwrap();
+    let entry = reloaded.get("tx/table/abc/txabc202.tbl").unwrap();
+    assert!(!entry.is_checked_out);
+    assert!(entry.is_ever_checked_in);
+    assert!(!entry.is_dirty);
+}

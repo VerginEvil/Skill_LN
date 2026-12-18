@@ -880,3 +880,54 @@ pub struct Audit4glArgs {
     /// Optional path to Table Definitions directory
     pub dd_dir: Option<String>,
 }
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VscAction {
+    Check,
+    List,
+    Help,
+    Accept,
+    Decline,
+}
+
+impl VscAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::List => "list",
+            Self::Help => "help",
+            Self::Accept => "accept",
+            Self::Decline => "decline",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct VscArgs {
+    /// VSC lifecycle action: check (isVSCEnabled), list (VSC.List), help (getVSCMessageHelp), accept (AcceptWarning, Tier 3), decline (DeclineWarning, Tier 3)
+    pub action: VscAction,
+    /// Component name filter for list (VSC.componentName)
+    pub name: Option<String>,
+    /// Component type filter for list (VSC.componentType)
+    #[serde(rename = "type")]
+    pub comp_type: Option<String>,
+    /// VSC message ID for help (e.g. VSC0001)
+    pub message_id: Option<String>,
+    /// VSC warning ID for accept/decline
+    pub warning_id: Option<String>,
+    /// Acceptance/decline reason (emitted as <acceptionReason> for AcceptWarning)
+    pub reason: Option<String>,
+    /// Explicit Tier 3 confirmation required for accept and decline
+    #[serde(default)]
+    pub confirm: bool,
+    /// Target activity directory or name
+    pub activity: Option<String>,
+    /// Software Project name
+    pub project: Option<String>,
+    /// Workspace name
+    pub workspace: Option<String>,
+    /// Use mock transport for testing
+    #[serde(default)]
+    pub mock: bool,
+}

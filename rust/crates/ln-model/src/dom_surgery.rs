@@ -63,7 +63,7 @@ pub fn extract_script(xml_content: &str) -> Option<String> {
 /// Safely injects 4GL source code into the `<expression>` tag of an existing XML content
 /// using Lossless DOM byte-span splicing to preserve 100% of unmapped tags, comments, and ordering.
 pub fn inject_script(xml_content: &str, script_code: &str) -> Result<String, DomSurgeryError> {
-    let re = Regex::new(r"(?s)<expression>(.*?)</expression>")?;
+    let re = Regex::new(r"(?s)<expression(?:\s+[^>]*)?>(.*?)</expression>")?;
     if let Some(captures) = re.captures(xml_content) {
         let inner_match = captures.get(1).unwrap();
 
@@ -84,6 +84,15 @@ pub fn inject_script(xml_content: &str, script_code: &str) -> Result<String, Dom
         result.push_str(&xml_content[..start]);
         result.push_str(&replacement);
         result.push_str(&xml_content[end..]);
+        Ok(result)
+    } else if let Some(empty_cap) = Regex::new(r"<expression(\s+[^>]*)?/>")?.captures(xml_content) {
+        let full = empty_cap.get(0).unwrap();
+        let attrs = empty_cap.get(1).map(|m| m.as_str()).unwrap_or("");
+        let replacement = format!("<expression{attrs}><![CDATA[\n{script_code}\n]]></expression>");
+        let mut result = String::with_capacity(xml_content.len() + replacement.len());
+        result.push_str(&xml_content[..full.start()]);
+        result.push_str(&replacement);
+        result.push_str(&xml_content[full.end()..]);
         Ok(result)
     } else {
         // If no <expression> exists, splice it into <Source> or <DR_Module>
@@ -289,13 +298,15 @@ pub fn pre_put_merge_and_guard(
             fs::metadata(script_file.as_ref().unwrap()),
             fs::metadata(target_xml_path),
         ) {
-            meta_sf.modified().unwrap_or(std::time::UNIX_EPOCH)
-                >= meta_xf.modified().unwrap_or(std::time::UNIX_EPOCH)
+            match (meta_sf.modified(), meta_xf.modified()) {
+                (Ok(sf_t), Ok(xf_t)) => sf_t > xf_t,
+                _ => false,
+            }
         } else {
             false
         };
 
-        if is_different || is_newer {
+        if is_newer && is_different {
             xml_content = inject_script(&xml_content, &standalone_code)?;
             fs::write(target_xml_path, &xml_content)?;
         }
@@ -307,12 +318,12 @@ pub fn pre_put_merge_and_guard(
     let is_empty = current_script.as_deref().unwrap_or("").trim().is_empty();
 
     if is_empty {
-        let had_prior = (prior_script.is_some() && !prior_script.as_deref().unwrap().trim().is_empty())
+        let had_prior = prior_script.as_deref().is_some_and(|s| !s.trim().is_empty())
             || has_standalone;
         let is_prohibited = matches!(
             ctype_lower.as_str(),
-            "session" | "library" | "function" | "report"
-        ) || (ctype_lower == "table" && had_prior);
+            "session" | "library" | "function"
+        ) || (matches!(ctype_lower.as_str(), "table" | "report") && had_prior);
 
         if is_prohibited {
             return Err(PrePutGuardError::EmptyScriptOverwrite {
@@ -360,4 +371,35 @@ pub fn increment_editor_save_batch_nr(xml_content: &str) -> (String, u64) {
     }
 
     (compacted, 0)
+}
+
+/// Synchronizes `<cmSaveBatchNr>` from `<editorSaveBatchNr>` after `Put` strictly for
+/// `session` (`DR_Controller`) and `table` (`DR_Table`) per LN Studio 10.8 Build 0640 `CMStudio.copyToCMStore`.
+/// Returns `None` for the other 10 component types or when `<editorSaveBatchNr>` is absent.
+pub fn sync_cm_save_batch_nr(xml_content: &str, comp_type: &str) -> Option<String> {
+    if !matches!(comp_type.trim().to_ascii_lowercase().as_str(), "session" | "table") {
+        return None;
+    }
+    let compacted = crate::generators::label::compact_tde_xml(xml_content);
+    let ed_re = Regex::new(r"<editorSaveBatchNr>\s*(\d+)\s*</editorSaveBatchNr>").ok()?;
+    let caps = ed_re.captures(&compacted)?;
+    let ed_match = caps.get(0)?;
+    let batch_nr = caps.get(1)?.as_str();
+    let cm_tag = format!("<cmSaveBatchNr>{batch_nr}</cmSaveBatchNr>");
+
+    let cm_re = Regex::new(r"<cmSaveBatchNr>\s*\d*\s*</cmSaveBatchNr>|<cmSaveBatchNr\s*/>").ok()?;
+    if let Some(cm_match) = cm_re.find(&compacted) {
+        let mut out = String::with_capacity(compacted.len() + 8);
+        out.push_str(&compacted[..cm_match.start()]);
+        out.push_str(&cm_tag);
+        out.push_str(&compacted[cm_match.end()..]);
+        return Some(out);
+    }
+
+    let insert_at = ed_match.end();
+    let mut out = String::with_capacity(compacted.len() + cm_tag.len());
+    out.push_str(&compacted[..insert_at]);
+    out.push_str(&cm_tag);
+    out.push_str(&compacted[insert_at..]);
+    Some(out)
 }
