@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -200,6 +200,22 @@ pub fn diff_studio_artifacts(
     })
 }
 
+fn is_relevant_class_entry(
+    entry_name: &str,
+    baseline_classes: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> bool {
+    let Some(stem) = entry_name.strip_suffix(".class") else {
+        return false;
+    };
+    let class_name = stem.replace('/', ".");
+    class_name == "com.infor.ln.studio.common.core.cm.administration.AdministrationComponent"
+        || class_name.starts_with("com.infor.ln.studio.common.core.model.tde")
+        || class_name.starts_with("com.infor.ln.studio.apps.core.model.additional")
+        || baseline_classes
+            .map(|bc| bc.contains_key(&class_name))
+            .unwrap_or(false)
+}
+
 /// Opens an Infor LN Studio installation directory and compares JAR bytecode and owtemplates.
 pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, VerifyError> {
     if !studio_home.exists() {
@@ -210,6 +226,9 @@ pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, 
     if !plugins_dir.exists() {
         return Err(VerifyError::General(format!("Plugins directory not found in {}", studio_home.display())));
     }
+
+    let manifest: serde_json::Value = serde_json::from_str(BASELINE_MANIFEST_JSON)?;
+    let baseline_classes = manifest["classes"].as_object();
 
     let mut common_core_jar: Option<PathBuf> = None;
     let mut apps_core_jar: Option<PathBuf> = None;
@@ -234,7 +253,7 @@ pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, 
     let mut extracted_templates: HashMap<String, Vec<u8>> = HashMap::new();
 
     // 1. Inspect common.core jar
-    let f = File::open(&common_jar_path)?;
+    let f = BufReader::new(File::open(&common_jar_path)?);
     let mut zip = ZipArchive::new(f)?;
 
     let mut nested_jars: Vec<(String, Vec<u8>)> = Vec::new();
@@ -252,7 +271,7 @@ pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, 
             let mut t_bytes = Vec::new();
             entry.read_to_end(&mut t_bytes)?;
             extracted_templates.insert(tmpl_name, t_bytes);
-        } else if name.ends_with(".class") {
+        } else if is_relevant_class_entry(&name, baseline_classes) {
             let mut class_bytes = Vec::new();
             entry.read_to_end(&mut class_bytes)?;
             if let Ok(parsed) = parse_class_bytes(&class_bytes) {
@@ -269,7 +288,7 @@ pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, 
                 for i in 0..inner_zip.len() {
                     if let Ok(mut inner_entry) = inner_zip.by_index(i) {
                         let inner_name = inner_entry.name().to_string();
-                        if inner_name.ends_with(".class") {
+                        if is_relevant_class_entry(&inner_name, baseline_classes) {
                             let mut class_bytes = Vec::new();
                             if inner_entry.read_to_end(&mut class_bytes).is_ok() {
                                 if let Ok(parsed) = parse_class_bytes(&class_bytes) {
@@ -292,7 +311,7 @@ pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, 
     // 2. Inspect apps.core jar if present
     if let Some(apps_path) = apps_core_jar {
         if let Ok(f_apps) = File::open(&apps_path) {
-            if let Ok(mut zip_apps) = ZipArchive::new(f_apps) {
+            if let Ok(mut zip_apps) = ZipArchive::new(BufReader::new(f_apps)) {
                 for i in 0..zip_apps.len() {
                     if let Ok(mut entry) = zip_apps.by_index(i) {
                         let name = entry.name().to_string();
@@ -316,7 +335,7 @@ pub fn verify_studio_build(studio_home: &Path) -> Result<StudioBuildDiffReport, 
                                                 if e.read_to_end(&mut t_bytes).is_ok() {
                                                     extracted_templates.insert(tmpl_name, t_bytes);
                                                 }
-                                            } else if ename.ends_with(".class") {
+                                            } else if is_relevant_class_entry(&ename, baseline_classes) {
                                                 let mut class_bytes = Vec::new();
                                                 if e.read_to_end(&mut class_bytes).is_ok() {
                                                     if let Ok(parsed) = parse_class_bytes(&class_bytes) {
