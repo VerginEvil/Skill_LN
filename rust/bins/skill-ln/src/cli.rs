@@ -189,12 +189,18 @@ pub enum Commands {
         name: String,
         #[arg(long)]
         inspect: bool,
+        #[arg(long = "with-cdf")]
+        with_cdf: bool,
+        #[arg(long = "with-ext")]
+        with_ext: bool,
         #[arg(long)]
         export_script: Option<String>,
         #[arg(long)]
         activity: Option<String>,
         #[arg(long)]
         project: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
 
     #[command(name = "sync-reference", about = "Sync read-only reference components into .reference/ and update DD cache")]
@@ -309,6 +315,12 @@ pub enum Commands {
         audit: bool,
         #[arg(long)]
         online_precheck: bool,
+        #[arg(long = "no-cache")]
+        no_cache: bool,
+        #[arg(long = "check-tiv")]
+        check_tiv: bool,
+        #[arg(long = "check-permissions")]
+        check_permissions: bool,
         #[arg(long)]
         no_dependents: bool,
         #[arg(long)]
@@ -456,6 +468,8 @@ pub enum Commands {
         activity: String,
         #[arg(long)]
         revision: Option<i32>,
+        #[arg(long)]
+        json: bool,
     },
 
     #[command(name = "generate-report-server", about = "Generate report structure on server via DR_Report wizard")]
@@ -728,6 +742,12 @@ pub enum Commands {
         fix: bool,
         #[arg(long)]
         online: bool,
+        #[arg(long = "no-cache")]
+        no_cache: bool,
+        #[arg(long = "check-tiv")]
+        check_tiv: bool,
+        #[arg(long = "check-permissions")]
+        check_permissions: bool,
         #[arg(long = "filter", value_delimiter = ',')]
         filter: Vec<String>,
         #[arg(long = "files", value_delimiter = ',')]

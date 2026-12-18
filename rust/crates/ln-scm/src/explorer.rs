@@ -316,7 +316,7 @@ pub async fn fetch_component_xml(
         .ok_or_else(|| JcaError::Protocol(format!("Unsupported component type '{comp_type}'")))?;
 
     let bde_name = info.bde;
-    let eff_vrc = base_vrc.unwrap_or("B61O_a_ext");
+    let eff_vrc = base_vrc.map(str::trim).filter(|s| !s.is_empty());
     let cp = if connection_point.is_empty() { "ProjectServer" } else { connection_point };
     let mgr = JcaBdeManager::new(client, cp);
 
@@ -327,11 +327,13 @@ pub async fn fetch_component_xml(
         &ctype_lower
     };
 
+    let ver_line = eff_vrc
+        .map(|v| format!("\n  <versionID>{}</versionID>", ln_jca::escape_xml(v)))
+        .unwrap_or_default();
     let req_xml = format!(
         "<StudioComponent>\n\
         \x20 <type>{eff_type}</type>\n\
-        \x20 <name>{comp_name}</name>\n\
-        \x20 <versionID>{eff_vrc}</versionID>\n\
+        \x20 <name>{comp_name}</name>{ver_line}\n\
         </StudioComponent>"
     );
 
@@ -669,14 +671,7 @@ pub fn parse_dd_xml_to_entry(xml_content: &str, hint_name: &str) -> Option<Parse
     }
 }
 
-/// Parses `.tbl` or `.dmn` XML content and atomically updates `.ln_dd_cache.json`.
-pub fn update_dd_cache_from_xml(
-    xml_content: &str,
-    dd_cache_path: &Path,
-    hint_name: &str,
-) -> Option<String> {
-    let parsed = parse_dd_xml_to_entry(xml_content, hint_name)?;
-
+fn load_dd_cache_json(dd_cache_path: &Path) -> serde_json::Value {
     let mut cache: serde_json::Value = if dd_cache_path.exists() {
         std::fs::read_to_string(dd_cache_path)
             .ok()
@@ -689,16 +684,24 @@ pub fn update_dd_cache_from_xml(
     if !cache.is_object() {
         cache = serde_json::json!({ "version": "1.0", "tables": {}, "domains": {} });
     }
-
-    let tables_obj = cache.as_object_mut().unwrap().entry("tables").or_insert_with(|| serde_json::json!({}));
+    let obj = cache.as_object_mut().unwrap();
+    let tables_obj = obj.entry("tables").or_insert_with(|| serde_json::json!({}));
     if !tables_obj.is_object() {
         *tables_obj = serde_json::json!({});
     }
-    let domains_obj = cache.as_object_mut().unwrap().entry("domains").or_insert_with(|| serde_json::json!({}));
+    let domains_obj = obj.entry("domains").or_insert_with(|| serde_json::json!({}));
     if !domains_obj.is_object() {
         *domains_obj = serde_json::json!({});
     }
+    cache
+}
 
+fn apply_dd_entry_to_json(
+    cache: &mut serde_json::Value,
+    xml_content: &str,
+    hint_name: &str,
+) -> Option<String> {
+    let parsed = parse_dd_xml_to_entry(xml_content, hint_name)?;
     let indexed_name = match parsed {
         ParsedDdResult::Table(tbl, inferred) => {
             let name = tbl.name.clone();
@@ -718,17 +721,208 @@ pub fn update_dd_cache_from_xml(
             name
         }
     };
+    Some(indexed_name)
+}
 
-    cache["updated_at"] = serde_json::json!("2026-11-12T00:00:00Z");
-
+fn save_dd_cache_json(
+    dd_cache_path: &Path,
+    cache: &mut serde_json::Value,
+    application_release: Option<&str>,
+) {
+    cache["updated_at"] = serde_json::json!(ln_model::current_iso_timestamp());
+    if let Some(rel) = application_release.map(str::trim).filter(|s| !s.is_empty()) {
+        cache["application_release"] = serde_json::json!(rel);
+    }
     if let Some(parent) = dd_cache_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(formatted) = serde_json::to_string_pretty(&cache) {
+    if let Ok(formatted) = serde_json::to_string_pretty(cache) {
         let _ = std::fs::write(dd_cache_path, formatted);
     }
+}
 
+/// Parses `.tbl` or `.dmn` XML content and atomically updates `.ln_dd_cache.json`.
+pub fn update_dd_cache_from_xml(
+    xml_content: &str,
+    dd_cache_path: &Path,
+    hint_name: &str,
+) -> Option<String> {
+    let mut cache = load_dd_cache_json(dd_cache_path);
+    let indexed_name = apply_dd_entry_to_json(&mut cache, xml_content, hint_name)?;
+    save_dd_cache_json(dd_cache_path, &mut cache, None);
     Some(indexed_name)
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct InspectOptions {
+    pub with_cdf: bool,
+    pub with_ext: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedIndex {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub is_primary_key: bool,
+    pub is_unique: bool,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedTableRelationship {
+    pub name: String,
+    pub to_table: String,
+    pub delete_rule: String,
+    pub update_rule: String,
+    pub multiplicity: String,
+    pub company_field: String,
+    pub column_mappings: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedLabelVariant {
+    pub context: String,
+    pub language: String,
+    pub height: String,
+    pub length: String,
+    pub keyword: String,
+    pub description: String,
+    pub is_active: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedFormGroup {
+    pub group_id: String,
+    pub group_header: String,
+    pub parent_group: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedFormField {
+    pub name: String,
+    pub label: String,
+    pub group_id: String,
+    pub sequence: String,
+    pub mandatory: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedFormCommand {
+    pub name: String,
+    pub description: String,
+    pub label: String,
+    pub command_type: String,
+    pub activation_type: String,
+    pub activation_name: String,
+    pub show_as_button: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedSession {
+    pub window_type: String,
+    pub sub_type: String,
+    pub main_table: String,
+    pub form_groups: Vec<InspectedFormGroup>,
+    pub form_fields: Vec<InspectedFormField>,
+    pub form_commands: Vec<InspectedFormCommand>,
+    pub standard_commands: Vec<String>,
+    pub reports: Vec<String>,
+    pub satellites: Vec<String>,
+    pub synchronized_children: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedReportInputField {
+    pub name: String,
+    pub domain: String,
+    pub sort_sequence: String,
+    pub sort_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedReportLayout {
+    pub layout_type: String,
+    pub sequence: String,
+    pub rows: String,
+    pub columns: String,
+    pub input_field: String,
+    pub output_expression: String,
+    pub output_fields: Vec<String>,
+    pub specials: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedReport {
+    pub table: String,
+    pub paper_width: String,
+    pub paper_height: String,
+    pub ssrs_present: bool,
+    pub input_fields: Vec<InspectedReportInputField>,
+    pub layouts: Vec<InspectedReportLayout>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedMenuChoice {
+    pub position: String,
+    pub choice_type: String,
+    pub target: String,
+    pub description: String,
+    pub filter_library: String,
+    pub filter_function: String,
+    pub is_active: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedTranslation {
+    pub language: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedMessage {
+    pub severity: String,
+    pub has_help: bool,
+    pub translations: Vec<InspectedTranslation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedQuestion {
+    pub severity: String,
+    pub domain: String,
+    pub default_answer: String,
+    pub has_help: bool,
+    pub translations: Vec<InspectedTranslation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedModule {
+    pub source_type: String,
+    pub expression_language: String,
+    pub keyword: String,
+    pub additional_constraints: String,
+    pub module_relationships: Vec<String>,
+    pub attachments: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedAdditionalFile {
+    pub is_editable: bool,
+    pub include_content: bool,
+    pub keyword1: String,
+    pub keyword2: String,
+    pub keyword3: String,
+    pub encoded_chunks: usize,
+    pub decoded_preview: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InspectedBusinessObject {
+    pub business_object: String,
+    pub type_of_business_object: String,
+    pub schema_version: String,
+    pub maintained_in_studio: bool,
+    pub documentation: String,
+    pub additional_properties: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -738,16 +932,358 @@ pub struct ComponentInspection {
     pub package: String,
     pub module: String,
     pub description: String,
+    #[serde(default)]
+    pub version_id: String,
+    #[serde(default)]
+    pub application: String,
+    #[serde(default)]
+    pub description_reference: String,
     pub fields: Vec<serde_json::Value>,
     pub indices: HashMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub index_details: Vec<InspectedIndex>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub table_relationships: Vec<InspectedTableRelationship>,
     pub datatype: String,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub facets: HashMap<String, String>,
     pub enums: HashMap<String, DdEnum>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub label_variants: Vec<InspectedLabelVariant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_meta: Option<InspectedSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_meta: Option<InspectedReport>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu_choices: Vec<InspectedMenuChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_meta: Option<InspectedMessage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question_meta: Option<InspectedQuestion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module_meta: Option<InspectedModule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additional_meta: Option<InspectedAdditionalFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_object_meta: Option<InspectedBusinessObject>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cdf_fields: Vec<crate::introspection::CdfField>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ext_form_fields: Vec<crate::introspection::ExtFormField>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ext_custom_form_commands: Vec<crate::introspection::ExtCustomFormCommand>,
     pub script: String,
     pub raw_xml: String,
 }
 
-/// Inspects component schema and embedded script in-memory without modifying the local Activity directory.
-pub async fn inspect_component(
+fn parse_bool_flag(raw: Option<&str>, default: bool) -> bool {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("true" | "yes" | "1") => true,
+        Some("false" | "no" | "0") => false,
+        _ => default,
+    }
+}
+
+fn parse_table_relations_and_indices(
+    tree: &crate::xml_tree::SimpleXmlNode,
+) -> (Vec<InspectedIndex>, Vec<InspectedTableRelationship>) {
+    let mut index_details = Vec::new();
+    for (idx_pos, idx) in tree.find_all("Index").iter().enumerate() {
+        let name = idx
+            .attr("name")
+            .or_else(|| idx.child_text("name"))
+            .unwrap_or(&format!("{}", idx_pos + 1))
+            .trim()
+            .to_string();
+        let mut columns = Vec::new();
+        for ic in idx.find_all("IndexColumn") {
+            if let Some(c) = ic.child_text("column").or_else(|| ic.child_text("name")) {
+                let t = c.trim().to_lowercase();
+                if !t.is_empty() && !columns.contains(&t) {
+                    columns.push(t);
+                }
+            }
+        }
+        for mf in idx.find_all("Field") {
+            if let Some(c) = mf.attr("name").or_else(|| mf.child_text("name")) {
+                let t = c.trim().to_lowercase();
+                if !t.is_empty() && !columns.contains(&t) {
+                    columns.push(t);
+                }
+            }
+        }
+        index_details.push(InspectedIndex {
+            name,
+            columns,
+            is_primary_key: parse_bool_flag(idx.child_text("isPrimaryKey").or_else(|| idx.attr("isPrimaryKey")), false),
+            is_unique: parse_bool_flag(idx.child_text("isUnique").or_else(|| idx.attr("isUnique")), false),
+            is_active: parse_bool_flag(idx.child_text("isActive").or_else(|| idx.attr("isActive")), true),
+        });
+    }
+
+    let mut rels = Vec::new();
+    for tr in tree.find_all("TableRelationship") {
+        let to_table = tr.child_text("toTable").unwrap_or_default().trim().to_string();
+        let name = tr
+            .child_text("name")
+            .or_else(|| tr.attr("name"))
+            .unwrap_or(&to_table)
+            .trim()
+            .to_string();
+        let mut cols = Vec::new();
+        for trc in tr.find_all("TableRelationshipColumn") {
+            let from_c = trc.child_text("from").unwrap_or_default().trim().to_string();
+            let to_c = trc.child_text("to").unwrap_or_default().trim().to_string();
+            if !from_c.is_empty() || !to_c.is_empty() {
+                cols.push((from_c, to_c));
+            }
+        }
+        rels.push(InspectedTableRelationship {
+            name,
+            to_table,
+            delete_rule: tr.child_text("deleteRule").unwrap_or_default().trim().to_string(),
+            update_rule: tr.child_text("updateRule").unwrap_or_default().trim().to_string(),
+            multiplicity: tr.child_text("multiplicity").unwrap_or_default().trim().to_string(),
+            company_field: tr.child_text("companyField").unwrap_or_default().trim().to_string(),
+            column_mappings: cols,
+        });
+    }
+    (index_details, rels)
+}
+
+fn parse_session_inspection(tree: &crate::xml_tree::SimpleXmlNode) -> InspectedSession {
+    let form_groups = tree
+        .find_all("FormGroup")
+        .into_iter()
+        .map(|g| InspectedFormGroup {
+            group_id: g
+                .child_text("groupID")
+                .or_else(|| g.child_text("groupNumber"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            group_header: g.child_text("groupHeader").unwrap_or_default().trim().to_string(),
+            parent_group: g.child_text("parentGroup").unwrap_or_default().trim().to_string(),
+        })
+        .collect();
+
+    let form_fields = tree
+        .find_all("FormField")
+        .into_iter()
+        .map(|f| InspectedFormField {
+            name: f
+                .child_text("fieldName")
+                .or_else(|| f.child_text("name"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            label: f
+                .child_text("fieldLabel")
+                .or_else(|| f.child_text("descriptionReference"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            group_id: f
+                .child_text("groupID")
+                .or_else(|| f.child_text("groupNumber"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            sequence: f.child_text("sequence").unwrap_or_default().trim().to_string(),
+            mandatory: parse_bool_flag(f.child_text("mandatory"), false),
+        })
+        .collect();
+
+    let form_commands = tree
+        .find_all("FormCommand")
+        .into_iter()
+        .map(|c| InspectedFormCommand {
+            name: c.child_text("name").unwrap_or_default().trim().to_string(),
+            description: c.child_text("description").unwrap_or_default().trim().to_string(),
+            label: c
+                .child_text("descriptionReference")
+                .or_else(|| c.attr("descriptionReference"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            command_type: c.child_text("type").unwrap_or_default().trim().to_string(),
+            activation_type: c.child_text("activationType").unwrap_or_default().trim().to_string(),
+            activation_name: c.child_text("activationName").unwrap_or_default().trim().to_string(),
+            show_as_button: c.child_text("showAsButton").unwrap_or_default().trim().to_string(),
+        })
+        .collect();
+
+    let standard_commands = tree
+        .find_all("StandardCommand")
+        .into_iter()
+        .filter_map(|s| s.child_text("name").or_else(|| s.attr("name")).map(|v| v.trim().to_string()))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let reports = tree
+        .find_all("ControllerReportRelationship")
+        .into_iter()
+        .filter_map(|r| {
+            r.child_text("report")
+                .or_else(|| r.child_text("toReport"))
+                .or_else(|| r.child_text("name"))
+                .map(|v| v.trim().to_string())
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let satellites = tree
+        .find_all("ControllerSatelliteRelationship")
+        .into_iter()
+        .filter_map(|s| {
+            s.child_text("toSession")
+                .or_else(|| s.child_text("name"))
+                .map(|v| v.trim().to_string())
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let synchronized_children = tree
+        .find_all("ControllerSynchronizedChildRelationship")
+        .into_iter()
+        .filter_map(|s| {
+            s.child_text("toSession")
+                .or_else(|| s.child_text("session"))
+                .or_else(|| s.child_text("name"))
+                .map(|v| v.trim().to_string())
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    InspectedSession {
+        window_type: tree.find_text("windowType").unwrap_or_default().trim().to_string(),
+        sub_type: tree.find_text("subType").unwrap_or_default().trim().to_string(),
+        main_table: tree.find_text("toTable").unwrap_or_default().trim().to_string(),
+        form_groups,
+        form_fields,
+        form_commands,
+        standard_commands,
+        reports,
+        satellites,
+        synchronized_children,
+    }
+}
+
+fn parse_report_inspection(tree: &crate::xml_tree::SimpleXmlNode) -> InspectedReport {
+    let paper_width = tree
+        .find_first("Paper")
+        .and_then(|p| p.child_text("width"))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let paper_height = tree
+        .find_first("Paper")
+        .and_then(|p| p.child_text("height"))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let input_fields = tree
+        .find_all("InputField")
+        .into_iter()
+        .map(|f| InspectedReportInputField {
+            name: f
+                .child_text("fieldname")
+                .or_else(|| f.child_text("name"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            domain: f.child_text("domain").unwrap_or_default().trim().to_string(),
+            sort_sequence: f.child_text("sortSequence").unwrap_or_default().trim().to_string(),
+            sort_mode: f.child_text("sortMode").unwrap_or_default().trim().to_string(),
+        })
+        .collect();
+
+    let layouts = tree
+        .find_all("Layout")
+        .into_iter()
+        .map(|l| {
+            let output_fields = l
+                .find_all("ReportOutputField")
+                .into_iter()
+                .filter_map(|of| of.child_text("printExpression").map(|v| v.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect();
+            let specials = l
+                .find_all("ReportSpecial")
+                .into_iter()
+                .filter_map(|sp| sp.child_text("label").map(|v| v.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect();
+            InspectedReportLayout {
+                layout_type: l.child_text("layoutType").unwrap_or_default().trim().to_string(),
+                sequence: l.child_text("sequence").unwrap_or_default().trim().to_string(),
+                rows: l.child_text("rows").unwrap_or_default().trim().to_string(),
+                columns: l.child_text("columns").unwrap_or_default().trim().to_string(),
+                input_field: l.child_text("inputField").unwrap_or_default().trim().to_string(),
+                output_expression: l.child_text("outputExpression").unwrap_or_default().trim().to_string(),
+                output_fields,
+                specials,
+            }
+        })
+        .collect();
+
+    InspectedReport {
+        table: tree
+            .child_text("table")
+            .or_else(|| tree.attr("table"))
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+        paper_width,
+        paper_height,
+        ssrs_present: parse_bool_flag(tree.child_text("SSRSDesignPresent"), false),
+        input_fields,
+        layouts,
+    }
+}
+
+fn decode_base64_preview(b64: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut lut = [255u8; 256];
+    for (i, &c) in TABLE.iter().enumerate() {
+        lut[c as usize] = i as u8;
+    }
+    let clean: Vec<u8> = b64.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    let mut bytes = Vec::with_capacity(clean.len() * 3 / 4);
+    for chunk in clean.chunks(4) {
+        if chunk.len() < 2 {
+            break;
+        }
+        let a = lut[chunk[0] as usize];
+        let b = lut[chunk[1] as usize];
+        if a == 255 || b == 255 {
+            break;
+        }
+        bytes.push((a << 2) | (b >> 4));
+        if chunk.len() > 2 && chunk[2] != b'=' {
+            let c = lut[chunk[2] as usize];
+            if c == 255 {
+                break;
+            }
+            bytes.push((b << 4) | (c >> 2));
+            if chunk.len() > 3 && chunk[3] != b'=' {
+                let d = lut[chunk[3] as usize];
+                if d == 255 {
+                    break;
+                }
+                bytes.push((c << 6) | d);
+            }
+        }
+    }
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    text.chars().take(256).collect()
+}
+
+/// Inspects component schema and embedded script in-memory across all 12 component types
+/// without modifying the local Activity directory or `.ln_dd_cache.json` unless `dd_cache_path` is provided.
+#[allow(clippy::too_many_arguments)]
+pub async fn inspect_component_with_options(
     client: &HttpClient,
     comp_type: &str,
     comp_name: &str,
@@ -755,10 +1291,12 @@ pub async fn inspect_component(
     dd_cache_path: Option<&Path>,
     context_xml: Option<&str>,
     base_vrc: Option<&str>,
+    opts: InspectOptions,
 ) -> Result<ComponentInspection, JcaError> {
     let ext_info = resolve_extension_component_name(comp_name, comp_type);
     let eff_name = if ext_info.is_extension { &ext_info.library_name } else { comp_name };
     let eff_type = if ext_info.is_extension { "library" } else { comp_type };
+    let ctype_lower = comp_type.trim().to_ascii_lowercase();
 
     let (pkg, mod_code, _) = ln_model::path_resolver::split_component_name(eff_name);
 
@@ -772,7 +1310,7 @@ pub async fn inspect_component(
     ).await?;
 
     if let Some(dd_path) = dd_cache_path {
-        if comp_type.eq_ignore_ascii_case("table") || comp_type.eq_ignore_ascii_case("domain") {
+        if ctype_lower == "table" || ctype_lower == "domain" {
             update_dd_cache_from_xml(&resp_xml, dd_path, comp_name);
         }
     }
@@ -781,6 +1319,7 @@ pub async fn inspect_component(
     let mut fields_list = Vec::new();
     let mut indices_map = HashMap::new();
     let mut datatype = String::new();
+    let mut facets = HashMap::new();
     let mut enums_map = HashMap::new();
 
     if let Some(ParsedDdResult::Table(tbl, _)) = &parsed_dd {
@@ -790,12 +1329,15 @@ pub async fn inspect_component(
                 "domain": f_meta.domain,
                 "label": f_meta.label,
                 "datatype": f_meta.datatype,
+                "max_length": f_meta.max_length,
                 "mandatory": f_meta.mandatory,
+                "description": f_meta.description,
             }));
         }
         indices_map = tbl.indices.clone();
     } else if let Some(ParsedDdResult::Domain(dmn)) = &parsed_dd {
         datatype = dmn.datatype.clone();
+        facets = dmn.facets.clone();
         enums_map = dmn.enums.clone();
     }
 
@@ -803,9 +1345,220 @@ pub async fn inspect_component(
 
     let tree = parse_xml_to_tree(&resp_xml).ok();
     let desc = tree.as_ref()
-        .and_then(|t| t.find_text("description"))
+        .and_then(|t| t.child_text("description").or_else(|| t.find_text("description")))
         .unwrap_or_default()
         .to_string();
+    let version_id = tree.as_ref()
+        .and_then(|t| t.child_text("versionID").or_else(|| t.attr("versionID")))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let application = tree.as_ref()
+        .and_then(|t| t.child_text("application").or_else(|| t.attr("application")))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let description_reference = tree.as_ref()
+        .and_then(|t| t.child_text("descriptionReference").or_else(|| t.attr("descriptionReference")))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let mut index_details = Vec::new();
+    let mut table_relationships = Vec::new();
+    let mut label_variants = Vec::new();
+    let mut session_meta = None;
+    let mut report_meta = None;
+    let mut menu_choices = Vec::new();
+    let mut message_meta = None;
+    let mut question_meta = None;
+    let mut module_meta = None;
+    let mut additional_meta = None;
+    let mut business_object_meta = None;
+
+    if let Some(ref t) = tree {
+        let root_tag = t.tag.to_ascii_lowercase();
+        if ctype_lower == "table" || root_tag == "dr_table" {
+            let (idxs, rels) = parse_table_relations_and_indices(t);
+            index_details = idxs;
+            table_relationships = rels;
+        } else if ctype_lower == "label" || root_tag == "dr_label" {
+            for lv in t.find_all("LabelVariant") {
+                label_variants.push(InspectedLabelVariant {
+                    context: lv.child_text("context").unwrap_or_default().trim().to_string(),
+                    language: lv.child_text("language").unwrap_or_default().trim().to_string(),
+                    height: lv.child_text("height").unwrap_or_default().trim().to_string(),
+                    length: lv.child_text("length").unwrap_or_default().trim().to_string(),
+                    keyword: lv.child_text("keyword").unwrap_or_default().trim().to_string(),
+                    description: lv.child_text("description").unwrap_or_default().trim().to_string(),
+                    is_active: lv.child_text("isActive").unwrap_or_default().trim().to_string(),
+                });
+            }
+        } else if ctype_lower == "session" || root_tag == "dr_controller" || root_tag == "dr_session" {
+            session_meta = Some(parse_session_inspection(t));
+        } else if ctype_lower == "report" || root_tag == "dr_report" {
+            report_meta = Some(parse_report_inspection(t));
+        } else if ctype_lower == "menu" || root_tag == "dr_menu" {
+            for mc in t.find_all("MenuChoice") {
+                menu_choices.push(InspectedMenuChoice {
+                    position: mc.child_text("position").unwrap_or_default().trim().to_string(),
+                    choice_type: mc.child_text("menuFieldType").unwrap_or_default().trim().to_string(),
+                    target: mc
+                        .child_text("menuFieldName")
+                        .or_else(|| mc.child_text("menuField"))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
+                    description: mc.child_text("description").unwrap_or_default().trim().to_string(),
+                    filter_library: mc.child_text("filterLibrary").unwrap_or_default().trim().to_string(),
+                    filter_function: mc.child_text("filterFunction").unwrap_or_default().trim().to_string(),
+                    is_active: mc.child_text("isActive").unwrap_or_default().trim().to_string(),
+                });
+            }
+        } else if ctype_lower == "message" || root_tag == "dr_message" {
+            let translations = t
+                .find_all("MessageTranslation")
+                .into_iter()
+                .map(|tr| InspectedTranslation {
+                    language: tr.child_text("language").unwrap_or_default().trim().to_string(),
+                    description: tr
+                        .child_text("description")
+                        .or_else(|| tr.child_text("text"))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
+                })
+                .collect();
+            message_meta = Some(InspectedMessage {
+                severity: t.child_text("severity").unwrap_or_default().trim().to_string(),
+                has_help: parse_bool_flag(t.child_text("hasHelp"), false),
+                translations,
+            });
+        } else if ctype_lower == "question" || root_tag == "dr_question" {
+            let translations = t
+                .find_all("QuestionTranslation")
+                .into_iter()
+                .map(|tr| InspectedTranslation {
+                    language: tr.child_text("language").unwrap_or_default().trim().to_string(),
+                    description: tr
+                        .child_text("description")
+                        .or_else(|| tr.child_text("text"))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
+                })
+                .collect();
+            question_meta = Some(InspectedQuestion {
+                severity: t.child_text("severity").unwrap_or_default().trim().to_string(),
+                domain: t.child_text("domain").unwrap_or_default().trim().to_string(),
+                default_answer: t.child_text("defaultAnswer").unwrap_or_default().trim().to_string(),
+                has_help: parse_bool_flag(t.child_text("hasHelp"), false),
+                translations,
+            });
+        } else if matches!(ctype_lower.as_str(), "library" | "function" | "extension") || root_tag == "dr_module" {
+            let src = t.find_first("Source");
+            let rels = t
+                .find_all("ModuleRelationship")
+                .into_iter()
+                .filter_map(|r| r.child_text("moduleName").map(|v| v.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect();
+            let atts = t
+                .find_all("Attachment")
+                .into_iter()
+                .filter_map(|a| {
+                    let atype = a.child_text("type").unwrap_or("").trim();
+                    let aname = a.child_text("name").unwrap_or("").trim();
+                    if atype.is_empty() && aname.is_empty() {
+                        None
+                    } else {
+                        Some(format!("{atype}:{aname}"))
+                    }
+                })
+                .collect();
+            module_meta = Some(InspectedModule {
+                source_type: src.and_then(|s| s.child_text("sourceType")).unwrap_or_default().trim().to_string(),
+                expression_language: src
+                    .and_then(|s| s.child_text("expressionLanguageType"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                keyword: t.child_text("keyword").unwrap_or_default().trim().to_string(),
+                additional_constraints: t
+                    .child_text("additionalConstraints")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                module_relationships: rels,
+                attachments: atts,
+            });
+        } else if ctype_lower == "additional" || root_tag == "dr_additionalfile" {
+            let chunks: Vec<&str> = t
+                .find_all("FileString")
+                .into_iter()
+                .filter_map(|fs_node| fs_node.child_text("base64EncodedString"))
+                .collect();
+            let joined_b64 = chunks.join("");
+            additional_meta = Some(InspectedAdditionalFile {
+                is_editable: parse_bool_flag(t.child_text("isEditable"), false),
+                include_content: parse_bool_flag(t.child_text("includeContent"), false),
+                keyword1: t.child_text("keyword1").unwrap_or_default().trim().to_string(),
+                keyword2: t.child_text("keyword2").unwrap_or_default().trim().to_string(),
+                keyword3: t.child_text("keyword3").unwrap_or_default().trim().to_string(),
+                encoded_chunks: chunks.len(),
+                decoded_preview: decode_base64_preview(&joined_b64),
+            });
+        } else if matches!(ctype_lower.as_str(), "businessobject" | "bus" | "bod") || root_tag == "dr_businessobject" {
+            business_object_meta = Some(InspectedBusinessObject {
+                business_object: t.child_text("businessObject").unwrap_or(comp_name).trim().to_string(),
+                type_of_business_object: t
+                    .child_text("typeOfBusinessObject")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                schema_version: t.child_text("schemaVersion").unwrap_or_default().trim().to_string(),
+                maintained_in_studio: parse_bool_flag(t.child_text("maintainedInStudio"), true),
+                documentation: t.child_text("documentation").unwrap_or_default().trim().to_string(),
+                additional_properties: t
+                    .child_text("additionalProperties")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            });
+        }
+    }
+
+    let mut cdf_fields = Vec::new();
+    if opts.with_cdf && (ctype_lower == "table" || (ext_info.is_extension && ext_info.component_type == "table")) {
+        let target_tbl = if ext_info.is_extension { &ext_info.target_code } else { comp_name };
+        cdf_fields = crate::introspection::get_cdf_fields(
+            client,
+            target_tbl,
+            connection_point,
+            context_xml,
+        )
+        .await?;
+    }
+
+    let mut ext_form_fields = Vec::new();
+    let mut ext_custom_form_commands = Vec::new();
+    if opts.with_ext && (ctype_lower == "session" || (ext_info.is_extension && ext_info.component_type == "session")) {
+        let target_ses = if ext_info.is_extension { &ext_info.target_code } else { comp_name };
+        ext_form_fields = crate::introspection::get_ext_form_fields(
+            client,
+            target_ses,
+            connection_point,
+            context_xml,
+        )
+        .await?;
+        ext_custom_form_commands = crate::introspection::get_ext_custom_form_commands(
+            client,
+            target_ses,
+            connection_point,
+            context_xml,
+        )
+        .await?;
+    }
 
     Ok(ComponentInspection {
         name: comp_name.to_string(),
@@ -813,13 +1566,54 @@ pub async fn inspect_component(
         package: pkg,
         module: mod_code,
         description: desc,
+        version_id,
+        application,
+        description_reference,
         fields: fields_list,
         indices: indices_map,
+        index_details,
+        table_relationships,
         datatype,
+        facets,
         enums: enums_map,
+        label_variants,
+        session_meta,
+        report_meta,
+        menu_choices,
+        message_meta,
+        question_meta,
+        module_meta,
+        additional_meta,
+        business_object_meta,
+        cdf_fields,
+        ext_form_fields,
+        ext_custom_form_commands,
         script,
         raw_xml: resp_xml,
     })
+}
+
+/// Inspects component schema and embedded script in-memory without modifying the local Activity directory.
+pub async fn inspect_component(
+    client: &HttpClient,
+    comp_type: &str,
+    comp_name: &str,
+    connection_point: &str,
+    dd_cache_path: Option<&Path>,
+    context_xml: Option<&str>,
+    base_vrc: Option<&str>,
+) -> Result<ComponentInspection, JcaError> {
+    inspect_component_with_options(
+        client,
+        comp_type,
+        comp_name,
+        connection_point,
+        dd_cache_path,
+        context_xml,
+        base_vrc,
+        InspectOptions::default(),
+    )
+    .await
 }
 
 /// Fetches component XML from server, writes it to activity directory in Native Single-XML TDE Layout,
@@ -1051,17 +1845,73 @@ pub async fn sync_reference(
     .await
 }
 
-/// Downloads requested components (supporting comma-separated `--name` lists and optional `--with-domains`
-/// for tables) in Read-Only reference mode into `<workspace_dir>/.reference/<type>/`.
-pub async fn sync_reference_with_options(
+async fn resolve_project_application_release(
+    client: &HttpClient,
+    workspace_dir: &Path,
+    connection_point: &str,
+    project_hint: Option<&str>,
+) -> Option<String> {
+    let proj_from_cp = connection_point
+        .trim()
+        .strip_suffix("_dev")
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let target_proj = project_hint
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(proj_from_cp);
+
+    if let Ok(entries) = std::fs::read_dir(workspace_dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if !p.is_dir() {
+                continue;
+            }
+            if let Ok(meta) = crate::context::ActivityDotProject::from_activity_dir(&p) {
+                if !meta.application_release.is_empty()
+                    && target_proj.is_none_or(|tp| meta.project_name.eq_ignore_ascii_case(tp))
+                {
+                    return Some(meta.application_release);
+                }
+            }
+        }
+    }
+
+    if let Some(proj) = target_proj {
+        if let Ok(details) = crate::project::get_software_project_details(client, proj, None).await {
+            let rel = if !details.application_release.trim().is_empty() {
+                details.application_release.trim().to_string()
+            } else {
+                details.base_vrc.trim().to_string()
+            };
+            if !rel.is_empty() {
+                return Some(rel);
+            }
+        }
+    }
+    None
+}
+
+struct SyncRefState<'a> {
+    workspace_dir: &'a Path,
+    eff_dd: &'a Path,
+    connection_point: &'a str,
+    app_release: Option<&'a str>,
+    dd_cache: &'a mut serde_json::Value,
+    dd_cache_dirty: &'a mut bool,
+}
+
+async fn sync_reference_into_cache(
     client: &HttpClient,
     comp_type: &str,
     name_pattern: &str,
-    workspace_dir: &Path,
-    dd_cache_path: Option<&Path>,
-    connection_point: &str,
     with_domains: bool,
+    state: &mut SyncRefState<'_>,
 ) -> Result<SyncReferenceResult, JcaError> {
+    let workspace_dir = state.workspace_dir;
+    let eff_dd = state.eff_dd;
+    let connection_point = state.connection_point;
+    let app_release = state.app_release;
     let ctype_lower = comp_type.to_lowercase();
     let info = get_bde_type_info(&ctype_lower)
         .ok_or_else(|| JcaError::Protocol(format!("Unsupported component type '{comp_type}'")))?;
@@ -1069,10 +1919,6 @@ pub async fn sync_reference_with_options(
     let _cur_ext = info.ext;
     let ref_dir = workspace_dir.join(".reference").join(&ctype_lower);
     std::fs::create_dir_all(&ref_dir)?;
-
-    let eff_dd = dd_cache_path
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| workspace_dir.join(".ln_dd_cache.json"));
 
     let mut target_names = Vec::new();
     let mut seen_targets = std::collections::HashSet::new();
@@ -1130,7 +1976,7 @@ pub async fn sync_reference_with_options(
             eff_name,
             connection_point,
             None,
-            Some("B61O_a_ext"),
+            app_release,
         ).await {
             Ok(x) if !x.trim().is_empty() => x,
             _ => continue,
@@ -1154,8 +2000,9 @@ pub async fn sync_reference_with_options(
         synced_files.push(out_file.to_string_lossy().to_string());
 
         if ctype_lower == "table" || ctype_lower == "domain" || resp_xml.contains("<DR_Table") || resp_xml.contains("<DR_Domain") {
-            if let Some(idx_name) = update_dd_cache_from_xml(&resp_xml, &eff_dd, eff_name) {
+            if let Some(idx_name) = apply_dd_entry_to_json(state.dd_cache, &resp_xml, eff_name) {
                 dd_indexed.push(idx_name);
+                *state.dd_cache_dirty = true;
             }
         }
         if with_domains && (ctype_lower == "table" || resp_xml.contains("<DR_Table")) {
@@ -1169,14 +2016,12 @@ pub async fn sync_reference_with_options(
 
     if with_domains && !discovered_domains.is_empty() && ctype_lower != "domain" {
         let dom_pattern = discovered_domains.join(",");
-        if let Ok(dom_res) = Box::pin(sync_reference_with_options(
+        if let Ok(dom_res) = Box::pin(sync_reference_into_cache(
             client,
             "domain",
             &dom_pattern,
-            workspace_dir,
-            Some(&eff_dd),
-            connection_point,
             false,
+            state,
         ))
         .await
         {
@@ -1195,6 +2040,52 @@ pub async fn sync_reference_with_options(
         dd_indexed,
         read_only: true,
     })
+}
+
+/// Downloads requested components (supporting comma-separated `--name` lists and optional `--with-domains`
+/// for tables) in Read-Only reference mode into `<workspace_dir>/.reference/<type>/`,
+/// batching `.ln_dd_cache.json` persistence once per run with real ISO-8601 timestamps and resolved `application_release`.
+pub async fn sync_reference_with_options(
+    client: &HttpClient,
+    comp_type: &str,
+    name_pattern: &str,
+    workspace_dir: &Path,
+    dd_cache_path: Option<&Path>,
+    connection_point: &str,
+    with_domains: bool,
+) -> Result<SyncReferenceResult, JcaError> {
+    let eff_dd = dd_cache_path
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| workspace_dir.join(".ln_dd_cache.json"));
+
+    let app_release = resolve_project_application_release(client, workspace_dir, connection_point, None).await;
+    let mut dd_cache = load_dd_cache_json(&eff_dd);
+    let mut dd_cache_dirty = false;
+
+    let res = {
+        let mut sync_state = SyncRefState {
+            workspace_dir,
+            eff_dd: &eff_dd,
+            connection_point,
+            app_release: app_release.as_deref(),
+            dd_cache: &mut dd_cache,
+            dd_cache_dirty: &mut dd_cache_dirty,
+        };
+        sync_reference_into_cache(
+            client,
+            comp_type,
+            name_pattern,
+            with_domains,
+            &mut sync_state,
+        )
+        .await?
+    };
+
+    if dd_cache_dirty {
+        save_dd_cache_json(&eff_dd, &mut dd_cache, app_release.as_deref());
+    }
+
+    Ok(res)
 }
 
 /// Clones an existing component to a target component, updating internal names and labels,

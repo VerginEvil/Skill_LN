@@ -1287,3 +1287,157 @@ async fn test_mcp_create_component_push_and_put_component_batch_flags() {
         .collect();
     assert_eq!(dirty_puts, vec!["DR_Label.Put", "DR_Controller.Put"]);
 }
+
+#[tokio::test]
+async fn test_mcp_inspect_with_cdf_ext_no_dd_mutation_and_targeted_validate_online() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = format!("http://{addr}");
+
+    let bde_log: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let log_bg = bde_log.clone();
+    let cid_seq = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let log_c = log_bg.clone();
+            let cid_c = cid_seq.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = raw.lines().next().unwrap_or("");
+                let query = req_line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|u| u.split_once('?').map(|(_, q)| q))
+                    .unwrap_or("");
+                let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let mut params = form_decode(query);
+                params.extend(form_decode(body));
+                let method = params.get("method").map(String::as_str).unwrap_or("");
+
+                let resp_xml = match method {
+                    "ping" => "pong".to_string(),
+                    "connect" | "share" => {
+                        let id = cid_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        format!("<ConnectResponse><SessionID>s</SessionID><conid>{id}</conid></ConnectResponse>")
+                    }
+                    "disconnect" => "<DisconnectResponse/>".to_string(),
+                    "bdecall" => {
+                        let bde = params.get("bdename").cloned().unwrap_or_default();
+                        let bde_m = params.get("bdemethod").cloned().unwrap_or_default();
+                        let xml_arg = params.get("xml").cloned().unwrap_or_default();
+                        log_c.lock().unwrap().push((bde.clone(), bde_m.clone(), xml_arg.clone()));
+
+                        match (bde.as_str(), bde_m.as_str()) {
+                            ("SoftwareProject_V2", "Show") => "<SoftwareProject_V2ShowResponse><DataArea><SoftwareProject_V2><projectName>T05_MCP_PROJ</projectName><projectVersionID>10.8_T05</projectVersionID><applicationRelease>10.8_T05</applicationRelease></SoftwareProject_V2></DataArea></SoftwareProject_V2ShowResponse>".to_string(),
+                            ("StudioComponent", "GetActivitySource") | ("StudioComponent", "GetProjectSource") => {
+                                if xml_arg.contains("<type>session</type>") {
+                                    "<StudioComponentResponse><DataArea><DR_Controller><name>txcmg1101m000</name><versionID>10.8_T05</versionID><subType>1</subType><toTable>tcibd001</toTable><Form><FormField><fieldName>tcibd001.item</fieldName><sequence>1</sequence></FormField><FormCommand><name>cmd_go</name><description>Go</description></FormCommand></Form></DR_Controller></DataArea></StudioComponentResponse>".to_string()
+                                } else {
+                                    "<StudioComponentResponse><DataArea><DR_Table><name>tcibd001</name><versionID>10.8_T05</versionID><Column><name>item</fieldName><datatype><name>tcitem</name><nativeDatatype>7</nativeDatatype></datatype></Column></DR_Table></DataArea></StudioComponentResponse>".to_string()
+                                }
+                            }
+                            ("FglStudio", "GetCDFFields") => "<FglStudioResponse><DataArea><FglStudio><Column name=\"cdf_x\"><datatype><name>tcmcs.str10</name></datatype><description>CDF X</description></Column></FglStudio></DataArea></FglStudioResponse>".to_string(),
+                            ("FglStudio", "GetExtFormFields") => "<FglStudioResponse><DataArea><FglStudio><FormField><fieldName>tcibd001.cdf_x</fieldName><groupID>1</groupID><sequence>50</sequence></FormField></FglStudio></DataArea></FglStudioResponse>".to_string(),
+                            ("FglStudio", "GetExtCustomFormCommands") => "<FglStudioResponse><DataArea><FglStudio><FormCommand><name>ext_cmd</name><description>Ext Cmd</description></FormCommand></FglStudio></DataArea></FglStudioResponse>".to_string(),
+                            ("FglStudio", "GetComponentDetails") => "<FglStudioResponse><DataArea><ComponentList><Components><Component><type>domain</type><name>tcitem</name><exists>true</exists></Component><Component><type>label</type><name>tcgen.item</name><exists>true</exists></Component></Components></ComponentList></DataArea></FglStudioResponse>".to_string(),
+                            ("FglStudio", "getMaxTiv") => "<FglStudioShowResponse><DataArea><FglStudio><tivLevel>1070</tivLevel></FglStudio></DataArea></FglStudioShowResponse>".to_string(),
+                            ("FglStudio", "hasPermissionForComponent") => "<FglStudioResponse><DataArea><FglStudio><RetVal>yes</RetVal></FglStudio></DataArea></FglStudioResponse>".to_string(),
+                            _ => format!("<{bde}Response><DataArea><Ok/></DataArea></{bde}Response>"),
+                        }
+                    }
+                    _ => "<ok/>".to_string(),
+                };
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp_xml.len(),
+                    resp_xml
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path();
+    std::fs::create_dir_all(ws.join(".metadata")).unwrap();
+    let act_dir = ws.join("act_t05 [T05_MCP_PROJ]");
+    std::fs::create_dir_all(act_dir.join("tx/table/cmg")).unwrap();
+    std::fs::write(
+        act_dir.join("tx/table/cmg/txcmg101.tbl"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>txcmg101</name><descriptionReference>tcgen.item</descriptionReference><Column><name>item</name><datatype><name>tcitem</name><nativeDatatype>7</nativeDatatype></datatype><descriptionReference>tcgen.item</descriptionReference></Column></DR_Table>"#,
+    )
+    .unwrap();
+    AdminFile::new().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    // 1. ln_get_component(inspect_only=true, with_cdf=true) must NOT write .ln_dd_cache.json
+    let res_tbl = execute_tool(
+        "ln_get_component",
+        &json!({
+            "type": "table",
+            "name": "tcibd001",
+            "inspect_only": true,
+            "with_cdf": true,
+            "project": "T05_MCP_PROJ",
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": ws.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_tbl["isError"], false, "inspect table failed: {res_tbl:?}");
+    let tbl_txt = res_tbl["content"][0]["text"].as_str().unwrap();
+    assert!(tbl_txt.contains("cdf_x"), "Expected CDF field cdf_x in inspect output: {tbl_txt}");
+    assert!(
+        !ws.join(".ln_dd_cache.json").exists(),
+        "Pure read-only inspect must NOT mutate .ln_dd_cache.json"
+    );
+
+    // 2. ln_get_component(inspect_only=true, with_ext=true) on session returns ext fields & commands
+    let res_ses = execute_tool(
+        "ln_get_component",
+        &json!({
+            "type": "session",
+            "name": "txcmg1101m000",
+            "inspect_only": true,
+            "with_ext": true,
+            "project": "T05_MCP_PROJ",
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": ws.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_ses["isError"], false, "inspect session failed: {res_ses:?}");
+    let ses_txt = res_ses["content"][0]["text"].as_str().unwrap();
+    assert!(ses_txt.contains("tcibd001.cdf_x"), "Expected ext_form_fields: {ses_txt}");
+    assert!(ses_txt.contains("ext_cmd"), "Expected ext_custom_form_commands: {ses_txt}");
+
+    // 3. ln_validate_activity(online=true, no_cache=true, check_tiv=true, check_permissions=true)
+    bde_log.lock().unwrap().clear();
+    let res_val = execute_tool(
+        "ln_validate_activity",
+        &json!({
+            "activity": act_dir.to_string_lossy(),
+            "online": true,
+            "no_cache": true,
+            "check_tiv": true,
+            "check_permissions": true,
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": ws.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_val["isError"], false, "ln_validate_activity failed: {res_val:?}");
+    let calls = bde_log.lock().unwrap().clone();
+    assert!(calls.iter().any(|(b, m, _)| b == "FglStudio" && m == "GetComponentDetails"));
+    assert!(calls.iter().any(|(b, m, _)| b == "FglStudio" && m == "getMaxTiv"));
+    assert!(calls.iter().any(|(b, m, _)| b == "FglStudio" && m == "hasPermissionForComponent"));
+    assert!(!calls.iter().any(|(b, m, _)| b == "StudioComponent" && m == "GetBrowseList"));
+}

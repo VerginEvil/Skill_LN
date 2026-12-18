@@ -183,7 +183,238 @@ pub fn generate_unified_diff(
     out
 }
 
-/// Extracts structural elements (fields, forms, options, indices, hooks) from component XML.
+fn is_semantic_structural_tag(tag: &str) -> bool {
+    matches!(
+        tag.to_ascii_lowercase().as_str(),
+        "column"
+            | "field"
+            | "index"
+            | "tablerelationship"
+            | "formgroup"
+            | "formfield"
+            | "formcommand"
+            | "standardcommand"
+            | "controllerreportrelationship"
+            | "controllersatelliterelationship"
+            | "controllersynchronizedchildrelationship"
+            | "labelvariant"
+            | "enumeration"
+            | "enumvalue"
+            | "facet"
+            | "layout"
+            | "inputfield"
+            | "menuchoice"
+            | "messagetranslation"
+            | "questiontranslation"
+            | "modulerelationship"
+    )
+}
+
+fn is_ignored_structural_tag(tag: &str) -> bool {
+    let low = tag.to_ascii_lowercase();
+    low == "expression"
+        || low == "source"
+        || low.ends_with("script")
+        || low == "controlarea"
+        || low == "version"
+        || low == "editorsavebatchnr"
+        || low == "cmsavebatchnr"
+        || low == "modificationdatetime"
+}
+
+fn canonical_node_text(node: &crate::xml_tree::SimpleXmlNode) -> String {
+    if node.children.is_empty() {
+        return node.text.trim().to_string();
+    }
+    let mut parts = Vec::new();
+    let t = node.text.trim();
+    if !t.is_empty() {
+        parts.push(t.to_string());
+    }
+    let mut child_strs: Vec<String> = node
+        .children
+        .iter()
+        .map(|c| {
+            let mut attrs: Vec<String> = c
+                .attributes
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            attrs.sort();
+            let attr_part = if attrs.is_empty() {
+                String::new()
+            } else {
+                format!("[{}]", attrs.join(","))
+            };
+            format!("<{}{}>{}</{}>", c.tag, attr_part, canonical_node_text(c), c.tag)
+        })
+        .collect();
+    child_strs.sort();
+    parts.extend(child_strs);
+    parts.join("|")
+}
+
+fn derive_element_name(node: &crate::xml_tree::SimpleXmlNode, ordinal: usize) -> String {
+    let tag_low = node.tag.to_ascii_lowercase();
+    match tag_low.as_str() {
+        "formfield" => node
+            .child_text("fieldName")
+            .or_else(|| node.child_text("name"))
+            .or_else(|| node.attr("fieldName"))
+            .or_else(|| node.attr("name"))
+            .or_else(|| node.child_text("fieldLabel"))
+            .unwrap_or("field")
+            .trim()
+            .to_string(),
+        "labelvariant" => {
+            let ctx = node.child_text("context").unwrap_or("0").trim();
+            let lang = node.child_text("language").unwrap_or("2").trim();
+            format!("ctx{ctx}_lang{lang}")
+        }
+        "layout" => {
+            if let Some(n) = node.attr("name").or_else(|| node.child_text("name")) {
+                return n.trim().to_string();
+            }
+            let ltype = node.child_text("layoutType").unwrap_or("0").trim();
+            let seq = node.child_text("sequence").unwrap_or("").trim();
+            let inp = node.child_text("inputField").unwrap_or("").trim();
+            if !seq.is_empty() {
+                if inp.is_empty() {
+                    format!("type{ltype}_seq{seq}")
+                } else {
+                    format!("type{ltype}_seq{seq}_{inp}")
+                }
+            } else {
+                format!("type{ltype}_{ordinal}")
+            }
+        }
+        "inputfield" => node
+            .child_text("fieldname")
+            .or_else(|| node.child_text("name"))
+            .or_else(|| node.attr("name"))
+            .unwrap_or("input")
+            .trim()
+            .to_string(),
+        "facet" => node
+            .child_text("type")
+            .or_else(|| node.attr("type"))
+            .or_else(|| node.child_text("name"))
+            .unwrap_or("facet")
+            .trim()
+            .to_string(),
+        "enumeration" | "enumvalue" => node
+            .attr("name")
+            .or_else(|| node.child_text("name"))
+            .or_else(|| node.child_text("constant"))
+            .or_else(|| node.attr("const"))
+            .unwrap_or("enum")
+            .trim()
+            .to_string(),
+        "formgroup" => node
+            .child_text("groupID")
+            .or_else(|| node.child_text("groupNumber"))
+            .or_else(|| node.attr("groupID"))
+            .unwrap_or("group")
+            .trim()
+            .to_string(),
+        "tablerelationship" => node
+            .child_text("name")
+            .or_else(|| node.attr("name"))
+            .or_else(|| node.child_text("toTable"))
+            .unwrap_or("rel")
+            .trim()
+            .to_string(),
+        "controllerreportrelationship" => node
+            .child_text("report")
+            .or_else(|| node.child_text("toReport"))
+            .or_else(|| node.child_text("name"))
+            .unwrap_or("report")
+            .trim()
+            .to_string(),
+        "controllersynchronizedchildrelationship" | "controllersatelliterelationship" => node
+            .child_text("toSession")
+            .or_else(|| node.child_text("session"))
+            .or_else(|| node.child_text("name"))
+            .unwrap_or("session")
+            .trim()
+            .to_string(),
+        "menuchoice" => {
+            let pos = node.child_text("position").unwrap_or("0").trim();
+            let tgt = node
+                .child_text("menuFieldName")
+                .or_else(|| node.child_text("menuField"))
+                .unwrap_or("item")
+                .trim();
+            format!("pos{pos}_{tgt}")
+        }
+        "messagetranslation" | "questiontranslation" => {
+            let lang = node.child_text("language").unwrap_or("2").trim();
+            format!("lang{lang}")
+        }
+        "modulerelationship" => node
+            .child_text("moduleName")
+            .or_else(|| node.child_text("name"))
+            .unwrap_or("mod")
+            .trim()
+            .to_string(),
+        _ => node
+            .attr("name")
+            .or_else(|| node.child_text("name"))
+            .unwrap_or(&node.tag)
+            .trim()
+            .to_string(),
+    }
+}
+
+fn collect_structural_elements(
+    node: &crate::xml_tree::SimpleXmlNode,
+    is_root: bool,
+    elements: &mut HashMap<String, StructuralElement>,
+) {
+    for (idx, child) in node.children.iter().enumerate() {
+        if is_ignored_structural_tag(&child.tag) {
+            continue;
+        }
+        if is_semantic_structural_tag(&child.tag) {
+            let name = derive_element_name(child, idx + 1);
+            let mut key = format!("{}::{}", child.tag, name);
+            if elements.contains_key(&key) {
+                key = format!("{}::{}#{}", child.tag, name, idx + 1);
+            }
+            elements.insert(
+                key,
+                StructuralElement {
+                    tag: child.tag.clone(),
+                    name,
+                    attributes: child.attributes.clone(),
+                    text: canonical_node_text(child),
+                },
+            );
+        } else if !child.children.is_empty() {
+            collect_structural_elements(child, false, elements);
+        } else if is_root {
+            let name = child
+                .attr("name")
+                .or_else(|| child.child_text("name"))
+                .unwrap_or(&child.tag)
+                .to_string();
+            let key = format!("{}::{}", child.tag, name);
+            elements.insert(
+                key,
+                StructuralElement {
+                    tag: child.tag.clone(),
+                    name,
+                    attributes: child.attributes.clone(),
+                    text: child.text.trim().to_string(),
+                },
+            );
+        }
+    }
+}
+
+/// Extracts structural elements (columns, indices, relationships, form groups/fields/commands,
+/// label variants, enumerations, facets, layouts, menu choices, translations) from component XML,
+/// including nested elements under `<Form>`, `<datatype>`, `<Layout>`, etc.
 pub fn extract_structural_elements(xml_str: &str) -> HashMap<String, StructuralElement> {
     let mut elements = HashMap::new();
     if xml_str.trim().is_empty() {
@@ -191,22 +422,7 @@ pub fn extract_structural_elements(xml_str: &str) -> HashMap<String, StructuralE
     }
 
     if let Ok(tree) = parse_xml_to_tree(xml_str) {
-        for child in &tree.children {
-            if child.tag == "expression" || child.tag.ends_with("Script") || child.tag == "ControlArea" {
-                continue;
-            }
-            let name = child.attr("name")
-                .or_else(|| child.child_text("name"))
-                .unwrap_or(&child.tag)
-                .to_string();
-            let key = format!("{}::{}", child.tag, name);
-            elements.insert(key, StructuralElement {
-                tag: child.tag.clone(),
-                name,
-                attributes: child.attributes.clone(),
-                text: child.text.trim().to_string(),
-            });
-        }
+        collect_structural_elements(&tree, true, &mut elements);
     }
 
     elements
@@ -401,9 +617,16 @@ pub async fn diff_component(
         local_script = extract_script(&local_xml).unwrap_or_default();
     }
 
-    // 2. Fetch remote revision
+    // 2. Fetch remote revision (propagate errors explicitly; never hide behind empty strings)
     let meta = resolve_activity_scm_metadata(activity_dir);
-    let version_id = target_version_id.unwrap_or(if !meta.base_vrc.is_empty() { &meta.base_vrc } else { "B61O_a_ext" });
+    let resolved_vrc = target_version_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let bv = meta.base_vrc.trim();
+            if bv.is_empty() { None } else { Some(bv) }
+        });
+    let version_id = resolved_vrc.unwrap_or("");
     let rev_num = target_rev_number.unwrap_or(0);
 
     let remote_xml = if rev_num > 0 {
@@ -415,7 +638,8 @@ pub async fn diff_component(
             rev_num,
             project_name,
             Some(activity_dir),
-        ).await.unwrap_or_default()
+        )
+        .await?
     } else {
         let (context_xml, dev_cp) = build_context_envelope(Some(activity_dir), project_name);
         match fetch_component_xml(
@@ -424,10 +648,18 @@ pub async fn diff_component(
             comp_name,
             &dev_cp,
             context_xml.as_deref(),
-            Some(version_id),
-        ).await {
+            resolved_vrc,
+        )
+        .await
+        {
             Ok(xml) => xml,
-            Err(_) => {
+            Err(ln_jca::error::JcaError::Auth(msg)) => {
+                return Err(ScmError::Jca(ln_jca::error::JcaError::Auth(msg)));
+            }
+            Err(ln_jca::error::JcaError::Http(msg)) => {
+                return Err(ScmError::Jca(ln_jca::error::JcaError::Http(msg)));
+            }
+            Err(fetch_err) => {
                 get_component_revision(
                     client,
                     comp_type,
@@ -436,10 +668,27 @@ pub async fn diff_component(
                     1,
                     project_name,
                     Some(activity_dir),
-                ).await.unwrap_or_default()
+                )
+                .await
+                .map_err(|rev_err| {
+                    ScmError::Other(format!(
+                        "Failed to fetch remote component {comp_type}:{comp_name} ({fetch_err}); fallback GetRevision also failed ({rev_err})"
+                    ))
+                })?
             }
         }
     };
+
+    if let Some(fault) = crate::xml_tree::extract_xml_fault(&remote_xml) {
+        return Err(ScmError::Other(format!(
+            "Remote fetch fault for {comp_type}:{comp_name}: {fault}"
+        )));
+    }
+    if remote_xml.trim().is_empty() {
+        return Err(ScmError::Other(format!(
+            "Remote fetch returned empty XML for {comp_type}:{comp_name}"
+        )));
+    }
 
     let remote_script = extract_script(&remote_xml).unwrap_or_default();
 

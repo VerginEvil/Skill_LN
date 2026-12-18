@@ -16,7 +16,10 @@ use ln_scm::code_intel::{
     search_server_pattern,
 };
 use ln_scm::context::{ActivityDotProject, WorkspaceContext};
-use ln_scm::explorer::{browse_components, clone_component, get_component, inspect_component, sync_reference, sync_reference_with_options};
+use ln_scm::explorer::{
+    browse_components, clone_component, get_component, inspect_component_with_options,
+    sync_reference, sync_reference_with_options, InspectOptions,
+};
 use ln_scm::project::{get_software_project_details, list_software_projects};
 use ln_scm::revision_diff::{
     diff_component, generate_report_on_server, get_component_revision, list_component_revisions,
@@ -839,9 +842,42 @@ pub async fn execute_tool_with_pool(
             let dd_cache = ctx.workspace_dir.join(".ln_dd_cache.json");
 
             let res = if args.inspect_only {
-                inspect_component(&client, ctype, cname, &dev_cp, Some(&dd_cache), None, None)
-                    .await
-                    .map(|info| json!({ "mode": "inspect", "project": proj_name, "component": info }))
+                let (act_ctx, _) = act_opt
+                    .as_deref()
+                    .map(ln_scm::activity::resolve_activity_context)
+                    .unwrap_or((None, dev_cp.clone()));
+                let mut base_vrc = act_opt
+                    .as_deref()
+                    .and_then(|d| ActivityDotProject::from_activity_dir(d).ok())
+                    .map(|m| m.application_release)
+                    .filter(|s| !s.is_empty());
+                if base_vrc.is_none() && !proj_name.is_empty() {
+                    if let Ok(proj_details) = get_software_project_details(&client, &proj_name, None).await {
+                        let rel = if !proj_details.application_release.trim().is_empty() {
+                            proj_details.application_release
+                        } else {
+                            proj_details.base_vrc
+                        };
+                        if !rel.trim().is_empty() {
+                            base_vrc = Some(rel);
+                        }
+                    }
+                }
+                inspect_component_with_options(
+                    &client,
+                    ctype,
+                    cname,
+                    &dev_cp,
+                    None,
+                    act_ctx.as_deref(),
+                    base_vrc.as_deref(),
+                    InspectOptions {
+                        with_cdf: args.with_cdf,
+                        with_ext: args.with_ext,
+                    },
+                )
+                .await
+                .map(|info| json!({ "mode": "inspect", "project": proj_name, "component": info }))
             } else if args.reference_only {
                 sync_reference(&client, ctype, cname, &ctx.workspace_dir, Some(&dd_cache), &dev_cp)
                     .await
@@ -1142,6 +1178,9 @@ pub async fn execute_tool_with_pool(
                 vsc: args.vsc,
                 audit: args.audit,
                 online_precheck: args.online_precheck,
+                no_cache: args.no_cache,
+                check_tiv: args.check_tiv,
+                check_permissions: args.check_permissions,
                 no_dependents: args.no_dependents,
                 force: args.force,
             };
@@ -1412,11 +1451,24 @@ pub async fn execute_tool_with_pool(
             }
             let mut validator = ln_model::validator::ActivityValidator::new(act_path.to_path_buf(), args.strict, fix);
             if !args.filter.is_empty() || !files.is_empty() {
-                validator.set_scope(args.filter, files);
+                validator.set_scope(args.filter.clone(), files.clone());
             }
             if args.online {
-                if let Ok((_ctx, client, is_pooled)) = mcp_resolve_ctx_and_client(arguments, pool).await {
-                    crate::commands::probe_online_catalog(&client, act_path, &mut validator).await;
+                if let Ok((ctx, client, is_pooled)) = mcp_resolve_ctx_and_client(arguments, pool).await {
+                    crate::commands::probe_online_catalog_with_options(
+                        &client,
+                        act_path,
+                        &mut validator,
+                        ln_scm::introspection::OnlineValidationOptions {
+                            cache_dir: Some(ctx.workspace_dir.clone()),
+                            no_cache: args.no_cache,
+                            check_tiv: args.check_tiv,
+                            check_permissions: args.check_permissions,
+                            filter_patterns: args.filter,
+                            target_files: files,
+                        },
+                    )
+                    .await;
                     maybe_disconnect(&client, is_pooled).await;
                 }
             }

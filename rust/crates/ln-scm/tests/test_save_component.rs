@@ -124,6 +124,12 @@ async fn start_save_mock_server(
                         ("VSC", "executeVSC") => {
                             "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"/></DataArea></VSCShowResponse>".to_string()
                         }
+                        ("FglStudio", "GetComponentDetails") => {
+                            "<FglStudioResponse><DataArea><ComponentList><Components>\
+                                <Component><type>domain</type><name>tcitem</name><exists>true</exists></Component>\
+                                <Component><type>label</type><name>tcgen.item</name><exists>true</exists></Component>\
+                            </Components></ComponentList></DataArea></FglStudioResponse>".to_string()
+                        }
                         _ => format!("<{bde}Response><DataArea><Ok/></DataArea></{bde}Response>"),
                     }
                 } else {
@@ -523,4 +529,95 @@ async fn test_multi_activity_drift_blocks_and_force_overrides() {
     .await
     .unwrap();
     assert!(ok.success);
+}
+
+#[tokio::test]
+async fn test_save_component_online_precheck_uses_targeted_details_and_ttl_cache() {
+    let (base_url, state) = start_save_mock_server("", "").await;
+    let (_td, ws, act_dir) = setup_temp_workspace();
+    let client = HttpClient::new(&base_url, "tok");
+
+    fs::create_dir_all(act_dir.join("tx/table/cmg")).unwrap();
+    let tbl = act_dir.join("tx/table/cmg/txcmg105.tbl");
+    fs::write(
+        &tbl,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>txcmg105</name><descriptionReference>tcgen.item</descriptionReference><Index><name>1</name><isPrimaryKey>true</isPrimaryKey><isUnique>true</isUnique><isActive>true</isActive><IndexColumn><column>item</column><position>1</position></IndexColumn></Index><Column><name>item</name><datatype><name>tcitem</name><nativeDatatype>7</nativeDatatype></datatype><descriptionReference>tcgen.item</descriptionReference></Column></DR_Table>"#,
+    )
+    .unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/cmg/txcmg105.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    // 1. First save --online-precheck hits FglStudio.GetComponentDetails (never GetBrowseList %)
+    let res1 = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "table".to_string(),
+            comp_name: "txcmg105".to_string(),
+            online_precheck: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(res1.success);
+    assert!(ws.join(".ln_online_cache.json").is_file());
+    {
+        let calls = &state.lock().await.calls;
+        assert!(calls.contains(&"FglStudio.GetComponentDetails".to_string()));
+        assert!(!calls.contains(&"StudioComponent.GetBrowseList".to_string()));
+    }
+
+    // 2. Second save --online-precheck reuses TTL cache (0 GetComponentDetails calls)
+    state.lock().await.calls.clear();
+    let res2 = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "table".to_string(),
+            comp_name: "txcmg105".to_string(),
+            online_precheck: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(res2.success);
+    assert!(
+        !state
+            .lock()
+            .await
+            .calls
+            .contains(&"FglStudio.GetComponentDetails".to_string()),
+        "Second save --online-precheck must reuse 5-minute TTL cache"
+    );
+
+    // 3. Third save --online-precheck --no-cache bypasses TTL cache
+    state.lock().await.calls.clear();
+    let res3 = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "table".to_string(),
+            comp_name: "txcmg105".to_string(),
+            online_precheck: true,
+            no_cache: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(res3.success);
+    assert!(
+        state
+            .lock()
+            .await
+            .calls
+            .contains(&"FglStudio.GetComponentDetails".to_string()),
+        "no_cache=true must bypass TTL cache"
+    );
 }

@@ -31,8 +31,10 @@ use ln_scm::code_intel::{
 };
 use ln_scm::context::{ActivityDotProject, WorkspaceContext};
 use ln_scm::explorer::{
-    browse_components, clone_component, get_component, inspect_component, sync_reference_with_options,
+    browse_components, clone_component, get_component, inspect_component_with_options,
+    sync_reference_with_options, ComponentInspection, InspectOptions,
 };
+use ln_scm::introspection::{resolve_online_references, OnlineValidationOptions};
 use ln_scm::project::{
     get_software_project_details, list_applications, list_software_projects, show_application,
 };
@@ -753,78 +755,43 @@ pub(crate) fn format_compile_diagnostic_line(d: &ln_scm::build::CompileDiagnosti
     format!("{tag} {src}:{}:{}: {}{}{}", d.line, d.column, d.message, lvl_or_code, ctx)
 }
 
+pub(crate) async fn probe_online_catalog_with_options(
+    client: &ln_jca::client::HttpClient,
+    act_p: &Path,
+    validator: &mut ln_model::validator::ActivityValidator,
+    opts: OnlineValidationOptions,
+) {
+    match resolve_online_references(client, act_p, &opts).await {
+        Ok(resolved) => {
+            validator.set_online_labels(resolved.labels);
+            validator.set_online_domains(resolved.domains);
+            if !resolved.components.is_empty() {
+                validator.set_online_components(resolved.components);
+            }
+            let act_str = act_p.to_string_lossy().to_string();
+            for msg in resolved.diagnostics {
+                let sev = if validator.strict || msg.starts_with("[PERMISSION]") {
+                    ln_model::validator::ValidationSeverity::Error
+                } else {
+                    ln_model::validator::ValidationSeverity::Warning
+                };
+                validator.report.add(&act_str, 1, 1, sev, &msg, 3);
+            }
+        }
+        Err(e) => {
+            eprintln!("[WARNING] Targeted online probe failed: {e}");
+        }
+    }
+}
+
+#[allow(dead_code)]
 pub(crate) async fn probe_online_catalog(
     client: &ln_jca::client::HttpClient,
     act_p: &Path,
     validator: &mut ln_model::validator::ActivityValidator,
 ) {
-    let (act_ctx, act_cp) = ln_scm::activity::resolve_activity_context(act_p);
-    let mut probed_labels: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut probed_domains: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut probed_components: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-    let mut pkgs: Vec<String> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(act_p) {
-        for e in entries.flatten() {
-            if e.path().is_dir() {
-                if let Some(name) = e.file_name().to_str() {
-                    if !name.starts_with('.') {
-                        pkgs.push(name.to_ascii_lowercase());
-                    }
-                }
-            }
-        }
-    }
-    if !pkgs.iter().any(|p| p == "tc") {
-        pkgs.push("tc".to_string());
-    }
-    for pkg in &pkgs {
-        if let Ok(rows) = browse_components(client, pkg, "label", "%", &act_cp, act_ctx.as_deref()).await {
-            for r in rows {
-                if !r.name.is_empty() {
-                    probed_labels.insert(r.name.to_ascii_lowercase());
-                }
-            }
-        }
-        if let Ok(rows) = browse_components(client, pkg, "domain", "%", &act_cp, act_ctx.as_deref()).await {
-            for r in rows {
-                if !r.name.is_empty() {
-                    probed_domains.insert(r.name.to_ascii_lowercase());
-                }
-            }
-        }
-    }
-
-    // Probe server presence for any local isCreated components in .admin
-    let admin_path = act_p.join(".admin");
-    if let Ok(admin) = ln_eclipse_compat::admin::AdminFile::load_from_path(&admin_path) {
-        let mut pairs: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-        for (rel, entry) in &admin.entries {
-            if entry.is_created && !entry.is_ever_checked_in {
-                let norm = rel.replace('\\', "/");
-                let pkg = norm.split('/').next().unwrap_or("").to_ascii_lowercase();
-                if let Some((ct, _)) = comp_type_and_name_from_path(Path::new(&norm)) {
-                    if !pkg.is_empty() && !matches!(ct.as_str(), "label" | "domain") {
-                        pairs.insert((pkg, ct));
-                    }
-                }
-            }
-        }
-        for (pkg, ct) in pairs {
-            if let Ok(rows) = browse_components(client, &pkg, &ct, "%", &act_cp, act_ctx.as_deref()).await {
-                for r in rows {
-                    if !r.name.is_empty() {
-                        probed_components.insert((ct.clone(), r.name.to_ascii_lowercase()));
-                    }
-                }
-            }
-        }
-    }
-
-    validator.set_online_labels(probed_labels);
-    validator.set_online_domains(probed_domains);
-    if !probed_components.is_empty() {
-        validator.set_online_components(probed_components);
-    }
+    probe_online_catalog_with_options(client, act_p, validator, OnlineValidationOptions::default())
+        .await;
 }
 
 pub(crate) fn is_daemon_disabled(no_daemon_flag: bool) -> bool {
@@ -1959,7 +1926,17 @@ async fn exec_project_scm(
             }
         }
 
-        Commands::GetComponent { comp_type, name, inspect, export_script, activity, project } => {
+        Commands::GetComponent {
+            comp_type,
+            name,
+            inspect,
+            with_cdf,
+            with_ext,
+            export_script,
+            activity,
+            project,
+            json: is_json,
+        } => {
             let act_p = activity.as_deref().map(Path::new);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_p).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
@@ -1971,23 +1948,39 @@ async fn exec_project_scm(
                         .as_deref()
                         .map(ln_scm::activity::resolve_activity_context)
                         .unwrap_or((None, dev_cp.clone()));
-                    let base_vrc = act_opt
+                    let mut base_vrc = act_opt
                         .as_deref()
                         .and_then(|d| ActivityDotProject::from_activity_dir(d).ok())
                         .map(|m| m.application_release)
                         .filter(|s| !s.is_empty());
-                    let info = inspect_component(
+                    if base_vrc.is_none() && !proj_name.is_empty() {
+                        if let Ok(proj_details) = get_software_project_details(&client, &proj_name, None).await {
+                            let rel = if !proj_details.application_release.trim().is_empty() {
+                                proj_details.application_release
+                            } else {
+                                proj_details.base_vrc
+                            };
+                            if !rel.trim().is_empty() {
+                                base_vrc = Some(rel);
+                            }
+                        }
+                    }
+                    let info = inspect_component_with_options(
                         &client,
                         &comp_type,
                         &name,
                         &dev_cp,
-                        Some(&dd_cache),
+                        None,
                         act_ctx.as_deref(),
                         base_vrc.as_deref(),
+                        InspectOptions { with_cdf, with_ext },
                     )
                     .await?;
-                    println!("=== Inspected Component {}:{} ({}) ===", info.comp_type, info.name, info.description);
-                    println!("  Package/Module: {}/{} | Fields: {} | Script Bytes: {}", info.package, info.module, info.fields.len(), info.script.len());
+                    if is_json {
+                        println!("{}", serde_json::to_string_pretty(&info)?);
+                    } else {
+                        print_component_inspection(&info);
+                    }
                     if let Some(out) = export_script {
                         let out_p = PathBuf::from(&out);
                         if let Some(p) = out_p.parent() {
@@ -2197,6 +2190,9 @@ async fn exec_project_scm(
             vsc,
             audit,
             online_precheck,
+            no_cache,
+            check_tiv,
+            check_permissions,
             no_dependents,
             force,
             json: is_json,
@@ -2229,6 +2225,9 @@ async fn exec_project_scm(
                 vsc,
                 audit,
                 online_precheck,
+                no_cache,
+                check_tiv,
+                check_permissions,
                 no_dependents,
                 force,
             };
@@ -2493,7 +2492,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::DiffComponent { comp_type, name, activity, revision } => {
+        Commands::DiffComponent { comp_type, name, activity, revision, json: is_json } => {
             let act_path = PathBuf::from(&activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
@@ -2502,9 +2501,25 @@ async fn exec_code_intel(
             let res = diff_component(&client, &comp_type, &name, &dir, None, rev_usize, &proj_name).await;
             let _ = client.disconnect_all().await;
             let d = res?;
-            println!("=== Component Diff: {}:{} (rev={:?}, script_changed={}) ===", d.component_type, d.component_name, d.target_revision, d.has_script_changes);
-            if !d.script_diff.is_empty() {
-                println!("{}", d.script_diff);
+            if is_json {
+                println!("{}", serde_json::to_string_pretty(&d)?);
+            } else {
+                println!(
+                    "=== Component Diff: {}:{} (rev={}, script_changed={}, structural_changed={}) ===",
+                    d.component_type, d.component_name, d.target_revision, d.has_script_changes, d.has_structural_changes
+                );
+                if !d.script_diff.is_empty() {
+                    println!("{}", d.script_diff);
+                }
+                for a in &d.structural_diff.added_elements {
+                    println!("  + [{}] {}: {}", a.tag, a.name, a.text);
+                }
+                for r in &d.structural_diff.removed_elements {
+                    println!("  - [{}] {}: {}", r.tag, r.name, r.text);
+                }
+                for m in &d.structural_diff.modified_elements {
+                    println!("  ~ {}: '{}' -> '{}'", m.key, m.remote.text, m.local.text);
+                }
             }
         }
 
@@ -2942,17 +2957,42 @@ async fn exec_model_build(
             }
         }
 
-        Commands::Validate { activity_path, strict, fix, online, filter, files, json: is_json } => {
+        Commands::Validate {
+            activity_path,
+            strict,
+            fix,
+            online,
+            no_cache,
+            check_tiv,
+            check_permissions,
+            filter,
+            files,
+            json: is_json,
+        } => {
             let act_p = resolve_validate_activity_path(ws_global_ref, activity_path.as_deref());
             let act_display = act_p.to_string_lossy().to_string();
             let mut validator = ln_model::validator::ActivityValidator::new(act_p.clone(), strict, fix);
-            if !filter.is_empty() || !files.is_empty() {
-                validator.set_scope(filter, files.into_iter().map(PathBuf::from).collect());
+            let scope_files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+            if !filter.is_empty() || !scope_files.is_empty() {
+                validator.set_scope(filter.clone(), scope_files.clone());
             }
             if online {
                 match resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_p)).await {
-                    Ok((_ctx, client)) => {
-                        probe_online_catalog(&client, &act_p, &mut validator).await;
+                    Ok((ctx, client)) => {
+                        probe_online_catalog_with_options(
+                            &client,
+                            &act_p,
+                            &mut validator,
+                            OnlineValidationOptions {
+                                cache_dir: Some(ctx.workspace_dir.clone()),
+                                no_cache,
+                                check_tiv,
+                                check_permissions,
+                                filter_patterns: filter,
+                                target_files: scope_files,
+                            },
+                        )
+                        .await;
                         let _ = client.disconnect_all().await;
                     }
                     Err(e) => {
@@ -3876,6 +3916,154 @@ fn copy_text_to_clipboard(text: &str) -> bool {
         }
     }
     false
+}
+
+fn print_component_inspection(info: &ComponentInspection) {
+    println!(
+        "=== Inspected Component {}:{} ({}) ===",
+        info.comp_type, info.name, info.description
+    );
+    println!(
+        "  Package/Module: {}/{} | VersionID: {} | Application: {} | DescRef: {}",
+        info.package, info.module, info.version_id, info.application, info.description_reference
+    );
+    if !info.fields.is_empty() {
+        println!("  Table Columns ({}):", info.fields.len());
+        for f in &info.fields {
+            println!(
+                "    - {} (domain={}, datatype={}, max_len={}, mandatory={}, label={})",
+                f["name"].as_str().unwrap_or(""),
+                f["domain"].as_str().unwrap_or(""),
+                f["datatype"].as_str().unwrap_or(""),
+                f["max_length"].as_str().unwrap_or(""),
+                f["mandatory"].as_bool().unwrap_or(false),
+                f["label"].as_str().unwrap_or(""),
+            );
+        }
+    }
+    if !info.index_details.is_empty() {
+        println!("  Table Indices ({}):", info.index_details.len());
+        for idx in &info.index_details {
+            println!(
+                "    - {} cols={:?} (pk={}, unique={}, active={})",
+                idx.name, idx.columns, idx.is_primary_key, idx.is_unique, idx.is_active
+            );
+        }
+    } else if !info.indices.is_empty() {
+        println!("  Table Indices: {:?}", info.indices);
+    }
+    if !info.table_relationships.is_empty() {
+        println!("  Table Relationships ({}):", info.table_relationships.len());
+        for r in &info.table_relationships {
+            println!(
+                "    - {} -> {} (companyField={}, delete={}, update={}, cols={:?})",
+                r.name, r.to_table, r.company_field, r.delete_rule, r.update_rule, r.column_mappings
+            );
+        }
+    }
+    if !info.cdf_fields.is_empty() {
+        println!("  CDF Fields ({}):", info.cdf_fields.len());
+        for c in &info.cdf_fields {
+            println!(
+                "    - {} (domain={}, datatype={}, max_len={}, mandatory={}, label={})",
+                c.name, c.domain, c.datatype, c.max_length, c.mandatory, c.label
+            );
+        }
+    }
+    if !info.datatype.is_empty() || !info.facets.is_empty() || !info.enums.is_empty() {
+        println!("  Domain Datatype: {} | Facets: {:?}", info.datatype, info.facets);
+        for (k, v) in &info.enums {
+            println!(
+                "    - Enum {} (pos={}, label={}, desc={})",
+                k, v.position, v.label, v.description
+            );
+        }
+    }
+    if !info.label_variants.is_empty() {
+        println!("  Label Variants ({}):", info.label_variants.len());
+        for lv in &info.label_variants {
+            println!(
+                "    - ctx={} lang={} len={} height={} kw={} active={} desc={}",
+                lv.context, lv.language, lv.length, lv.height, lv.keyword, lv.is_active, lv.description
+            );
+        }
+    }
+    if let Some(ref sm) = info.session_meta {
+        println!(
+            "  Session: windowType={} subType={} mainTable={} groups={} fields={} commands={} reports={:?} syncChildren={:?}",
+            sm.window_type,
+            sm.sub_type,
+            sm.main_table,
+            sm.form_groups.len(),
+            sm.form_fields.len(),
+            sm.form_commands.len(),
+            sm.reports,
+            sm.synchronized_children
+        );
+        for ff in &sm.form_fields {
+            println!("    - FormField {} (label={}, group={}, seq={}, mand={})", ff.name, ff.label, ff.group_id, ff.sequence, ff.mandatory);
+        }
+        for fc in &sm.form_commands {
+            println!("    - FormCommand {} (type={}, actType={}, act={}, label={})", fc.name, fc.command_type, fc.activation_type, fc.activation_name, fc.label);
+        }
+    }
+    if !info.ext_form_fields.is_empty() {
+        println!("  Extension Form Fields ({}):", info.ext_form_fields.len());
+        for ef in &info.ext_form_fields {
+            println!("    - {} (domain={}, group={}, seq={})", ef.name, ef.domain, ef.group_id, ef.sequence);
+        }
+    }
+    if !info.ext_custom_form_commands.is_empty() {
+        println!("  Extension Custom Form Commands ({}):", info.ext_custom_form_commands.len());
+        for ec in &info.ext_custom_form_commands {
+            println!("    - {} (act={}, desc={})", ec.name, ec.activation_name, ec.description);
+        }
+    }
+    if let Some(ref rm) = info.report_meta {
+        println!(
+            "  Report: table={} paper={}x{} ssrs={} inputFields={} layouts={}",
+            rm.table, rm.paper_width, rm.paper_height, rm.ssrs_present, rm.input_fields.len(), rm.layouts.len()
+        );
+        for inf in &rm.input_fields {
+            println!("    - InputField {} (domain={}, sort={}/{})", inf.name, inf.domain, inf.sort_sequence, inf.sort_mode);
+        }
+        for lay in &rm.layouts {
+            println!("    - Layout type={} seq={} {}x{} outFields={:?} specials={:?}", lay.layout_type, lay.sequence, lay.rows, lay.columns, lay.output_fields, lay.specials);
+        }
+    }
+    if !info.menu_choices.is_empty() {
+        println!("  Menu Choices ({}):", info.menu_choices.len());
+        for mc in &info.menu_choices {
+            println!("    - pos={} type={} target={} active={} desc={}", mc.position, mc.choice_type, mc.target, mc.is_active, mc.description);
+        }
+    }
+    if let Some(ref mm) = info.message_meta {
+        println!("  Message: severity={} hasHelp={} translations={:?}", mm.severity, mm.has_help, mm.translations);
+    }
+    if let Some(ref qm) = info.question_meta {
+        println!("  Question: severity={} domain={} default={} hasHelp={} translations={:?}", qm.severity, qm.domain, qm.default_answer, qm.has_help, qm.translations);
+    }
+    if let Some(ref modm) = info.module_meta {
+        println!(
+            "  Module: sourceType={} lang={} keyword={} constraints={} rels={:?} attachments={:?}",
+            modm.source_type, modm.expression_language, modm.keyword, modm.additional_constraints, modm.module_relationships, modm.attachments
+        );
+    }
+    if let Some(ref am) = info.additional_meta {
+        println!(
+            "  AdditionalFile: editable={} includeContent={} kw=({},{},{}) chunks={} preview={}",
+            am.is_editable, am.include_content, am.keyword1, am.keyword2, am.keyword3, am.encoded_chunks, am.decoded_preview
+        );
+    }
+    if let Some(ref bm) = info.business_object_meta {
+        println!(
+            "  BusinessObject: bo={} type={} schema={} studio={} docs={} extra={}",
+            bm.business_object, bm.type_of_business_object, bm.schema_version, bm.maintained_in_studio, bm.documentation, bm.additional_properties
+        );
+    }
+    if !info.script.trim().is_empty() {
+        println!("  Script ({} bytes):\n{}", info.script.len(), info.script);
+    }
 }
 
 #[cfg(test)]
