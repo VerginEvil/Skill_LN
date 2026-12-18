@@ -24,7 +24,7 @@ Legacy granular tools supported across all MCP clients:
 | Tool Name | Parameters | Safety Guardrail & Purpose |
 |---|---|---|
 | `ln_list_environments` | `workspace_root` (optional) | **Read-only**: Lists workspaces, cloud configurations, active dev/runtime endpoints. |
-| `ln_login` | `workspace`, `ionapi_file`, `check_only`, `register_protocol_only`, `no_browser`, `wait_seconds`, `code`, `redirect_url`, `exchange_pending`, `mock` | **Production**: Multi-channel SSO login, two-step `oob://` capture/exchange, and HKCU protocol registration. |
+| `ln_login` | `workspace`, `ionapi_file`, `check_only`, `register_protocol_only`, `no_browser`, `wait_seconds`, `code`, `redirect_url`, `exchange_pending`, `access_token`, `refresh_token`, `expires_in`, `mock` | **Production**: Multi-channel SSO login, direct token handoff, two-step `oob://` capture/exchange, and HKCU protocol registration. |
 | `ln_connect` | `ionapi_file`, `workspace`, `mock` | **Idempotent**: Imports `.ionapi` credentials, sets up `cloudenv.prefs` & `connectivity.prefs`. |
 | `ln_explore_projects` | `application`, `workspace` | **Read-only**: Browses remote Applications and Software Projects via JCA. |
 | `ln_explore_activities`| `project`, `workspace` | **Read-only**: Lists remote Activities under a Software Project. |

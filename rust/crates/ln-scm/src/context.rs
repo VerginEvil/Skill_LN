@@ -266,6 +266,16 @@ impl WorkspaceContext {
                 return Some(cand);
             }
         }
+        for root in Self::default_workspace_roots() {
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() && workspace_env_name(&p).is_some_and(|env| env.eq_ignore_ascii_case(ws)) {
+                        return Some(p);
+                    }
+                }
+            }
+        }
         None
     }
 
@@ -278,12 +288,20 @@ impl WorkspaceContext {
         let mut act_dir: Option<PathBuf> = activity_override.map(|p| p.to_path_buf());
 
         if let Some(w) = workspace_override {
-            if w.exists() {
+            if w.exists() && w.is_dir() {
                 ws_dir = Some(w.to_path_buf());
             } else if let Some(s) = w.to_str() {
                 if let Some(resolved) = Self::resolve_workspace_arg(s) {
                     ws_dir = Some(resolved);
+                } else if let Some(root) = ws_root_override {
+                    let cand = root.join(s);
+                    if cand.is_dir() {
+                        ws_dir = Some(cand);
+                    }
                 }
+            }
+            if ws_dir.is_none() {
+                return Err(ContextError::WorkspaceNotFound);
             }
         }
 
@@ -336,16 +354,14 @@ impl WorkspaceContext {
         }
 
         if ws_dir.is_none() {
-            if let Some(home) = dirs::home_dir() {
-                let cfg = home.join(".ln_studio").join("config.json");
-                if cfg.exists() {
-                    if let Ok(text) = std::fs::read_to_string(&cfg) {
-                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
-                            if let Some(active) = val.get("active_workspace").and_then(|v| v.as_str()) {
-                                let p = PathBuf::from(active);
-                                if p.exists() {
-                                    ws_dir = Some(p);
-                                }
+            let cfg = ln_auth::ln_studio_data_dir().join("config.json");
+            if cfg.exists() {
+                if let Ok(text) = std::fs::read_to_string(&cfg) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                        if let Some(active) = val.get("active_workspace").and_then(|v| v.as_str()) {
+                            let p = PathBuf::from(active);
+                            if p.exists() {
+                                ws_dir = Some(p);
                             }
                         }
                     }
@@ -517,27 +533,27 @@ impl WorkspaceContext {
         Ok((dir, meta))
     }
 
-    /// Loads (and refreshes if needed) the OAuth2 Bearer token via `ln_auth` and builds an `HttpClient`.
+    /// Loads (and refreshes if needed) the OAuth2 Bearer token via `ln_auth` and builds an `HttpClient`
+    /// with a reactive 401 token-refresh callback attached whenever `.ionapi` credentials are available.
     pub async fn build_authenticated_client(&self) -> Result<HttpClient, ContextError> {
-        if let Ok(tok) = std::env::var("LN_ACCESS_TOKEN") {
-            let trimmed = tok.trim();
-            if !trimmed.is_empty() {
-                let client = HttpClient::new(&self.endpoint_url, trimmed);
-                client.set_default_company(&self.company);
-                return Ok(client);
-            }
-        }
+        self.build_authenticated_client_with_token_dir(None).await
+    }
 
+    pub async fn build_authenticated_client_with_token_dir(
+        &self,
+        token_dir: Option<&Path>,
+    ) -> Result<HttpClient, ContextError> {
         let ws_folder = self
             .workspace_dir
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or(&self.env_name);
 
+        let tok_dir_buf = token_dir.map(Path::to_path_buf);
         let mut token_env = self.env_name.clone();
-        let mut report = check_auth_status(&token_env, None, None);
+        let mut report = check_auth_status(&token_env, tok_dir_buf.clone(), None);
         if report.access_token.is_none() && token_env != ws_folder {
-            let alt_report = check_auth_status(ws_folder, None, None);
+            let alt_report = check_auth_status(ws_folder, tok_dir_buf.clone(), None);
             if alt_report.access_token.is_some()
                 || alt_report.status == "needs_refresh"
                 || alt_report.status == "expired"
@@ -547,32 +563,59 @@ impl WorkspaceContext {
             }
         }
 
+        let ionapi_opt = self.find_ionapi_config();
+
+        if let Ok(tok) = std::env::var("LN_ACCESS_TOKEN") {
+            let trimmed = ln_auth::strip_bearer_prefix(&tok);
+            if !trimmed.is_empty() {
+                let client = HttpClient::new(&self.endpoint_url, trimmed);
+                client.set_default_company(&self.company);
+                if let Some(ionapi) = ionapi_opt {
+                    attach_reactive_401_callback(&client, ionapi, token_env, tok_dir_buf);
+                }
+                return Ok(client);
+            }
+        }
+
         if let Some(tok) = report.access_token {
             let client = HttpClient::new(&self.endpoint_url, &tok);
             client.set_default_company(&self.company);
+            if let Some(ionapi) = ionapi_opt {
+                attach_reactive_401_callback(&client, ionapi, token_env, tok_dir_buf);
+            }
             return Ok(client);
         }
 
-        let mgr = OAuth2TokenManager::new(None);
-        if let Some(ionapi) = self.find_ionapi_config() {
-            if let Ok(Some(new_tok)) = mgr.get_valid_token(&token_env, Some(&ionapi)).await {
-                let prefs_path = self
-                    .workspace_dir
-                    .join(".metadata")
-                    .join(".plugins")
-                    .join("org.eclipse.core.runtime")
-                    .join(".settings")
-                    .join("com.infor.erpln.jca.connectivity.prefs");
-                if prefs_path.exists() {
-                    let _ = sync_connectivity_prefs(&prefs_path, &token_env, &ionapi, None);
+        let mgr = OAuth2TokenManager::new(tok_dir_buf.clone());
+        if let Some(ionapi) = ionapi_opt {
+            match mgr.get_valid_token(&token_env, Some(&ionapi)).await {
+                Ok(Some(new_tok)) => {
+                    let prefs_path = self
+                        .workspace_dir
+                        .join(".metadata")
+                        .join(".plugins")
+                        .join("org.eclipse.core.runtime")
+                        .join(".settings")
+                        .join("com.infor.erpln.jca.connectivity.prefs");
+                    if prefs_path.exists() {
+                        let _ = sync_connectivity_prefs(&prefs_path, &token_env, &ionapi, None);
+                    }
+                    let client = HttpClient::new(&self.endpoint_url, &new_tok.access_token);
+                    client.set_default_company(&self.company);
+                    attach_reactive_401_callback(&client, ionapi, token_env, tok_dir_buf);
+                    return Ok(client);
                 }
-                let client = HttpClient::new(&self.endpoint_url, &new_tok.access_token);
-                client.set_default_company(&self.company);
-                return Ok(client);
+                Ok(None) => {
+                    let auth_url = mgr.build_authorization_url(&ionapi, None, None);
+                    let banner = ln_auth::format_auth_alert_banner(&token_env, Some(&auth_url));
+                    return Err(ContextError::Auth(banner));
+                }
+                Err(e) => {
+                    return Err(ContextError::Auth(format!(
+                        "OAuth2 authentication failed for '{token_env}': {e}"
+                    )));
+                }
             }
-            let auth_url = mgr.build_authorization_url(&ionapi, None, None);
-            let banner = ln_auth::format_auth_alert_banner(&token_env, Some(&auth_url));
-            return Err(ContextError::Auth(banner));
         }
 
         Err(ContextError::Auth(ln_auth::format_missing_ionapi_error(
@@ -591,18 +634,13 @@ impl WorkspaceContext {
         home_override: Option<&Path>,
     ) -> Option<IonapiConfig> {
         let mut prefs_candidates: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
-        let resolved_home = home_override.map(PathBuf::from).or_else(|| {
-            std::env::var_os("USERPROFILE")
-                .or_else(|| std::env::var_os("HOME"))
-                .map(PathBuf::from)
-        });
-        if let Some(ref home) = resolved_home {
-            prefs_candidates.push((
-                home.join(".ln_studio")
-                    .join("com.infor.erpln.jca.connectivity.cloudenv.prefs"),
-                None,
-            ));
-        }
+        let data_dir = home_override
+            .map(|h| h.join(".ln_studio"))
+            .unwrap_or_else(ln_auth::ln_studio_data_dir);
+        prefs_candidates.push((
+            data_dir.join("com.infor.erpln.jca.connectivity.cloudenv.prefs"),
+            None,
+        ));
 
         let mut studio_candidates: Vec<PathBuf> = Vec::new();
         if let Some(p) = studio_override {
@@ -642,15 +680,13 @@ impl WorkspaceContext {
                 }
             }
         }
-        if let Some(ref home) = resolved_home {
-            let cached_studio_path = home.join(".ln_studio").join("studio_home.txt");
-            if let Ok(txt) = std::fs::read_to_string(&cached_studio_path) {
-                let trimmed = txt.trim();
-                if !trimmed.is_empty() {
-                    let p = PathBuf::from(trimmed);
-                    if p.exists() && !studio_candidates.contains(&p) {
-                        studio_candidates.push(p);
-                    }
+        let cached_studio_path = data_dir.join("studio_home.txt");
+        if let Ok(txt) = std::fs::read_to_string(&cached_studio_path) {
+            let trimmed = txt.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                if p.exists() && !studio_candidates.contains(&p) {
+                    studio_candidates.push(p);
                 }
             }
         }
@@ -671,6 +707,9 @@ impl WorkspaceContext {
                 for i in 0..count {
                     let name_i = props.get(&format!("EnvironmentName{i}")).map(|s| s.as_str()).unwrap_or("");
                     if name_i.eq_ignore_ascii_case(env_name) {
+                        let oa = props.get(&format!("AuthorizationCodeURL{i}")).cloned().unwrap_or_default();
+                        let ot = props.get(&format!("RequestTokenURL{i}")).cloned().unwrap_or_default();
+                        let pu = derive_passport_url(&oa, &ot);
                         let json_val = serde_json::json!({
                             "ti": props.get(&format!("TenantID{i}")).cloned().unwrap_or_default(),
                             "cn": "LNStudio",
@@ -678,21 +717,20 @@ impl WorkspaceContext {
                             "ci": props.get(&format!("ClientID{i}")).cloned().unwrap_or_default(),
                             "cs": props.get(&format!("ClientSecret{i}")).cloned().unwrap_or_default(),
                             "iu": props.get(&format!("GatewayURL{i}")).cloned().unwrap_or_default(),
-                            "pu": "",
-                            "oa": props.get(&format!("AuthorizationCodeURL{i}")).cloned().unwrap_or_default(),
-                            "ot": props.get(&format!("RequestTokenURL{i}")).cloned().unwrap_or_default(),
+                            "pu": pu,
+                            "oa": oa,
+                            "ot": ot,
                             "or": props.get(&format!("RevokeTokenURL{i}")).cloned().unwrap_or_default(),
                             "sc": props.get(&format!("AppScope{i}")).cloned().unwrap_or_default(),
                         });
                         if let Ok(cfg) = IonapiConfig::from_str(&json_val.to_string()) {
-                            if let (Some(studio_dir), Some(home)) = (studio_dir_opt.as_ref(), resolved_home.as_ref()) {
-                                let cache_dir = home.join(".ln_studio");
-                                let cache_file = cache_dir.join("studio_home.txt");
+                            if let Some(studio_dir) = studio_dir_opt.as_ref() {
+                                let cache_file = data_dir.join("studio_home.txt");
                                 let studio_str = studio_dir.to_string_lossy();
                                 let already_cached = std::fs::read_to_string(&cache_file)
                                     .map(|existing| existing.trim() == studio_str.as_ref())
                                     .unwrap_or(false);
-                                if !already_cached && std::fs::create_dir_all(&cache_dir).is_ok() {
+                                if !already_cached && std::fs::create_dir_all(&data_dir).is_ok() {
                                     let _ = std::fs::write(&cache_file, format!("{studio_str}\n"));
                                 }
                             }
@@ -718,9 +756,15 @@ impl WorkspaceContext {
                 }
             }
         }
-        if let Some(home) = dirs::home_dir() {
-            let ln_dir = home.join(".ln_studio");
-            candidates.push(ln_dir.join(format!("{}.ionapi", self.env_name)));
+        let ws_folder = self
+            .workspace_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&self.env_name);
+        let ln_dir = ln_auth::ln_studio_data_dir();
+        candidates.push(ln_dir.join(format!("{}.ionapi", self.env_name)));
+        if ws_folder != self.env_name {
+            candidates.push(ln_dir.join(format!("{ws_folder}.ionapi")));
         }
 
         for p in candidates {
@@ -731,12 +775,94 @@ impl WorkspaceContext {
             }
         }
 
-        let ws_folder = self
-            .workspace_dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(&self.env_name);
         Self::load_ionapi_from_cloudenv(&self.env_name, None)
             .or_else(|| Self::load_ionapi_from_cloudenv(ws_folder, None))
     }
+}
+
+fn workspace_env_name(ws_dir: &Path) -> Option<String> {
+    let settings_dir = ws_dir
+        .join(".metadata")
+        .join(".plugins")
+        .join("org.eclipse.core.runtime")
+        .join(".settings");
+    for fname in [
+        "com.infor.erpln.jca.connectivity.prefs",
+        "com.infor.ln.studio.integration.connectivity.prefs",
+    ] {
+        let p = settings_dir.join(fname);
+        if p.exists() {
+            if let Ok(conns) = read_connectivity_prefs(&p) {
+                if let Some(ps) = conns.get("ProjectServer") {
+                    if let Some(ce) = ps.get("CloudEnvironment").filter(|s| !s.is_empty()) {
+                        return Some(ce.clone());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn derive_passport_url(auth_url: &str, token_url: &str) -> String {
+    let candidate = if !auth_url.trim().is_empty() {
+        auth_url.trim()
+    } else {
+        token_url.trim()
+    };
+    if let Some(scheme_pos) = candidate.find("://") {
+        let rest = &candidate[scheme_pos + 3..];
+        let host_end = rest
+            .find('/')
+            .map(|i| scheme_pos + 3 + i)
+            .unwrap_or(candidate.len());
+        return candidate[..host_end].to_string();
+    }
+    String::new()
+}
+
+fn attach_reactive_401_callback(
+    client: &HttpClient,
+    ionapi: IonapiConfig,
+    env_key: String,
+    token_dir: Option<PathBuf>,
+) {
+    let cb: ln_jca::client::TokenRefreshCallback = std::sync::Arc::new(move |_failed_tok| {
+        let cfg = ionapi.clone();
+        let env_k = env_key.clone();
+        let tdir = token_dir.clone();
+        Box::pin(async move {
+            let mgr = OAuth2TokenManager::new(tdir);
+            let mut refresh_err = None;
+            if let Some(cached) = mgr.load_token(&env_k) {
+                if let Some(ref rt) = cached.refresh_token {
+                    if !rt.trim().is_empty() {
+                        match mgr.refresh_access_token(&cfg, rt).await {
+                            Ok(new_tok) => {
+                                let _ = mgr.save_token(&env_k, new_tok.clone());
+                                return Ok(new_tok.access_token);
+                            }
+                            Err(e) => {
+                                refresh_err = Some(e);
+                            }
+                        }
+                    }
+                }
+            }
+            if cfg.has_service_account() {
+                let sa_tok = mgr.acquire_service_account_token(&cfg).await.map_err(|e| {
+                    ln_jca::error::JcaError::Auth(format!(
+                        "Unauthorized (401); Service Account refresh failed: {e}"
+                    ))
+                })?;
+                let _ = mgr.save_token(&env_k, sa_tok.clone());
+                return Ok(sa_tok.access_token);
+            }
+            Err(ln_jca::error::JcaError::Auth(match refresh_err {
+                Some(e) => format!("Unauthorized (401); OAuth2 refresh failed: {e}"),
+                None => "Unauthorized (401); no refresh_token or Service Account available".into(),
+            }))
+        })
+    });
+    client.set_token_refresh_callback(cb);
 }

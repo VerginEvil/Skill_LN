@@ -49,7 +49,7 @@ pub enum Commands {
     Login {
         #[arg(long)]
         ionapi: Option<String>,
-        #[arg(long)]
+        #[arg(long = "env-name", visible_alias = "env")]
         env_name: Option<String>,
         #[arg(long)]
         status: bool,
@@ -69,6 +69,18 @@ pub enum Commands {
         redirect_url: Option<String>,
         #[arg(long)]
         no_browser: bool,
+        /// Direct OAuth2 access token (JWT or Bearer) handoff from user
+        #[arg(long)]
+        access_token: Option<String>,
+        /// Optional OAuth2 refresh token to store alongside --access-token
+        #[arg(long)]
+        refresh_token: Option<String>,
+        /// Optional token lifetime in seconds (decoded from JWT exp claim when omitted)
+        #[arg(long)]
+        expires_in: Option<f64>,
+        /// Read direct access token from stdin
+        #[arg(long)]
+        token_stdin: bool,
         #[arg(long, hide = true)]
         capture_oob: Option<String>,
     },

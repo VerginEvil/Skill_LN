@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+use base64::Engine as _;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -11,6 +12,76 @@ use url::Url;
 use crate::ionapi::IonapiConfig;
 
 pub const TOKEN_EXPIRY_BUFFER_SECONDS: f64 = 300.0; // 5-minute safety buffer
+
+/// Resolves `~/.ln_studio` (or `LN_STUDIO_DATA_DIR` override for isolated test runs).
+pub fn ln_studio_data_dir() -> PathBuf {
+    if let Ok(override_dir) = std::env::var("LN_STUDIO_DATA_DIR") {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".ln_studio")
+}
+
+/// Generates a cryptographic random OAuth2 `state` token (128 bits).
+pub fn generate_oauth_state() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        bytes = nanos.to_le_bytes();
+    }
+    let mut hex = String::with_capacity(35);
+    hex.push_str("ln_");
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex
+}
+
+/// Converts comma- and whitespace-separated `AppScope` values into OAuth2 space-delimited scope strings.
+pub fn normalize_scope(raw_scope: &str) -> String {
+    raw_scope
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Strips optional `Bearer ` prefix from a pasted/env token.
+pub fn strip_bearer_prefix(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
+        trimmed[7..].trim()
+    } else {
+        trimmed
+    }
+}
+
+/// Decodes the `exp` numeric claim (Unix seconds) from a JWT access token without verifying signature.
+pub fn decode_jwt_exp(token: &str) -> Option<f64> {
+    let tok = strip_bearer_prefix(token);
+    let mut parts = tok.split('.');
+    let _hdr = parts.next()?;
+    let payload_b64 = parts.next()?;
+    let _sig = parts.next()?;
+    if parts.next().is_some() || payload_b64.is_empty() {
+        return None;
+    }
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload_b64.trim_end_matches('='))
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(payload_b64.trim_end_matches('=')))
+        .ok()?;
+    let json_val: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
+    json_val.get("exp").and_then(|v| v.as_f64())
+}
 
 #[derive(Error, Debug)]
 pub enum TokenError {
@@ -78,12 +149,7 @@ impl Default for OAuth2TokenManager {
 
 impl OAuth2TokenManager {
     pub fn new(cache_dir: Option<PathBuf>) -> Self {
-        let dir = cache_dir.unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(".ln_studio")
-                .join("tokens")
-        });
+        let dir = cache_dir.unwrap_or_else(|| ln_studio_data_dir().join("tokens"));
 
         // Configure client with rustls-tls-native-certs and system proxies
         let client = Client::builder()
@@ -184,8 +250,8 @@ impl OAuth2TokenManager {
         state: Option<&str>,
     ) -> String {
         let eff_redirect = redirect_uri.unwrap_or(&config.redirect_uri);
-        let gen_state = uuid_v4_simple();
-        let eff_state = state.unwrap_or(&gen_state);
+        let gen_state = generate_oauth_state();
+        let eff_state = state.filter(|s| !s.trim().is_empty()).unwrap_or(&gen_state);
 
         let sep = if config.auth_url.contains('?') { "&" } else { "?" };
         let mut params = vec![
@@ -194,8 +260,9 @@ impl OAuth2TokenManager {
             ("redirect_uri", eff_redirect.to_string()),
             ("state", eff_state.to_string()),
         ];
-        if !config.scope.is_empty() && config.scope != "openid" {
-            params.push(("scope", config.scope.clone()));
+        let scope = normalize_scope(&config.scope);
+        if !scope.is_empty() && scope != "openid" {
+            params.push(("scope", scope));
         }
 
         let encoded = url::form_urlencoded::Serializer::new(String::new())
@@ -217,17 +284,17 @@ impl OAuth2TokenManager {
         form.insert("client_id", &config.client_id);
         form.insert("client_secret", &config.client_secret);
 
-        let resp = self.client.post(&config.token_url)
+        let resp = self
+            .client
+            .post(&config.token_url)
+            .basic_auth(&config.client_id, Some(&config.client_secret))
             .form(&form)
             .send()
             .await?;
 
-        if !resp.status().is_success() {
-            let err_text = resp.text().await.unwrap_or_default();
-            return Err(TokenError::OAuth2(format!("Token refresh failed: {err_text}")));
-        }
-
-        let mut data: RawTokenResponse = resp.json().await?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let mut data = parse_oauth2_token_response("Token refresh failed", status, &body)?;
         if data.refresh_token.is_none() {
             data.refresh_token = Some(refresh_token.to_string());
         }
@@ -240,8 +307,21 @@ impl OAuth2TokenManager {
         &self,
         config: &IonapiConfig,
     ) -> Result<TokenData, TokenError> {
-        let saak = config.saak.as_deref().ok_or_else(|| TokenError::OAuth2("Missing saak in .ionapi".into()))?;
-        let sask = config.sask.as_deref().ok_or_else(|| TokenError::OAuth2("Missing sask in .ionapi".into()))?;
+        let saak = config
+            .saak
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| TokenError::OAuth2("Missing or empty saak in .ionapi".into()))?;
+        let sask = config
+            .sask
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| TokenError::OAuth2("Missing or empty sask in .ionapi".into()))?;
+
+        let scope = normalize_scope(&config.scope);
+        let scope_val = if scope.is_empty() { "openid" } else { scope.as_str() };
 
         let mut form = HashMap::new();
         form.insert("grant_type", "password");
@@ -249,19 +329,19 @@ impl OAuth2TokenManager {
         form.insert("password", sask);
         form.insert("client_id", &config.client_id);
         form.insert("client_secret", &config.client_secret);
-        form.insert("scope", if config.scope.is_empty() { "openid" } else { &config.scope });
+        form.insert("scope", scope_val);
 
-        let resp = self.client.post(&config.token_url)
+        let resp = self
+            .client
+            .post(&config.token_url)
+            .basic_auth(&config.client_id, Some(&config.client_secret))
             .form(&form)
             .send()
             .await?;
 
-        if !resp.status().is_success() {
-            let err_text = resp.text().await.unwrap_or_default();
-            return Err(TokenError::OAuth2(format!("Service Account login failed: {err_text}")));
-        }
-
-        let data: RawTokenResponse = resp.json().await?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let data = parse_oauth2_token_response("Service Account login failed", status, &body)?;
         Ok(data.into_token_data(config))
     }
 
@@ -280,18 +360,73 @@ impl OAuth2TokenManager {
         form.insert("client_secret", &config.client_secret);
         form.insert("redirect_uri", eff_redirect);
 
-        let resp = self.client.post(&config.token_url)
+        let resp = self
+            .client
+            .post(&config.token_url)
+            .basic_auth(&config.client_id, Some(&config.client_secret))
             .form(&form)
             .send()
             .await?;
 
-        if !resp.status().is_success() {
-            let err_text = resp.text().await.unwrap_or_default();
-            return Err(TokenError::OAuth2(format!("Authorization code exchange failed: {err_text}")));
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let data = parse_oauth2_token_response("Authorization code exchange failed", status, &body)?;
+        Ok(data.into_token_data(config))
+    }
+
+    /// Ingests a user-supplied access token (JWT or opaque), validating expiry and persisting it.
+    pub fn ingest_direct_token(
+        &self,
+        env_name: &str,
+        raw_token: &str,
+        refresh_token: Option<&str>,
+        expires_in: Option<f64>,
+        config: Option<&IonapiConfig>,
+    ) -> Result<TokenData, TokenError> {
+        let access_token = strip_bearer_prefix(raw_token).to_string();
+        if access_token.is_empty() {
+            return Err(TokenError::OAuth2("Provided access token is empty".into()));
         }
 
-        let data: RawTokenResponse = resp.json().await?;
-        Ok(data.into_token_data(config))
+        let now = now_seconds();
+        let (eff_expires_in, eff_expires_at) = if let Some(exp_in) = expires_in {
+            if !exp_in.is_finite() || exp_in <= 0.0 {
+                return Err(TokenError::OAuth2(format!(
+                    "Invalid --expires-in value '{exp_in}': must be positive"
+                )));
+            }
+            (Some(exp_in), Some(now + exp_in))
+        } else if let Some(jwt_exp) = decode_jwt_exp(&access_token) {
+            if jwt_exp <= now {
+                return Err(TokenError::OAuth2(
+                    "Provided JWT access token is already expired (exp claim is in the past)".into(),
+                ));
+            }
+            (Some(jwt_exp - now), Some(jwt_exp))
+        } else {
+            (Some(3600.0), Some(now + 3600.0))
+        };
+
+        let clean_refresh = refresh_token
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+
+        let token_data = TokenData {
+            access_token,
+            refresh_token: clean_refresh,
+            token_type: "Bearer".to_string(),
+            expires_in: eff_expires_in,
+            expires_at: eff_expires_at,
+            updated_at: Some(now),
+            obtained_at: Some(now),
+            scope: config.map(|c| normalize_scope(&c.scope)),
+            tenant: config.map(|c| c.tenant_id.clone()),
+            gateway_url: config.map(|c| c.gateway_url.clone()),
+        };
+
+        self.save_token(env_name, token_data.clone())?;
+        Ok(token_data)
     }
 
     /// Executes the full 3-Tier Automated OAuth2 Token Lifecycle.
@@ -318,13 +453,20 @@ impl OAuth2TokenManager {
         env_name: &str,
         config: Option<&IonapiConfig>,
     ) -> Result<Option<TokenData>, TokenError> {
+        let mut refresh_err: Option<TokenError> = None;
+
         match self.check_token_status(env_name) {
             TokenStatus::Valid { .. } => return Ok(self.load_token(env_name)),
             TokenStatus::NeedsRefresh { refresh_token, .. } => {
                 if let Some(cfg) = config {
-                    if let Ok(tok) = self.refresh_access_token(cfg, &refresh_token).await {
-                        let _ = self.save_token(env_name, tok.clone());
-                        return Ok(Some(tok));
+                    match self.refresh_access_token(cfg, &refresh_token).await {
+                        Ok(tok) => {
+                            let _ = self.save_token(env_name, tok.clone());
+                            return Ok(Some(tok));
+                        }
+                        Err(e) => {
+                            refresh_err = Some(e);
+                        }
                     }
                 }
             }
@@ -333,17 +475,20 @@ impl OAuth2TokenManager {
 
         if let Some(cfg) = config {
             if let Some(code) = self.read_pending_code_for_env(env_name, None, 600.0) {
-                if let Ok(tok) = self.exchange_authorization_code(cfg, &code, None).await {
-                    let _ = self.save_token(env_name, tok.clone());
-                    self.clear_pending_auth_files(env_name);
-                    return Ok(Some(tok));
-                }
+                let tok = self.exchange_authorization_code(cfg, &code, None).await?;
+                let _ = self.save_token(env_name, tok.clone());
+                self.clear_pending_auth_files(env_name);
+                return Ok(Some(tok));
             }
             if cfg.has_service_account() {
                 let tok = self.acquire_service_account_token(cfg).await?;
                 let _ = self.save_token(env_name, tok.clone());
                 return Ok(Some(tok));
             }
+        }
+
+        if let Some(err) = refresh_err {
+            return Err(err);
         }
 
         Ok(None)
@@ -378,39 +523,42 @@ impl OAuth2TokenManager {
     pub fn write_captured_oob_code(&self, code: &str, state: Option<&str>) -> Result<PathBuf, TokenError> {
         std::fs::create_dir_all(&self.cache_dir)?;
         let now = now_seconds();
+        let clean_state = state.map(str::trim).filter(|s| !s.is_empty());
         let payload = serde_json::to_string(&PendingCodePayload {
             code: code.to_string(),
-            state: state.map(ToString::to_string),
+            state: clean_state.map(ToString::to_string),
             captured_at: Some(now),
         })?;
 
-        if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
-            for e in entries.flatten() {
-                let p = e.path();
-                let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                if fname.starts_with(".pending_auth_") && fname.ends_with(".json") {
-                    if let Ok(raw) = std::fs::read_to_string(&p) {
-                        if let Ok(sess) = serde_json::from_str::<PendingAuthSession>(&raw) {
-                            let state_ok = match state {
-                                Some(st) if !st.is_empty() && !sess.state.is_empty() => st == sess.state,
-                                _ => true,
-                            };
-                            if state_ok && !sess.workspace.trim().is_empty() {
-                                let safe = safe_env_key(sess.workspace.trim());
-                                let _ = std::fs::write(
-                                    self.cache_dir.join(format!(".pending_code_{safe}.txt")),
-                                    &payload,
-                                );
+        if let Some(st) = clean_state {
+            let mut matched_paths = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
+                for e in entries.flatten() {
+                    let p = e.path();
+                    let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                    if fname.starts_with(".pending_auth_") && fname.ends_with(".json") {
+                        if let Ok(raw) = std::fs::read_to_string(&p) {
+                            if let Ok(sess) = serde_json::from_str::<PendingAuthSession>(&raw) {
+                                if !sess.state.is_empty()
+                                    && sess.state == st
+                                    && !sess.workspace.trim().is_empty()
+                                {
+                                    let safe = safe_env_key(sess.workspace.trim());
+                                    let target = self.cache_dir.join(format!(".pending_code_{safe}.txt"));
+                                    std::fs::write(&target, &payload)?;
+                                    matched_paths.push(target);
+                                }
                             }
                         }
                     }
-                } else if fname.starts_with(".pending_code_")
-                    && fname.ends_with(".txt")
-                    && fname != ".pending_code_global.txt"
-                {
-                    let _ = std::fs::write(&p, &payload);
                 }
             }
+            if let Some(first) = matched_paths.into_iter().next() {
+                return Ok(first);
+            }
+            return Err(TokenError::OAuth2(format!(
+                "No pending auth session matches OOB state '{st}'"
+            )));
         }
 
         let global = self.cache_dir.join(".pending_code_global.txt");
@@ -430,10 +578,14 @@ impl OAuth2TokenManager {
             .filter(|s| !s.is_empty());
 
         let safe = safe_env_key(env_name);
-        let candidates = [
-            self.cache_dir.join(format!(".pending_code_{safe}.txt")),
-            self.cache_dir.join(".pending_code_global.txt"),
-        ];
+        let candidates = if eff_state.is_some() {
+            vec![self.cache_dir.join(format!(".pending_code_{safe}.txt"))]
+        } else {
+            vec![
+                self.cache_dir.join(format!(".pending_code_{safe}.txt")),
+                self.cache_dir.join(".pending_code_global.txt"),
+            ]
+        };
         let now = now_seconds();
 
         for cand in candidates {
@@ -470,18 +622,16 @@ impl OAuth2TokenManager {
                 }
             };
 
-            if code.is_empty() {
+            if code.is_empty() || (now - captured_at) > max_age_seconds {
                 continue;
             }
-            if let (Some(exp), Some(got)) = (eff_state.as_deref(), code_state.as_deref()) {
-                if exp == got {
+            if let Some(exp) = eff_state.as_deref() {
+                if code_state.as_deref() == Some(exp) {
                     return Some(code);
                 }
                 continue;
             }
-            if (now - captured_at) <= max_age_seconds {
-                return Some(code);
-            }
+            return Some(code);
         }
         None
     }
@@ -602,14 +752,58 @@ pub fn extract_auth_code_from_input(input_str: &str) -> Result<String, TokenErro
     Ok(text.to_string())
 }
 
+fn parse_oauth2_token_response(
+    action: &str,
+    status: reqwest::StatusCode,
+    body: &str,
+) -> Result<RawTokenResponse, TokenError> {
+    if !status.is_success() {
+        let detail = format_oauth2_error_detail(body);
+        return Err(TokenError::OAuth2(format!(
+            "{action} (HTTP {}): {detail}",
+            status.as_u16()
+        )));
+    }
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+        if val.get("error").is_some() {
+            let detail = format_oauth2_error_detail(body);
+            return Err(TokenError::OAuth2(format!("{action}: {detail}")));
+        }
+    }
+    serde_json::from_str::<RawTokenResponse>(body)
+        .map_err(|e| TokenError::OAuth2(format!("{action}: invalid token JSON ({e}): {body}")))
+}
+
+fn format_oauth2_error_detail(body: &str) -> String {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+        let err = val.get("error").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let desc = val
+            .get("error_description")
+            .or_else(|| val.get("message"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if !err.is_empty() && !desc.is_empty() {
+            return format!("{err} - {desc}");
+        }
+        if !err.is_empty() {
+            return err.to_string();
+        }
+        if !desc.is_empty() {
+            return desc.to_string();
+        }
+    }
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        "<empty response>".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn now_seconds() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs_f64()
-}
-
-fn uuid_v4_simple() -> String {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    format!("{:032x}", now)
 }

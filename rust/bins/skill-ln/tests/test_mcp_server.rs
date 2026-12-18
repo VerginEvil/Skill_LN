@@ -1287,3 +1287,143 @@ async fn test_mcp_create_component_push_and_put_component_batch_flags() {
         .collect();
     assert_eq!(dirty_puts, vec!["DR_Label.Put", "DR_Controller.Put"]);
 }
+
+#[tokio::test]
+async fn test_mcp_ln_login_direct_token_handoff_hotswaps_pool() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use skill_ln::mcp::run_stdio_server_with_io;
+
+    let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXYiLCJleHAiOjQxMDI0NDQ4MDB9.sig_mcp";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = format!("http://{addr}/TENANT/LN/webservice");
+    let seen_auths = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sa_bg = seen_auths.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let sa = sa_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = raw.lines().next().unwrap_or("");
+                let auth_hdr = raw
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+
+                let body = if req_line.contains("method=connect") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>1</conid><version>1</version></ConnectResponse>"
+                } else if req_line.contains("method=bdecall") {
+                    sa.lock().unwrap().push(auth_hdr);
+                    "<SoftwareProjectListResponse><DataArea><SoftwareProject><projectName>P1</projectName><projectDescription>D</projectDescription><projectStatus>active</projectStatus><typeOfProject>standard</typeOfProject></SoftwareProject></DataArea></SoftwareProjectListResponse>"
+                } else {
+                    "<DisconnectResponse/>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().join("MCP_HANDOFF_WS");
+    let sdir = ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&sdir).unwrap();
+    std::fs::write(
+        sdir.join("com.infor.erpln.jca.connectivity.prefs"),
+        format!(
+            "ConfigurationCount=2\nName1=ProjectServer\nActivationType1=http_oauth2\nCloudEnvironment1=MCP_HANDOFF_ENV_{}\nCompany1=0\nHostName1={}\n",
+            std::process::id(),
+            endpoint.replace(':', "\\:")
+        ),
+    )
+    .unwrap();
+    let env_key = format!("MCP_HANDOFF_ENV_{}", std::process::id());
+    let ws_str = ws.to_string_lossy().to_string();
+
+    let (client_in, server_in) = tokio::io::duplex(65536);
+    let (server_out, client_out) = tokio::io::duplex(65536);
+    let server_task = tokio::spawn(async move {
+        run_stdio_server_with_io(server_in, server_out).await
+    });
+    let mut writer = client_in;
+    let mut reader = BufReader::new(client_out);
+
+    async fn call_mcp(
+        writer: &mut tokio::io::DuplexStream,
+        reader: &mut BufReader<tokio::io::DuplexStream>,
+        id: u64,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> serde_json::Value {
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": name, "arguments": arguments }
+        });
+        let mut line = serde_json::to_string(&req).unwrap();
+        line.push('\n');
+        writer.write_all(line.as_bytes()).await.unwrap();
+        writer.flush().await.unwrap();
+        let mut resp = String::new();
+        reader.read_line(&mut resp).await.unwrap();
+        serde_json::from_str(&resp).unwrap()
+    }
+
+    // 1. Establish pooled session with initial token
+    let r1 = call_mcp(
+        &mut writer,
+        &mut reader,
+        1,
+        "ln_connect",
+        json!({ "workspace": ws_str, "endpoint": endpoint, "access_token": "tok-initial" }),
+    )
+    .await;
+    assert_eq!(r1["result"]["isError"], false, "ln_connect failed: {r1}");
+
+    // 2. Call ln_login with direct JWT access_token + refresh_token
+    let r2 = call_mcp(
+        &mut writer,
+        &mut reader,
+        2,
+        "ln_login",
+        json!({ "workspace": ws_str, "access_token": jwt, "refresh_token": "rt-mcp-1" }),
+    )
+    .await;
+    assert_eq!(r2["result"]["isError"], false, "ln_login direct handoff failed: {r2}");
+
+    // 3. Subsequent MCP call without explicit access_token uses hot-swapped JWT in pool
+    let r3 = call_mcp(
+        &mut writer,
+        &mut reader,
+        3,
+        "ln_explore_projects",
+        json!({ "workspace": ws_str, "endpoint": endpoint }),
+    )
+    .await;
+    assert_eq!(r3["result"]["isError"], false, "ln_explore_projects failed: {r3}");
+
+    drop(writer);
+    server_task.await.unwrap().unwrap();
+
+    // Clean up token written to default cache dir
+    let tok_file = ln_auth::ln_studio_data_dir().join("tokens").join(format!("{env_key}.json"));
+    let _ = std::fs::remove_file(tok_file);
+
+    let auths = seen_auths.lock().unwrap().clone();
+    assert!(
+        auths.iter().any(|a| a.contains(&format!("Bearer {jwt}"))),
+        "MCP pool must hot-swap to new JWT token, saw: {auths:?}"
+    );
+}

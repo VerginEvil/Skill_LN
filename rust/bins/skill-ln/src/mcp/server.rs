@@ -59,6 +59,30 @@ impl JcaSessionPool {
         client
     }
 
+    pub async fn get_or_insert_with_client(
+        &self,
+        workspace_dir: &Path,
+        template: &HttpClient,
+        default_company: &str,
+    ) -> HttpClient {
+        let k = Self::key(workspace_dir, template.get_base_url());
+        let mut map = self.sessions.lock().await;
+        if let Some(existing) = map.get(&k) {
+            let tok = template.get_access_token();
+            if !tok.is_empty() && existing.get_access_token() != tok {
+                existing.set_access_token(&tok);
+            }
+            if let Some(cb) = template.token_refresh_callback() {
+                existing.set_token_refresh_callback(cb);
+            }
+            existing.set_default_company(default_company);
+            return existing.clone();
+        }
+        template.set_default_company(default_company);
+        map.insert(k, template.clone());
+        template.clone()
+    }
+
     pub async fn update_token_for_workspace(&self, workspace_dir: &Path, new_token: &str) {
         if new_token.is_empty() {
             return;

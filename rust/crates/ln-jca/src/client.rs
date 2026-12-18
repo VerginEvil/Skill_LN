@@ -19,6 +19,10 @@ pub enum TransportMode {
 pub type TransportFuture<'a, T> =
     std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
+pub type TokenRefreshCallback = Arc<
+    dyn Fn(String) -> TransportFuture<'static, Result<String, JcaError>> + Send + Sync,
+>;
+
 #[derive(Debug, Clone)]
 pub struct DaemonBdeRequest {
     pub backend: String,
@@ -33,6 +37,13 @@ pub trait DaemonTransport: Send + Sync {
         &'a self,
         req: DaemonBdeRequest,
     ) -> TransportFuture<'a, Result<String, JcaError>>;
+
+    fn update_token<'a>(
+        &'a self,
+        _new_token: &'a str,
+    ) -> TransportFuture<'a, Result<(), JcaError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 pub fn is_session_expired_error(err: &JcaError) -> bool {
@@ -115,7 +126,9 @@ pub struct HttpClient {
     client: Client,
     registry: Arc<Mutex<ConnectionRegistry>>,
     resolve_gate: Arc<tokio::sync::Mutex<()>>,
+    refresh_gate: Arc<tokio::sync::Mutex<()>>,
     daemon_transport: Arc<Mutex<Option<Arc<dyn DaemonTransport>>>>,
+    token_refresh_callback: Arc<Mutex<Option<TokenRefreshCallback>>>,
 }
 
 impl HttpClient {
@@ -134,7 +147,9 @@ impl HttpClient {
             client,
             registry: Arc::new(Mutex::new(ConnectionRegistry::default())),
             resolve_gate: Arc::new(tokio::sync::Mutex::new(())),
+            refresh_gate: Arc::new(tokio::sync::Mutex::new(())),
             daemon_transport: Arc::new(Mutex::new(None)),
+            token_refresh_callback: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -147,8 +162,46 @@ impl HttpClient {
             client,
             registry: Arc::new(Mutex::new(ConnectionRegistry::default())),
             resolve_gate: Arc::new(tokio::sync::Mutex::new(())),
+            refresh_gate: Arc::new(tokio::sync::Mutex::new(())),
             daemon_transport: Arc::new(Mutex::new(None)),
+            token_refresh_callback: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn set_token_refresh_callback(&self, cb: TokenRefreshCallback) {
+        if let Ok(mut lock) = self.token_refresh_callback.lock() {
+            *lock = Some(cb);
+        }
+    }
+
+    pub fn clear_token_refresh_callback(&self) {
+        if let Ok(mut lock) = self.token_refresh_callback.lock() {
+            *lock = None;
+        }
+    }
+
+    pub fn token_refresh_callback(&self) -> Option<TokenRefreshCallback> {
+        self.token_refresh_callback.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub async fn refresh_token_on_unauthorized(&self, failed_token: &str) -> Result<String, JcaError> {
+        let _guard = self.refresh_gate.lock().await;
+        let current = self.get_access_token();
+        if !current.is_empty() && current != failed_token {
+            return Ok(current);
+        }
+        let cb = self.token_refresh_callback().ok_or_else(|| {
+            JcaError::Auth("Unauthorized (401) and no token refresh callback configured".into())
+        })?;
+        let new_tok = cb(failed_token.to_string()).await?;
+        let trimmed = new_tok.trim();
+        if trimmed.is_empty() {
+            return Err(JcaError::Auth(
+                "Token refresh callback returned an empty access token".into(),
+            ));
+        }
+        self.set_access_token(trimmed);
+        Ok(trimmed.to_string())
     }
 
     pub fn set_daemon_transport(&self, transport: Arc<dyn DaemonTransport>) {
@@ -305,33 +358,46 @@ impl HttpClient {
             }
         }
 
-        let headers = self.build_headers(None);
-        let resp = self.client.get(url).headers(headers).send().await?;
+        for attempt in 0..2 {
+            let sent_token = self.get_access_token();
+            let headers = self.build_headers(None);
+            let resp = self.client.get(url.clone()).headers(headers).send().await?;
 
-        self.record_cookies_from_headers(resp.headers());
+            self.record_cookies_from_headers(resp.headers());
 
-        let status = resp.status();
-        let body = resp.text().await?;
+            let status = resp.status();
+            let body = resp.text().await?;
 
-        if !status.is_success() {
-            return Err(JcaError::Protocol(format!(
-                "Connect failed with status {}: {}",
-                status, body
-            )));
-        }
+            if status == reqwest::StatusCode::UNAUTHORIZED {
+                if attempt == 0 && self.token_refresh_callback().is_some() {
+                    self.refresh_token_on_unauthorized(&sent_token).await?;
+                    continue;
+                }
+                return Err(JcaError::Auth(format!("Unauthorized (401): {body}")));
+            }
 
-        let parsed = parse_connect_response(&body)?;
-        if let Ok(mut reg) = self.registry.lock() {
-            reg.primary_conid = Some(parsed.conid.clone());
-            reg.named_conids
-                .insert("ProjectServer".to_string(), parsed.conid.clone());
-            if let Some(co) = &options.company {
-                if !co.trim().is_empty() {
-                    reg.default_company = co.trim().to_string();
+            if !status.is_success() {
+                return Err(JcaError::Protocol(format!(
+                    "Connect failed with status {}: {}",
+                    status, body
+                )));
+            }
+
+            let parsed = parse_connect_response(&body)?;
+            if let Ok(mut reg) = self.registry.lock() {
+                reg.primary_conid = Some(parsed.conid.clone());
+                reg.named_conids
+                    .insert("ProjectServer".to_string(), parsed.conid.clone());
+                if let Some(co) = &options.company {
+                    if !co.trim().is_empty() {
+                        reg.default_company = co.trim().to_string();
+                    }
                 }
             }
+            return Ok(parsed);
         }
-        Ok(parsed)
+
+        unreachable!("connect retry loop always returns")
     }
 
     /// Share (`GET ?method=share[&company=<company>]`)
@@ -345,22 +411,35 @@ impl HttpClient {
             }
         }
 
-        let headers = self.build_headers(None);
-        let resp = self.client.get(url).headers(headers).send().await?;
+        for attempt in 0..2 {
+            let sent_token = self.get_access_token();
+            let headers = self.build_headers(None);
+            let resp = self.client.get(url.clone()).headers(headers).send().await?;
 
-        self.record_cookies_from_headers(resp.headers());
+            self.record_cookies_from_headers(resp.headers());
 
-        let status = resp.status();
-        let body = resp.text().await?;
+            let status = resp.status();
+            let body = resp.text().await?;
 
-        if !status.is_success() {
-            return Err(JcaError::Protocol(format!(
-                "Share connection failed with status {}: {}",
-                status, body
-            )));
+            if status == reqwest::StatusCode::UNAUTHORIZED {
+                if attempt == 0 && self.token_refresh_callback().is_some() {
+                    self.refresh_token_on_unauthorized(&sent_token).await?;
+                    continue;
+                }
+                return Err(JcaError::Auth(format!("Unauthorized (401): {body}")));
+            }
+
+            if !status.is_success() {
+                return Err(JcaError::Protocol(format!(
+                    "Share connection failed with status {}: {}",
+                    status, body
+                )));
+            }
+
+            return parse_connect_response(&body);
         }
 
-        parse_connect_response(&body)
+        unreachable!("share retry loop always returns")
     }
 
     /// BDE Call (`POST ?method=bdecall&bdename=<name>&bdemethod=<method>&conid=<conid>`)
@@ -383,64 +462,73 @@ impl HttpClient {
             q.append_pair("conid", conid);
         }
 
-        let headers = self.build_headers(Some("application/xml;charset=utf-8"));
-        let resp = self.client.post(url)
-            .headers(headers)
-            .body(request_xml.to_string())
-            .send()
-            .await?;
+        for attempt in 0..2 {
+            let sent_token = self.get_access_token();
+            let headers = self.build_headers(Some("application/xml;charset=utf-8"));
+            let resp = self.client.post(url.clone())
+                .headers(headers)
+                .body(request_xml.to_string())
+                .send()
+                .await?;
 
-        self.record_cookies_from_headers(resp.headers());
+            self.record_cookies_from_headers(resp.headers());
 
-        let status = resp.status();
-        let bde_exception_header = resp
-            .headers()
-            .get("X-Infor-BDEException")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(0);
+            let status = resp.status();
+            let bde_exception_header = resp
+                .headers()
+                .get("X-Infor-BDEException")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<i32>().ok())
+                .unwrap_or(0);
 
-        let body = resp.text().await?;
+            let body = resp.text().await?;
 
-        if status.as_u16() == 401 {
-            return Err(JcaError::Auth(format!("Unauthorized (401): {body}")));
+            if status == reqwest::StatusCode::UNAUTHORIZED {
+                if attempt == 0 && self.token_refresh_callback().is_some() {
+                    self.refresh_token_on_unauthorized(&sent_token).await?;
+                    continue;
+                }
+                return Err(JcaError::Auth(format!("Unauthorized (401): {body}")));
+            }
+
+            if status.as_u16() == 404 {
+                return Err(JcaError::Protocol(format!("BDE Endpoint Not Found (404): {body}")));
+            }
+
+            if !status.is_success() {
+                let msg = extract_tag(&body, "message")
+                    .or_else(|| extract_tag(&body, "error"))
+                    .unwrap_or_else(|| body.clone());
+                return Err(JcaError::Bde(BdeExecutionError {
+                    message: msg,
+                    bde: bde_name.to_string(),
+                    method: bde_method.to_string(),
+                    status_code: Some(status.as_u16()),
+                    exception_code: None,
+                    raw_response: body,
+                }));
+            }
+
+            if bde_exception_header != 0 {
+                let msg = extract_tag(&body, "message")
+                    .or_else(|| extract_tag(&body, "InformationArea"))
+                    .or_else(|| extract_tag(&body, "Result"))
+                    .unwrap_or_else(|| format!("BDE exception {bde_exception_header}"));
+
+                return Err(JcaError::Bde(BdeExecutionError {
+                    message: msg,
+                    bde: bde_name.to_string(),
+                    method: bde_method.to_string(),
+                    status_code: Some(status.as_u16()),
+                    exception_code: Some(bde_exception_header),
+                    raw_response: body,
+                }));
+            }
+
+            return Ok(body);
         }
 
-        if status.as_u16() == 404 {
-            return Err(JcaError::Protocol(format!("BDE Endpoint Not Found (404): {body}")));
-        }
-
-        if !status.is_success() {
-            let msg = extract_tag(&body, "message")
-                .or_else(|| extract_tag(&body, "error"))
-                .unwrap_or_else(|| body.clone());
-            return Err(JcaError::Bde(BdeExecutionError {
-                message: msg,
-                bde: bde_name.to_string(),
-                method: bde_method.to_string(),
-                status_code: Some(status.as_u16()),
-                exception_code: None,
-                raw_response: body,
-            }));
-        }
-
-        if bde_exception_header != 0 {
-            let msg = extract_tag(&body, "message")
-                .or_else(|| extract_tag(&body, "InformationArea"))
-                .or_else(|| extract_tag(&body, "Result"))
-                .unwrap_or_else(|| format!("BDE exception {bde_exception_header}"));
-
-            return Err(JcaError::Bde(BdeExecutionError {
-                message: msg,
-                bde: bde_name.to_string(),
-                method: bde_method.to_string(),
-                status_code: Some(status.as_u16()),
-                exception_code: Some(bde_exception_header),
-                raw_response: body,
-            }));
-        }
-
-        Ok(body)
+        unreachable!("bde_call retry loop always returns")
     }
 
     /// Keepalive Ping (`GET ?method=ping`)

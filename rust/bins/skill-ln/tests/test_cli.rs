@@ -429,3 +429,420 @@ function extern long after.save.object(...)
     ]);
     assert!(matches!(c_sv.command, Commands::SaveComponent { force: true, .. }));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_cli_connect_persists_saak_sask_ru_and_verifies_live_connectivity() {
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::process::Command;
+
+    let oauth_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let oauth_addr = oauth_listener.local_addr().unwrap();
+    let oauth_url = format!("http://{oauth_addr}");
+    let oauth_seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let os_bg = oauth_seen.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = oauth_listener.accept().await {
+            let os = os_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                os.lock().unwrap().push(req);
+                let body = r#"{"access_token":"sa_connect_tok","expires_in":3600,"token_type":"Bearer"}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let jca_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let jca_addr = jca_listener.local_addr().unwrap();
+    let jca_base = format!("http://{jca_addr}");
+    let jca_methods = Arc::new(Mutex::new(Vec::<String>::new()));
+    let jm_bg = jca_methods.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = jca_listener.accept().await {
+            let jm = jm_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let auth = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("");
+                let (status, body) = if !auth.contains("Bearer sa_connect_tok") {
+                    ("HTTP/1.1 401 Unauthorized", "Missing SA token")
+                } else if req.contains("method=connect") {
+                    jm.lock().unwrap().push("connect".into());
+                    ("HTTP/1.1 200 OK", "<ConnectResponse><company>0</company><conid>42</conid><version>1</version></ConnectResponse>")
+                } else if req.contains("method=ping") {
+                    jm.lock().unwrap().push("ping".into());
+                    ("HTTP/1.1 200 OK", "pong")
+                } else if req.contains("method=bdecall") {
+                    jm.lock().unwrap().push("bdecall".into());
+                    ("HTTP/1.1 200 OK", "<ApplicationListResponse><DataArea><Application><name>PM</name><description>PM</description><release>10.8</release></Application></DataArea></ApplicationListResponse>")
+                } else {
+                    jm.lock().unwrap().push("disconnect".into());
+                    ("HTTP/1.1 200 OK", "<DisconnectResponse/>")
+                };
+                let resp = format!(
+                    "{status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("ln_data");
+    let ws = tmp.path().join("SA_WS");
+    let sdir = ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&sdir).unwrap();
+    std::fs::write(
+        sdir.join("com.infor.erpln.jca.connectivity.prefs"),
+        "ConfigurationCount=2\nName1=ProjectServer\nActivationType1=http_oauth2\nCloudEnvironment1=SA_ENV\nCompany1=0\nHostName1=https\\://stale.invalid/T/LN/webservice\n",
+    )
+    .unwrap();
+
+    let ionapi_src = tmp.path().join("source_sa.ionapi");
+    std::fs::write(
+        &ionapi_src,
+        format!(
+            r#"{{
+                "ti": "TENANT_SA",
+                "cn": "SA App",
+                "ci": "cid_sa",
+                "cs": "csec_sa",
+                "iu": "{jca_base}",
+                "pu": "{oauth_url}",
+                "ot": "/token",
+                "sc": "Infor-LN,openid",
+                "saak": "my_saak_val",
+                "sask": "my_sask_val",
+                "ru": "oob://localhost/custom_ru"
+            }}"#
+        ),
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+    let out = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env_remove("LN_JCA_ENDPOINT")
+        .env_remove("LN_ACCESS_TOKEN")
+        .args([
+            "--workspace",
+            ws.to_str().unwrap(),
+            "connect",
+            "--ionapi",
+            ionapi_src.to_str().unwrap(),
+        ])
+        .output()
+        .await
+        .expect("run skill-ln connect");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "connect failed:\nstdout={stdout}\nstderr={stderr}");
+    assert!(stdout.contains("Connected & verified JCA ping"), "Expected live ping verification: {stdout}");
+
+    // Persisted local .ionapi retains saak, sask, ru
+    let persisted = data_dir.join("SA_ENV.ionapi");
+    assert!(persisted.is_file(), "Expected persisted local .ionapi at {:?}", persisted);
+    let persisted_cfg = ln_auth::IonapiConfig::load_from_path(&persisted).unwrap();
+    assert_eq!(persisted_cfg.saak.as_deref(), Some("my_saak_val"));
+    assert_eq!(persisted_cfg.sask.as_deref(), Some("my_sask_val"));
+    assert_eq!(persisted_cfg.redirect_uri, "oob://localhost/custom_ru");
+
+    // Verify OAuth2 Basic Auth + space-delimited scope & JCA ping
+    {
+        let ore = oauth_seen.lock().unwrap();
+        assert!(!ore.is_empty());
+        assert!(ore[0].to_ascii_lowercase().contains("authorization: basic "));
+        assert!(ore[0].contains("scope=Infor-LN+openid") || ore[0].contains("scope=Infor-LN%20openid"));
+    }
+    {
+        let jm = jca_methods.lock().unwrap();
+        assert!(jm.contains(&"connect".to_string()));
+        assert!(jm.contains(&"ping".to_string()));
+    }
+
+    // Delete original source_sa.ionapi; subsequent command must still resolve persisted local .ionapi
+    std::fs::remove_file(&ionapi_src).unwrap();
+    let proj_out = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env_remove("LN_JCA_ENDPOINT")
+        .env_remove("LN_ACCESS_TOKEN")
+        .args(["--workspace", ws.to_str().unwrap(), "--no-daemon", "project"])
+        .output()
+        .await
+        .expect("run skill-ln project after connect");
+    assert!(
+        proj_out.status.success(),
+        "project after connect failed: {}",
+        String::from_utf8_lossy(&proj_out.stderr)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_cli_login_direct_token_handoff_jwt_exp_stdin_env_and_daemon_hotswap() {
+    use std::process::Stdio;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::process::Command;
+
+    struct DaemonStopGuard {
+        bin: String,
+        data_dir: std::path::PathBuf,
+        ws: std::path::PathBuf,
+    }
+    impl Drop for DaemonStopGuard {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new(&self.bin)
+                .env("LN_STUDIO_DATA_DIR", &self.data_dir)
+                .args(["--workspace", self.ws.to_str().unwrap(), "daemon", "--stop"])
+                .output();
+        }
+    }
+
+    // Header + Payload {"sub":"dev","exp":4102444800} + sig
+    let jwt_1 = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXYiLCJleHAiOjQxMDI0NDQ4MDB9.sig1";
+    let jwt_2 = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXYiLCJleHAiOjQxMDI0NDQ4MDB9.sig2";
+
+    let jca_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let jca_addr = jca_listener.local_addr().unwrap();
+    let jca_endpoint = format!("http://{jca_addr}/TENANT/LN/webservice");
+    let bde_auths = Arc::new(Mutex::new(Vec::<String>::new()));
+    let ba_bg = bde_auths.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = jca_listener.accept().await {
+            let ba = ba_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let auth = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let body = if req.contains("method=connect") {
+                    "<ConnectResponse><company>0</company><conid>1</conid><version>1</version></ConnectResponse>"
+                } else if req.contains("method=bdecall") {
+                    ba.lock().unwrap().push(auth);
+                    "<ApplicationListResponse><DataArea><Application><name>PM</name><description>PM</description><release>10.8</release></Application></DataArea></ApplicationListResponse>"
+                } else if req.contains("method=ping") {
+                    "pong"
+                } else {
+                    "<DisconnectResponse/>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("ln_data");
+    let ws = tmp.path().join("HANDOFF_WS");
+    let sdir = ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&sdir).unwrap();
+    std::fs::write(
+        sdir.join("com.infor.erpln.jca.connectivity.prefs"),
+        format!(
+            "ConfigurationCount=2\nName1=ProjectServer\nActivationType1=http_oauth2\nCloudEnvironment1=HANDOFF_ENV\nCompany1=0\nHostName1={}\n",
+            jca_endpoint.replace(':', "\\:")
+        ),
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+    let _daemon_guard = DaemonStopGuard {
+        bin: bin.to_string(),
+        data_dir: data_dir.clone(),
+        ws: ws.clone(),
+    };
+
+    // 1. Seed initial token and start daemon via `project`
+    let p0 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env("LN_ACCESS_TOKEN", "initial_tok")
+        .args(["--workspace", ws.to_str().unwrap(), "project"])
+        .output()
+        .await
+        .unwrap();
+    assert!(p0.status.success(), "seed project failed: {}", String::from_utf8_lossy(&p0.stderr));
+
+    // 2. Direct handoff via --access-token + --refresh-token -> decodes JWT exp, caches, hot-swaps daemon
+    let l1 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env_remove("LN_ACCESS_TOKEN")
+        .args([
+            "--workspace",
+            ws.to_str().unwrap(),
+            "login",
+            "--access-token",
+            jwt_1,
+            "--refresh-token",
+            "rt_handoff_1",
+            "--json",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        l1.status.success(),
+        "login --access-token failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&l1.stdout),
+        String::from_utf8_lossy(&l1.stderr)
+    );
+    let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(data_dir.join("tokens")));
+    let cached1 = tok_mgr.load_token("HANDOFF_ENV").expect("Token must be cached");
+    assert_eq!(cached1.access_token, jwt_1);
+    assert_eq!(cached1.refresh_token.as_deref(), Some("rt_handoff_1"));
+    assert_eq!(cached1.expires_at, Some(4102444800.0));
+
+    let p1 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env_remove("LN_ACCESS_TOKEN")
+        .args(["--workspace", ws.to_str().unwrap(), "project"])
+        .output()
+        .await
+        .unwrap();
+    assert!(p1.status.success());
+
+    // 3. Direct handoff via --token-stdin + --expires-in
+    let mut child = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env_remove("LN_ACCESS_TOKEN")
+        .args([
+            "--workspace",
+            ws.to_str().unwrap(),
+            "login",
+            "--token-stdin",
+            "--expires-in",
+            "1200",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("Bearer {jwt_2}\n").as_bytes())
+        .await
+        .unwrap();
+    let l2 = child.wait_with_output().await.unwrap();
+    assert!(
+        l2.status.success(),
+        "login --token-stdin failed: {}",
+        String::from_utf8_lossy(&l2.stderr)
+    );
+    assert_eq!(tok_mgr.load_token("HANDOFF_ENV").unwrap().access_token, jwt_2);
+
+    let p2 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env_remove("LN_ACCESS_TOKEN")
+        .args(["--workspace", ws.to_str().unwrap(), "project"])
+        .output()
+        .await
+        .unwrap();
+    assert!(p2.status.success());
+
+    // 4. Direct handoff via LN_ACCESS_TOKEN on `skill-ln login`
+    let l3 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env("LN_ACCESS_TOKEN", jwt_1)
+        .args(["--workspace", ws.to_str().unwrap(), "login"])
+        .output()
+        .await
+        .unwrap();
+    assert!(l3.status.success(), "login with LN_ACCESS_TOKEN failed: {}", String::from_utf8_lossy(&l3.stderr));
+    assert_eq!(tok_mgr.load_token("HANDOFF_ENV").unwrap().access_token, jwt_1);
+
+    let _ = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .args(["--workspace", ws.to_str().unwrap(), "daemon", "--stop"])
+        .output()
+        .await;
+
+    let auths = bde_auths.lock().unwrap().clone();
+    assert!(
+        auths.iter().any(|a| a.contains(&format!("Bearer {jwt_1}"))),
+        "Daemon must use hot-swapped jwt_1: {auths:?}"
+    );
+    assert!(
+        auths.iter().any(|a| a.contains(&format!("Bearer {jwt_2}"))),
+        "Daemon must use hot-swapped jwt_2: {auths:?}"
+    );
+}
+
+#[test]
+fn test_cli_login_env_vs_workspace_resolution() {
+    use std::process::Command;
+
+    let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkZXYiLCJleHAiOjQxMDI0NDQ4MDB9.sig_env";
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("ln_data");
+    let ws_alpha = tmp.path().join("WS_ALPHA");
+    let sdir_a = ws_alpha.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&sdir_a).unwrap();
+    std::fs::write(
+        sdir_a.join("com.infor.erpln.jca.connectivity.prefs"),
+        "ConfigurationCount=2\nName1=ProjectServer\nActivationType1=http_oauth2\nCloudEnvironment1=ENV_ALPHA\nCompany1=0\nHostName1=https\\://alpha.invalid/T/LN/webservice\n",
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+
+    // --env ENV_BETA while LN_WORKSPACE points to WS_ALPHA must NOT contaminate ENV_ALPHA
+    let out1 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .env("LN_WORKSPACE", &ws_alpha)
+        .args(["login", "--env", "ENV_BETA", "--access-token", jwt, "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out1.status.success(),
+        "login --env failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&out1.stdout),
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    assert!(data_dir.join("tokens").join("ENV_BETA.json").is_file());
+    assert!(!data_dir.join("tokens").join("ENV_ALPHA.json").exists());
+
+    // --workspace WS_ALPHA + --env CUSTOM_ENV uses CUSTOM_ENV as token key
+    let out2 = Command::new(bin)
+        .env("LN_STUDIO_DATA_DIR", &data_dir)
+        .args([
+            "--workspace",
+            ws_alpha.to_str().unwrap(),
+            "login",
+            "--env",
+            "CUSTOM_ENV",
+            "--access-token",
+            jwt,
+        ])
+        .output()
+        .unwrap();
+    assert!(out2.status.success(), "login --workspace --env failed: {}", String::from_utf8_lossy(&out2.stderr));
+    assert!(data_dir.join("tokens").join("CUSTOM_ENV.json").is_file());
+    assert!(!data_dir.join("tokens").join("ENV_ALPHA.json").exists());
+}

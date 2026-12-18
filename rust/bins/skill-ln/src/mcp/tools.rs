@@ -308,17 +308,17 @@ async fn mcp_resolve_ctx_and_client(
             return Ok((ctx, existing, true));
         }
 
-        let token = if let Some(tok) = tok_str {
-            tok.to_string()
+        let fresh = if let Some(tok) = tok_str {
+            let c = HttpClient::new(&ctx.endpoint_url, tok);
+            c.set_default_company(&ctx.company);
+            c
         } else {
-            let fresh = ctx
-                .build_authenticated_client()
+            ctx.build_authenticated_client()
                 .await
-                .map_err(|e| e.to_string())?;
-            fresh.get_access_token()
+                .map_err(|e| e.to_string())?
         };
         let pooled = p
-            .get_or_insert(&ctx.workspace_dir, &ctx.endpoint_url, &token, &ctx.company)
+            .get_or_insert_with_client(&ctx.workspace_dir, &fresh, &ctx.company)
             .await;
         return Ok((ctx, pooled, true));
     }
@@ -405,20 +405,27 @@ pub async fn execute_tool_with_pool(
 
             let ws_arg = trim_opt(&args.workspace);
             let ionapi_arg = trim_opt(&args.ionapi_file);
-            let ws_owned = match crate::commands::resolve_login_token_key(ws_arg, ionapi_arg) {
-                Ok(k) => k,
+            let (ws_owned, discovered_ctx) = match crate::commands::resolve_login_context_with_home(
+                None,
+                ws_arg,
+                ionapi_arg,
+                None,
+            ) {
+                Ok(v) => v,
                 Err(e) => return mcp_err(name, &e.to_string()),
             };
             let ws = ws_owned.as_str();
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            let tok_dir = home.join(".ln_studio").join("tokens");
+            let tok_dir = ln_auth::ln_studio_data_dir().join("tokens");
             let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
-            let ws_override = crate::commands::resolve_ws_override_path(ws_arg);
-            let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
             let cfg_opt = crate::commands::resolve_ionapi_for_login(ws, ionapi_arg, discovered_ctx.as_ref(), None);
-            if ionapi_arg.is_some() {
+            let daemon_ws_dir: Option<PathBuf> = discovered_ctx
+                .as_ref()
+                .map(|c| c.workspace_dir.clone())
+                .or_else(|| crate::commands::resolve_ws_override_path(ws_arg).filter(|p| p.is_dir()));
+            if let Some(ip) = ionapi_arg {
                 if let Some(ref c) = cfg_opt {
                     crate::commands::persist_ionapi_to_home_cloudenv(ws, c, None);
+                    let _ = crate::commands::persist_ionapi_copy(ws, Path::new(ip), None);
                 }
             }
 
@@ -477,6 +484,42 @@ pub async fn execute_tool_with_pool(
                 );
             }
 
+            if let Some(raw_tok) = trim_opt(&args.access_token) {
+                let tok = match tok_mgr.ingest_direct_token(
+                    ws,
+                    raw_tok,
+                    trim_opt(&args.refresh_token),
+                    args.expires_in,
+                    cfg_opt.as_ref(),
+                ) {
+                    Ok(t) => t,
+                    Err(e) => return mcp_err(name, &e.to_string()),
+                };
+                if let Some(ref c) = cfg_opt {
+                    crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
+                }
+                if let Some(ref dws) = daemon_ws_dir {
+                    if let Some(p) = pool {
+                        p.update_token_for_workspace(dws, &tok.access_token).await;
+                    }
+                    let _ = ln_daemon::DaemonClient::new(Some(dws))
+                        .update_token(&tok.access_token)
+                        .await;
+                }
+                return mcp_ok(
+                    name,
+                    json!({
+                        "workspace": ws,
+                        "authenticated": true,
+                        "status": "authenticated",
+                        "source": "direct_token",
+                        "expires_in": tok.expires_in,
+                        "expires_at": tok.expires_at,
+                    }),
+                    "Cached direct access token and hot-swapped active sessions",
+                );
+            }
+
             let code_arg = trim_opt(&args.code);
             let redirect_arg = trim_opt(&args.redirect_url);
             if code_arg.is_some() || redirect_arg.is_some() || args.exchange_pending {
@@ -498,15 +541,16 @@ pub async fn execute_tool_with_pool(
                     Ok(tok) => {
                         let _ = tok_mgr.save_token(ws, tok.clone());
                         tok_mgr.clear_pending_auth_files(ws);
-                        if ionapi_arg.is_some() {
+                        if let Some(ip) = ionapi_arg {
                             crate::commands::persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                            let _ = crate::commands::persist_ionapi_copy(ws, Path::new(ip), None);
                         }
                         crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
-                        if let Some(ref dctx) = discovered_ctx {
+                        if let Some(ref dws) = daemon_ws_dir {
                             if let Some(p) = pool {
-                                p.update_token_for_workspace(&dctx.workspace_dir, &tok.access_token).await;
+                                p.update_token_for_workspace(dws, &tok.access_token).await;
                             }
-                            let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
+                            let _ = ln_daemon::DaemonClient::new(Some(dws))
                                 .update_token(&tok.access_token)
                                 .await;
                         }
@@ -520,33 +564,31 @@ pub async fn execute_tool_with_pool(
                 }
             }
 
-            if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
-                if let Some(ref c) = cfg_opt {
-                    crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
-                }
-                if let Some(ref dctx) = discovered_ctx {
-                    if let Some(p) = pool {
-                        p.update_token_for_workspace(&dctx.workspace_dir, &tok.access_token).await;
+            match tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
+                Ok(Some(tok)) => {
+                    if let Some(ref c) = cfg_opt {
+                        crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
                     }
-                    let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
-                        .update_token(&tok.access_token)
-                        .await;
+                    if let Some(ref dws) = daemon_ws_dir {
+                        if let Some(p) = pool {
+                            p.update_token_for_workspace(dws, &tok.access_token).await;
+                        }
+                        let _ = ln_daemon::DaemonClient::new(Some(dws))
+                            .update_token(&tok.access_token)
+                            .await;
+                    }
+                    return mcp_ok(
+                        name,
+                        json!({ "workspace": ws, "authenticated": true, "status": "valid", "expires_in": tok.expires_in }),
+                        "Authentication valid",
+                    );
                 }
-                return mcp_ok(
-                    name,
-                    json!({ "workspace": ws, "authenticated": true, "status": "valid", "expires_in": tok.expires_in }),
-                    "Authentication valid",
-                );
+                Ok(None) => {}
+                Err(e) => return mcp_err(name, &format!("OAuth2 authentication failed: {e}")),
             }
 
             if let Some(cfg) = cfg_opt {
-                let state = format!(
-                    "ln_{}",
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0)
-                );
+                let state = ln_auth::generate_oauth_state();
                 let auth_url = tok_mgr.build_authorization_url(&cfg, None, Some(&state));
                 let _ = tok_mgr.save_pending_auth_session(ws, &state, ionapi_arg);
                 return mcp_err(
@@ -567,12 +609,17 @@ pub async fn execute_tool_with_pool(
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            let ws_owned = match trim_opt(&args.workspace) {
-                Some(w) => w.to_string(),
-                None => match WorkspaceContext::discover(None, None) {
-                    Ok(ctx) => ctx.env_name,
-                    Err(e) => return mcp_err(name, &e.to_string()),
-                },
+            let ws_arg = trim_opt(&args.workspace);
+            let discovered_ctx = ws_arg
+                .and_then(|w| crate::commands::resolve_ws_override_path(Some(w)))
+                .and_then(|p| WorkspaceContext::discover(Some(&p), None).ok())
+                .or_else(|| WorkspaceContext::discover(None, None).ok());
+            let ws_owned = if let Some(ref ctx) = discovered_ctx {
+                ctx.env_name.clone()
+            } else if let Some(w) = ws_arg {
+                w.to_string()
+            } else {
+                return mcp_err(name, "Workspace could not be discovered");
             };
             let ws = ws_owned.as_str();
             let ionapi = trim_opt(&args.ionapi_file).unwrap_or("");
@@ -593,15 +640,16 @@ pub async fn execute_tool_with_pool(
                     Ok(c) => c,
                     Err(e) => return mcp_err(name, &format!("Invalid .ionapi: {e}")),
                 };
-                let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-                let prefs_path = home.join(".ln_studio").join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
-                if let Err(e) = ln_auth::sync_cloudenv_prefs(&prefs_path, ws, &cfg) {
-                    return mcp_err(name, &format!("Failed to sync global prefs: {e}"));
+                crate::commands::persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                if let Err(e) = crate::commands::persist_ionapi_copy(ws, path, None) {
+                    return mcp_err(name, &format!("Failed to persist .ionapi copy: {e}"));
                 }
-                if let Ok(ctx) = WorkspaceContext::discover(Some(Path::new(ws)), None) {
+                if let Some(ref ctx) = discovered_ctx {
                     let conn_prefs = ctx.workspace_dir.join(".metadata/.plugins/org.eclipse.core.runtime/.settings/com.infor.erpln.jca.connectivity.prefs");
                     if conn_prefs.exists() {
-                        let _ = ln_auth::sync_connectivity_prefs(&conn_prefs, ws, &cfg, None);
+                        if let Err(e) = ln_auth::sync_connectivity_prefs(&conn_prefs, ws, &cfg, None) {
+                            return mcp_err(name, &format!("Failed to sync connectivity.prefs: {e}"));
+                        }
                     }
                 }
             }

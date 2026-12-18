@@ -55,6 +55,12 @@ pub struct LoginArgs {
     /// Exchange pending captured oob:// code without reopening browser
     #[serde(default)]
     pub exchange_pending: bool,
+    /// Direct OAuth2 access token (JWT) handoff from user
+    pub access_token: Option<String>,
+    /// Optional OAuth2 refresh token to store alongside access_token
+    pub refresh_token: Option<String>,
+    /// Optional token lifetime in seconds (decoded from JWT exp claim when omitted)
+    pub expires_in: Option<f64>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
