@@ -155,6 +155,12 @@ pub struct GetComponentArgs {
     /// If true, inspect in memory without writing
     #[serde(default)]
     pub inspect_only: bool,
+    /// When inspect_only=true on a table, include Customer Defined Fields via FglStudio.GetCDFFields
+    #[serde(default)]
+    pub with_cdf: bool,
+    /// When inspect_only=true on a session, include Extension Modeler form fields & custom commands
+    #[serde(default)]
+    pub with_ext: bool,
     /// If true, save Read-Only into .reference/<type>/ and update .ln_dd_cache.json
     #[serde(default)]
     pub reference_only: bool,
@@ -331,6 +337,15 @@ pub struct SaveComponentArgs {
     /// Run online TDE cross-reference check prior to Put
     #[serde(default)]
     pub online_precheck: bool,
+    /// Bypass 5-minute TTL online lookup cache during online_precheck
+    #[serde(default)]
+    pub no_cache: bool,
+    /// Verify package/type maximum TIV level during online_precheck
+    #[serde(default)]
+    pub check_tiv: bool,
+    /// Verify edit permissions via FglStudio.hasPermissionForComponent during online_precheck
+    #[serde(default)]
+    pub check_permissions: bool,
     /// Skip automatic recompilation of dependent components when saving a .fnc include function
     #[serde(default)]
     pub no_dependents: bool,
@@ -449,9 +464,18 @@ pub struct ValidateActivityArgs {
     /// Alias for fix
     #[serde(default)]
     pub auto_fix: bool,
-    /// Probe server label catalog via StudioComponent.GetBrowseList
+    /// Probe server references via batched FglStudio.GetComponentDetails with 5-min TTL cache
     #[serde(default)]
     pub online: bool,
+    /// Bypass 5-minute TTL online lookup cache when online=true
+    #[serde(default)]
+    pub no_cache: bool,
+    /// Check package/type maximum TIV level when online=true
+    #[serde(default)]
+    pub check_tiv: bool,
+    /// Check edit permissions via FglStudio.hasPermissionForComponent when online=true
+    #[serde(default)]
+    pub check_permissions: bool,
     /// Optional filename/path glob filters (e.g. txinr*)
     #[serde(default)]
     pub filter: Vec<String>,

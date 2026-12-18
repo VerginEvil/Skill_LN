@@ -1,12 +1,17 @@
 use clap::Parser;
 use ln_eclipse_compat::{AdminFile, PropertyBucket};
 use skill_ln::cli::Cli;
-use skill_ln::commands::execute_command;
-use std::sync::Arc;
+use skill_ln::commands::{execute_command, execute_command_with_options};
+use std::sync::{Arc, OnceLock};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
+
+fn cli_env_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
 
 #[tokio::test]
 async fn test_cli_five_generators_single_xml_canonical_paths() {
@@ -246,6 +251,7 @@ async fn test_cli_all_server_commands_wire_to_jca() {
     bucket.set_property("DevelopmentTimeRepositoryAddress", "PROJ_1_dev", "", "");
     bucket.save_to_path(&act.join(".settings/properties.index")).unwrap();
 
+    let _env_guard = cli_env_lock().lock().await;
     std::env::set_var("LN_WORKSPACE", ws);
     std::env::set_var("LN_JCA_ENDPOINT", &base_url);
     std::env::set_var("LN_ACCESS_TOKEN", "cli_mock_tok");
@@ -821,4 +827,108 @@ async fn test_cli_report_from_server_invokes_dr_report_generate() {
     assert!(rpt_file.is_file(), "Server-generated .rpt must be written to disk");
     let admin = AdminFile::load_from_path(&act.join(".admin")).unwrap();
     assert!(admin.get("tx/report/cmg/txcmg04010100.rpt").is_some());
+}
+
+#[tokio::test]
+async fn test_cli_ticket05_inspect_cdf_ext_and_targeted_validate_online() {
+    let _env_guard = cli_env_lock().lock().await;
+    let (base_url, calls) = start_cli_subprocess_mock_jca().await;
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    let act = setup_mock_ws_and_act(ws, "task_t05", "PROJ_T05");
+
+    std::fs::create_dir_all(act.join("tx/table/cmg")).unwrap();
+    std::fs::write(
+        act.join("tx/table/cmg/txcmg101.tbl"),
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Table><name>txcmg101</name><descriptionReference>tcgen.item</descriptionReference><Index><name>1</name><isPrimaryKey>true</isPrimaryKey><isUnique>true</isUnique><isActive>true</isActive><IndexColumn><column>item</column><position>1</position></IndexColumn></Index><Column><name>item</name><datatype><name>tcitem</name><nativeDatatype>7</nativeDatatype></datatype><descriptionReference>tcgen.item</descriptionReference></Column></DR_Table>"#,
+    )
+    .unwrap();
+
+    std::env::set_var("LN_WORKSPACE", ws);
+    std::env::set_var("LN_JCA_ENDPOINT", &base_url);
+    std::env::set_var("LN_ACCESS_TOKEN", "cli_tok");
+
+    // 1. get-component --inspect --with-cdf --json must not write .ln_dd_cache.json
+    let cli_insp = Cli::parse_from([
+        "skill-ln",
+        "--no-daemon",
+        "--workspace",
+        ws.to_str().unwrap(),
+        "get-component",
+        "--type",
+        "table",
+        "--name",
+        "tcibd001",
+        "--inspect",
+        "--with-cdf",
+        "--json",
+        "--project",
+        "PROJ_T05",
+    ]);
+    execute_command_with_options(cli_insp.command, cli_insp.workspace, cli_insp.no_daemon)
+        .await
+        .expect("get-component --inspect --with-cdf --json");
+    assert!(!ws.join(".ln_dd_cache.json").exists(), "inspect must not write .ln_dd_cache.json");
+    assert!(
+        calls.lock().await.contains(&("FglStudio".to_string(), "GetCDFFields".to_string())),
+        "Expected FglStudio.GetCDFFields"
+    );
+
+    // 2. get-component --inspect --with-ext on session
+    let cli_ext = Cli::parse_from([
+        "skill-ln",
+        "--no-daemon",
+        "--workspace",
+        ws.to_str().unwrap(),
+        "get-component",
+        "--type",
+        "session",
+        "--name",
+        "txcmg1101m000",
+        "--inspect",
+        "--with-ext",
+        "--project",
+        "PROJ_T05",
+    ]);
+    execute_command_with_options(cli_ext.command, cli_ext.workspace, cli_ext.no_daemon)
+        .await
+        .expect("get-component --inspect --with-ext");
+    assert!(!ws.join(".ln_dd_cache.json").exists(), "inspect --with-ext must not write .ln_dd_cache.json");
+    {
+        let c = calls.lock().await;
+        assert!(c.contains(&("FglStudio".to_string(), "GetExtFormFields".to_string())), "Expected FglStudio.GetExtFormFields");
+        assert!(c.contains(&("FglStudio".to_string(), "GetExtCustomFormCommands".to_string())), "Expected FglStudio.GetExtCustomFormCommands");
+    }
+
+    // 3. validate --online --no-cache --check-tiv --check-permissions
+    calls.lock().await.clear();
+    let cli_val = Cli::parse_from([
+        "skill-ln",
+        "--no-daemon",
+        "validate",
+        act.to_str().unwrap(),
+        "--online",
+        "--no-cache",
+        "--check-tiv",
+        "--check-permissions",
+    ]);
+    let _ = execute_command_with_options(cli_val.command, cli_val.workspace, cli_val.no_daemon).await;
+
+    std::env::remove_var("LN_WORKSPACE");
+    std::env::remove_var("LN_JCA_ENDPOINT");
+    std::env::remove_var("LN_ACCESS_TOKEN");
+
+    let recorded = calls.lock().await.clone();
+    assert!(
+        recorded.contains(&("FglStudio".to_string(), "GetComponentDetails".to_string())),
+        "Expected FglStudio.GetComponentDetails, got: {recorded:?}"
+    );
+    assert!(
+        recorded.contains(&("FglStudio".to_string(), "getMaxTiv".to_string())),
+        "Expected FglStudio.getMaxTiv, got: {recorded:?}"
+    );
+    assert!(
+        recorded.contains(&("FglStudio".to_string(), "hasPermissionForComponent".to_string())),
+        "Expected FglStudio.hasPermissionForComponent, got: {recorded:?}"
+    );
 }
