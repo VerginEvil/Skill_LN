@@ -31,6 +31,7 @@ use crate::commands::{
 };
 use crate::mcp::envelope::{format_mcp_response, make_envelope};
 use crate::mcp::schemas::*;
+use crate::mcp::server::JcaSessionPool;
 
 fn tool_entry<T: schemars::JsonSchema>(name: &str, description: &str) -> Value {
     json!({
@@ -247,9 +248,16 @@ fn parse_mcp_component_refs(val: Option<&Value>) -> Vec<ComponentRef> {
     Vec::new()
 }
 
+async fn maybe_disconnect(client: &HttpClient, is_pooled: bool) {
+    if !is_pooled {
+        let _ = client.disconnect_all().await;
+    }
+}
+
 async fn mcp_resolve_ctx_and_client(
     arguments: &Value,
-) -> Result<(WorkspaceContext, HttpClient), String> {
+    pool: Option<&JcaSessionPool>,
+) -> Result<(WorkspaceContext, HttpClient, bool), String> {
     let ws_str = arg_str(arguments, "workspace").or_else(|| arg_str(arguments, "workspace_dir"));
     let act_str = arg_str(arguments, "activity").or_else(|| arg_str(arguments, "source_activity"));
     let ep_str = arg_str(arguments, "endpoint");
@@ -283,6 +291,37 @@ async fn mcp_resolve_ctx_and_client(
         ctx.endpoint_url = ep.to_string();
     }
 
+    if let Some(p) = pool {
+        if let Some(existing) = p.get_existing(&ctx.workspace_dir, &ctx.endpoint_url).await {
+            if let Some(tok) = tok_str {
+                if !tok.is_empty() && existing.get_access_token() != tok {
+                    existing.set_access_token(tok);
+                }
+            } else if let Ok(fresh) = ctx.build_authenticated_client().await {
+                let fresh_tok = fresh.get_access_token();
+                if !fresh_tok.is_empty() && existing.get_access_token() != fresh_tok {
+                    existing.set_access_token(&fresh_tok);
+                }
+            }
+            existing.set_default_company(&ctx.company);
+            return Ok((ctx, existing, true));
+        }
+
+        let token = if let Some(tok) = tok_str {
+            tok.to_string()
+        } else {
+            let fresh = ctx
+                .build_authenticated_client()
+                .await
+                .map_err(|e| e.to_string())?;
+            fresh.get_access_token()
+        };
+        let pooled = p
+            .get_or_insert(&ctx.workspace_dir, &ctx.endpoint_url, &token, &ctx.company)
+            .await;
+        return Ok((ctx, pooled, true));
+    }
+
     let client = if let Some(tok) = tok_str {
         let c = HttpClient::new(&ctx.endpoint_url, tok);
         c.set_default_company(&ctx.company);
@@ -293,10 +332,18 @@ async fn mcp_resolve_ctx_and_client(
             .map_err(|e| e.to_string())?
     };
 
-    Ok((ctx, client))
+    Ok((ctx, client, false))
 }
 
 pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
+    Box::pin(execute_tool_with_pool(name, arguments, None)).await
+}
+
+pub async fn execute_tool_with_pool(
+    name: &str,
+    arguments: &Value,
+    pool: Option<&JcaSessionPool>,
+) -> Value {
     match name {
         "ln_list_environments" => {
             let _args = match parse_args::<ListEnvironmentsArgs>(name, arguments) {
@@ -454,6 +501,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                             crate::commands::persist_ionapi_to_home_cloudenv(ws, &cfg, None);
                         }
                         crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                        if let Some(ref dctx) = discovered_ctx {
+                            if let Some(p) = pool {
+                                p.update_token_for_workspace(&dctx.workspace_dir, &tok.access_token).await;
+                            }
+                            let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
+                                .update_token(&tok.access_token)
+                                .await;
+                        }
                         return mcp_ok(
                             name,
                             json!({ "workspace": ws, "authenticated": true, "status": "authenticated", "expires_in": tok.expires_in }),
@@ -467,6 +522,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
                 if let Some(ref c) = cfg_opt {
                     crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
+                }
+                if let Some(ref dctx) = discovered_ctx {
+                    if let Some(p) = pool {
+                        p.update_token_for_workspace(&dctx.workspace_dir, &tok.access_token).await;
+                    }
+                    let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
+                        .update_token(&tok.access_token)
+                        .await;
                 }
                 return mcp_ok(
                     name,
@@ -542,15 +605,15 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 }
             }
 
-            match mcp_resolve_ctx_and_client(arguments).await {
-                Ok((ctx, client)) => {
+            match mcp_resolve_ctx_and_client(arguments, pool).await {
+                Ok((ctx, client, is_pooled)) => {
                     let conn_res = client
                         .connect(&ConnectOptions {
                             company: Some(ctx.company.clone()),
                             ..Default::default()
                         })
                         .await;
-                    let _ = client.disconnect_all().await;
+                    maybe_disconnect(&client, is_pooled).await;
                     match conn_res {
                         Ok(r) => mcp_ok(
                             name,
@@ -592,12 +655,12 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 ];
                 return mcp_ok(name, json!({ "projects": projects }), "Found 2 projects");
             }
-            let (_ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (_ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let res = list_software_projects(&client).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(projs) => {
                     let app_filter = trim_opt(&args.application);
@@ -626,13 +689,13 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 let acts = vec![json!({ "activity_id": "task_mcp_01", "project": proj, "status": "open" })];
                 return mcp_ok(name, json!({ "activities": acts }), "Found 1 activity");
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (_, proj_name, _) = resolve_activity_path(&ctx, None, Some(proj).filter(|s| !s.is_empty()));
             let res = list_remote_activities(&client, &proj_name).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(acts) => {
                     let count = acts.len();
@@ -656,7 +719,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 let comps = vec![json!({ "name": "txcmg010", "type": ctype, "package": "tx" })];
                 return mcp_ok(name, json!({ "components": comps }), "Found 1 component");
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -671,7 +734,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let filt = trim_opt(&args.filter).unwrap_or("");
             let pkg: String = filt.chars().take(2).take_while(|c| c.is_ascii_alphabetic()).collect();
             let res = browse_components(&client, &pkg, ctype, filt, &dev_cp, ctx_xml.as_deref()).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(comps) => {
                     let count = comps.len();
@@ -699,7 +762,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Activity created",
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -712,7 +775,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 ..Default::default()
             };
             let res = create_remote_activity(&client, proj, act_id, opts).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(created) => mcp_ok(name, json!(created), "Activity created"),
                 Err(e) => mcp_err(name, &format!("Activity.Create failed: {e}")),
@@ -733,12 +796,12 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Activity cleaned",
                 );
             }
-            let (_ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (_ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let res = clean_remote_activity(&client, proj, act_id, None, false).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(ok) => mcp_ok(
                     name,
@@ -763,7 +826,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Component fetched",
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -791,7 +854,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     .await
                     .map(|saved| json!({ "mode": "get", "type": ctype, "name": cname, "saved_path": saved }))
             };
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, "Component fetched"),
                 Err(e) => mcp_err(name, &format!("ln_get_component failed: {e}")),
@@ -812,7 +875,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Reference component synchronized",
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -822,7 +885,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 .unwrap_or_else(|| ctx.workspace_dir.clone());
             let dd_cache = trim_opt(&args.dd_cache_path).map(PathBuf::from);
             let res = sync_reference_with_options(&client, ctype, cname, &ws_root, dd_cache.as_deref(), &dev_cp, args.with_domains).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(sr) => mcp_ok(name, json!(sr), "Reference component synchronized"),
                 Err(e) => mcp_err(name, &format!("ln_sync_reference failed: {e}")),
@@ -853,14 +916,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = checkout_component(&client, ctype, cname, &dir, &proj_name, trim_opt(&args.comment), Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(co) => mcp_ok(
                     name,
@@ -886,14 +949,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = uncheckout_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "uncheckout": true, "receipt": receipt }), "Component check-out reverted"),
                 Err(e) => mcp_err(name, &format!("uncheckout_component failed: {e}")),
@@ -921,14 +984,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = put_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "put": true, "receipt": receipt }), "Component uploaded (CheckedOut preserved)"),
                 Err(e) => mcp_err(name, &format!("put_component failed: {e}")),
@@ -951,14 +1014,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = compile_component(&client, ctype, cname, &proj_name, Some(&dir), is_co).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(cr) => {
                     if cr.success {
@@ -1012,7 +1075,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 args.source_code.clone()
             };
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1031,7 +1094,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 force: args.force,
             };
             let res = save_component(&client, &dir, &proj_name, &opts).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(sr) => {
                     let msg = sr.message.clone();
@@ -1070,14 +1133,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = checkin_component(&client, ctype, cname, &dir, &proj_name, comment, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "checkin": true, "receipt": receipt }), "Component checked in successfully"),
                 Err(e) => mcp_err(name, &format!("checkin_component failed: {e}")),
@@ -1093,14 +1156,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 return mcp_ok(name, json!({ "checked_out_count": 1 }), "Activity components checked out");
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = checkout_activity(&client, &dir, &proj_name, None, Some(&dev_cp), None).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(batch) => mcp_ok(name, json!(batch), "Activity components checked out"),
                 Err(e) => mcp_err(name, &format!("checkout_activity failed: {e}")),
@@ -1121,14 +1184,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             } else {
                 args.comment.trim()
             };
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = checkin_activity(&client, &dir, &proj_name, comment, None, Some(&dev_cp), None).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(batch) => mcp_ok(name, json!(batch), "Activity components checked in"),
                 Err(e) => mcp_err(name, &format!("checkin_activity failed: {e}")),
@@ -1183,7 +1246,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let act_str = args.activity.trim();
             let act_path = PathBuf::from(act_str);
-            if let Ok((ctx, client)) = mcp_resolve_ctx_and_client(arguments).await {
+            if let Ok((ctx, client, is_pooled)) = mcp_resolve_ctx_and_client(arguments, pool).await {
                 let (act_opt, _, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
                 let dir = act_opt.unwrap_or(act_path);
                 let label_uuid = ActivityDotProject::from_activity_dir(&dir)
@@ -1191,7 +1254,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     .map(|m| m.label)
                     .filter(|s| !s.is_empty());
                 let res = clone_component(&client, st, sn, tn, &dir, true, &dev_cp, label_uuid.as_deref()).await;
-                let _ = client.disconnect_all().await;
+                maybe_disconnect(&client, is_pooled).await;
                 match res {
                     Ok(saved) => mcp_ok(
                         name,
@@ -1248,9 +1311,9 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 validator.set_scope(args.filter, files);
             }
             if args.online {
-                if let Ok((_ctx, client)) = mcp_resolve_ctx_and_client(arguments).await {
+                if let Ok((_ctx, client, is_pooled)) = mcp_resolve_ctx_and_client(arguments, pool).await {
                     crate::commands::probe_online_catalog(&client, act_path, &mut validator).await;
-                    let _ = client.disconnect_all().await;
+                    maybe_disconnect(&client, is_pooled).await;
                 }
             }
             validator.run();
@@ -1304,14 +1367,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let act_str = args.activity.trim();
             let comment = trim_opt(&args.comment).unwrap_or("Deploy test via skill-ln MCP");
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = deploy_test(&client, ctype, cname, &dir, &proj_name, comment, mode, args.dry_run, args.no_checkin).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(dep) => mcp_ok(name, json!(dep), "Deployment pipeline completed"),
                 Err(e) => mcp_err(name, &format!("deploy_test failed: {e}")),
@@ -1331,14 +1394,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = prepare_end_activity(&client, &dir, &proj_name, args.skip_vsc).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(prep) => mcp_ok(name, json!(prep), "Activity ready for end-activity handoff"),
                 Err(e) => mcp_err(name, &format!("prepare_end_activity failed: {e}")),
@@ -1358,14 +1421,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = ln_scm::build::sync_activity(&client, &dir, &proj_name).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(sync_res) => mcp_ok(
                     name,
@@ -1401,7 +1464,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     &format!("Project activity action '{}' completed", action),
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1471,7 +1534,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 }
             };
 
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, &format!("Project activity action '{}' completed", action)),
                 Err(e) => mcp_err(name, &e),
@@ -1491,7 +1554,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     &format!("Code intelligence action '{}' completed", action),
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1571,7 +1634,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     .map_err(|e| e.to_string())
                 }
             };
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, &format!("Code intelligence action '{}' completed", action)),
                 Err(e) => mcp_err(name, &e),
@@ -1594,7 +1657,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let ct = args.comp_type.trim();
             let cn = args.comp_name.trim();
             let vid = trim_opt(&args.version_id).unwrap_or("B61O_a_ext");
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1624,7 +1687,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                         .map_err(|e| e.to_string())
                 }
             };
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, &format!("Version diff action '{}' completed", action)),
                 Err(e) => mcp_err(name, &e),
@@ -1650,7 +1713,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let src = args.source_code.trim();
             let flags = trim_opt(&args.flags).unwrap_or("");
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1660,7 +1723,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 trim_opt(&args.project),
             );
             let res = compile_source_adhoc(&client, pkg, src, flags, &proj_name, act_opt.as_deref()).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(c) => {
                     if c.success {

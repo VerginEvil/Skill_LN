@@ -20,6 +20,10 @@ pub struct Cli {
     #[arg(long = "kb-path", global = true)]
     pub kb_path: Option<String>,
 
+    /// Disable auto-managed ln-daemon routing and use Direct HTTP (or set LN_NO_DAEMON=1)
+    #[arg(long = "no-daemon", global = true)]
+    pub no_daemon: bool,
+
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -80,6 +84,10 @@ pub enum Commands {
     #[command(about = "Manage persistent background Single-Leader daemon")]
     Daemon {
         #[arg(long)]
+        start: bool,
+        #[arg(long)]
+        foreground: bool,
+        #[arg(long)]
         status: bool,
         #[arg(long)]
         stop: bool,
@@ -87,6 +95,8 @@ pub enum Commands {
         restart: bool,
         #[arg(long)]
         token: Option<String>,
+        #[arg(long = "idle-timeout")]
+        idle_timeout: Option<u64>,
     },
 
     // === 1.2 Project & Activity ===

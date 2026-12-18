@@ -637,3 +637,240 @@ async fn test_mcp_kb_and_audit_tools() {
     assert_eq!(audit_res["isError"], false);
     assert!(audit_res["content"][0]["text"].as_str().unwrap().contains("\"passed\": true"));
 }
+
+#[tokio::test]
+async fn test_mcp_stdio_session_pool_reuses_conid_hot_swaps_token_and_disconnects_on_eof() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use skill_ln::mcp::run_stdio_server_with_io;
+
+    #[derive(Default)]
+    struct PoolMockState {
+        connect_calls: usize,
+        share_calls: usize,
+        disconnect_calls: usize,
+        bde_records: Vec<(String, String, String, String)>,
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = format!("http://{addr}");
+
+    let state = Arc::new(Mutex::new(PoolMockState::default()));
+    let expire_next = Arc::new(AtomicBool::new(false));
+    let next_conid = Arc::new(AtomicUsize::new(10));
+
+    let st_bg = state.clone();
+    let exp_bg = expire_next.clone();
+    let cid_bg = next_conid.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let st = st_bg.clone();
+            let exp = exp_bg.clone();
+            let cid_gen = cid_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = raw.lines().next().unwrap_or("");
+                let query = req_line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|u| u.split_once('?').map(|(_, q)| q))
+                    .unwrap_or("");
+                let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let mut params = form_decode(query);
+                params.extend(form_decode(body));
+                let method = params.get("method").map(String::as_str).unwrap_or("");
+
+                let auth_hdr = raw
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let cookie_hdr = raw
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("cookie:"))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+
+                let (status, extra_hdr, resp_xml) = match method {
+                    "connect" => {
+                        let mut s = st.lock().unwrap();
+                        s.connect_calls += 1;
+                        let gen = s.connect_calls;
+                        let id = cid_gen.fetch_add(1, Ordering::SeqCst);
+                        (
+                            "200 OK",
+                            format!("Set-Cookie: JSESSIONID=pool_cookie_{gen}; Path=/\r\n"),
+                            format!("<ConnectResponse><SessionID>s{gen}</SessionID><conid>{id}</conid><version>1</version></ConnectResponse>"),
+                        )
+                    }
+                    "share" => {
+                        let mut s = st.lock().unwrap();
+                        s.share_calls += 1;
+                        let id = cid_gen.fetch_add(1, Ordering::SeqCst);
+                        (
+                            "200 OK",
+                            String::new(),
+                            format!("<ConnectResponse><SessionID>sh</SessionID><conid>{id}</conid><version>1</version></ConnectResponse>"),
+                        )
+                    }
+                    "disconnect" => {
+                        st.lock().unwrap().disconnect_calls += 1;
+                        ("200 OK", String::new(), "<DisconnectResponse/>".to_string())
+                    }
+                    "bdecall" => {
+                        if exp.swap(false, Ordering::SeqCst) {
+                            (
+                                "500 Internal Server Error",
+                                String::new(),
+                                "<error><message>Session expired</message></error>".to_string(),
+                            )
+                        } else {
+                            let bde = params.get("bdename").cloned().unwrap_or_default();
+                            let bde_m = params.get("bdemethod").cloned().unwrap_or_default();
+                            let conid = params.get("conid").cloned().unwrap_or_default();
+                            st.lock().unwrap().bde_records.push((
+                                format!("{bde}.{bde_m}"),
+                                conid,
+                                cookie_hdr,
+                                auth_hdr,
+                            ));
+                            let xml = match (bde.as_str(), bde_m.as_str()) {
+                                ("SoftwareProject", "List") => "<SoftwareProjectListResponse><DataArea><SoftwareProject><projectName>POOL_PROJ</projectName><projectDescription>Pool</projectDescription><projectStatus>active</projectStatus><typeOfProject>standard</typeOfProject><Task><taskName>POOL_TASK</taskName><taskStatus>opened</taskStatus><typeOfTask>feature</typeOfTask><assignedTo>u</assignedTo></Task></SoftwareProject></DataArea></SoftwareProjectListResponse>".to_string(),
+                                ("SoftwareProject_V2", "Show") => "<SoftwareProject_V2ShowResponse><DataArea><SoftwareProject_V2><projectName>POOL_PROJ</projectName><projectDescription>Pool</projectDescription><projectVersionID>B61O_a_ext</projectVersionID><developmentEnvironment>DEV</developmentEnvironment><developmentRepositoryAddress>POOL_PROJ_dev</developmentRepositoryAddress><runtimeRepositoryAddress>POOL_PROJ_rt</runtimeRepositoryAddress><integrationWithPMC>false</integrationWithPMC><Package>tx</Package><Task><taskName>POOL_TASK</taskName><labelUUID>uuid-1</labelUUID><taskUUID>uuid-2</taskUUID><taskVersionID>1</taskVersionID><taskDescription>Pool Task</taskDescription><typeOfTask>feature</typeOfTask><assignedTo>u</assignedTo><taskStatus>opened</taskStatus><taskSeverity>medium</taskSeverity><functionalChange>no</functionalChange></Task></SoftwareProject_V2></DataArea></SoftwareProject_V2ShowResponse>".to_string(),
+                                ("FglStudio", "compileSource") => "<FglStudioResponse><DataArea><compileResult><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></FglStudioResponse>".to_string(),
+                                _ => format!("<{bde}Response><DataArea><Ok/></DataArea></{bde}Response>"),
+                            };
+                            ("200 OK", String::new(), xml)
+                        }
+                    }
+                    _ => ("200 OK", String::new(), "<Ok/>".to_string()),
+                };
+
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\n{extra_hdr}Content-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_xml}",
+                    resp_xml.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    let ws_dir = tempfile::tempdir().unwrap();
+    let ws_str = ws_dir.path().to_string_lossy().to_string();
+
+    let (client_in, server_in) = tokio::io::duplex(65536);
+    let (server_out, client_out) = tokio::io::duplex(65536);
+
+    let server_task = tokio::spawn(async move {
+        run_stdio_server_with_io(server_in, server_out).await
+    });
+
+    let mut writer = client_in;
+    let mut reader = BufReader::new(client_out);
+
+    async fn send_and_recv(
+        writer: &mut tokio::io::DuplexStream,
+        reader: &mut BufReader<tokio::io::DuplexStream>,
+        req: serde_json::Value,
+    ) -> serde_json::Value {
+        let mut line = serde_json::to_string(&req).unwrap();
+        line.push('\n');
+        writer.write_all(line.as_bytes()).await.unwrap();
+        writer.flush().await.unwrap();
+        let mut resp = String::new();
+        reader.read_line(&mut resp).await.unwrap();
+        serde_json::from_str::<serde_json::Value>(&resp).unwrap()
+    }
+
+    // 1. ln_connect establishes session in pool
+    let r1 = send_and_recv(
+        &mut writer,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "ln_connect", "arguments": { "workspace": ws_str, "endpoint": endpoint, "access_token": "tok-1" } }
+        }),
+    )
+    .await;
+    assert_eq!(r1["result"]["isError"], false, "ln_connect failed: {r1}");
+
+    // 2. ln_explore_projects reuses primary conid + cookie without second connect()
+    let r2 = send_and_recv(
+        &mut writer,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "ln_explore_projects", "arguments": { "workspace": ws_str, "endpoint": endpoint, "access_token": "tok-1" } }
+        }),
+    )
+    .await;
+    assert_eq!(r2["result"]["isError"], false, "ln_explore_projects failed: {r2}");
+
+    // 3. ln_adhoc_compile hot-swaps token to tok-2 and shares named CP once
+    let r3 = send_and_recv(
+        &mut writer,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": { "name": "ln_adhoc_compile", "arguments": { "workspace": ws_str, "endpoint": endpoint, "access_token": "tok-2", "package_code": "tx", "source_code": "function extern void ok() {}" } }
+        }),
+    )
+    .await;
+    assert_eq!(r3["result"]["isError"], false, "ln_adhoc_compile failed: {r3}");
+
+    // 4. ln_explore_activities reuses pooled primary conid
+    let r4 = send_and_recv(
+        &mut writer,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": { "name": "ln_explore_activities", "arguments": { "workspace": ws_str, "endpoint": endpoint, "project": "POOL_PROJ" } }
+        }),
+    )
+    .await;
+    assert_eq!(r4["result"]["isError"], false, "ln_explore_activities failed: {r4}");
+
+    {
+        let s = state.lock().unwrap();
+        assert_eq!(s.connect_calls, 1, "Consecutive MCP calls must reuse 1 connect() handshake");
+        assert_eq!(s.share_calls, 1, "Expected exactly 1 share() handshake");
+        assert_eq!(s.disconnect_calls, 0, "Pool must NOT disconnect between tool calls");
+        assert!(s.bde_records.iter().any(|(b, _, ck, _)| b == "SoftwareProject.List" && ck.contains("pool_cookie_1")));
+        assert!(s.bde_records.iter().any(|(b, _, _, auth)| b == "FglStudio.compileSource" && auth.contains("Bearer tok-2")));
+    }
+
+    // 5. Simulate expired session on server; next call must auto-reconnect and succeed
+    expire_next.store(true, Ordering::SeqCst);
+    let r5 = send_and_recv(
+        &mut writer,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": { "name": "ln_adhoc_compile", "arguments": { "workspace": ws_str, "endpoint": endpoint, "package_code": "tx", "source_code": "function extern void ok2() {}" } }
+        }),
+    )
+    .await;
+    assert_eq!(r5["result"]["isError"], false, "Auto-reconnect after session expiry failed: {r5}");
+    {
+        let s = state.lock().unwrap();
+        assert_eq!(s.connect_calls, 2, "Expired session must trigger fresh connect()");
+        assert!(s.bde_records.last().unwrap().2.contains("pool_cookie_2"));
+    }
+
+    // 6. Drop stdin (EOF) -> server shuts down and calls disconnect_all()
+    drop(writer);
+    server_task.await.unwrap().unwrap();
+    {
+        let s = state.lock().unwrap();
+        assert!(s.disconnect_calls >= 2, "EOF shutdown must disconnect primary and shared conids, got {}", s.disconnect_calls);
+    }
+}

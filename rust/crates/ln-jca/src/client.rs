@@ -4,10 +4,69 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYP
 use reqwest::Client;
 use url::Url;
 
+use crate::bde_manager::BdeParams;
 use crate::error::{BdeExecutionError, JcaError};
 use crate::security::assert_not_prohibited_operation;
 
 pub const DEFAULT_USER_AGENT: &str = "JCAWebClient (LNStudio)";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportMode {
+    Direct,
+    ViaDaemon,
+}
+
+pub type TransportFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+#[derive(Debug, Clone)]
+pub struct DaemonBdeRequest {
+    pub backend: String,
+    pub token: String,
+    pub company: String,
+    pub connection_point: String,
+    pub bde_params: BdeParams,
+}
+
+pub trait DaemonTransport: Send + Sync {
+    fn execute_bde<'a>(
+        &'a self,
+        req: DaemonBdeRequest,
+    ) -> TransportFuture<'a, Result<String, JcaError>>;
+}
+
+pub fn is_session_expired_error(err: &JcaError) -> bool {
+    match err {
+        JcaError::Auth(_) => true,
+        JcaError::Bde(bde) => {
+            if matches!(bde.status_code, Some(401) | Some(403) | Some(419) | Some(440)) {
+                return true;
+            }
+            let combined = format!("{} {}", bde.message, bde.raw_response).to_lowercase();
+            contains_session_expired_marker(&combined)
+        }
+        JcaError::Protocol(msg) => {
+            let low = msg.to_lowercase();
+            low.contains("401") || contains_session_expired_marker(&low)
+        }
+        _ => false,
+    }
+}
+
+fn contains_session_expired_marker(lower: &str) -> bool {
+    [
+        "session expired",
+        "invalid session",
+        "session not found",
+        "session timeout",
+        "invalid conid",
+        "conid not found",
+        "not connected",
+        "unauthorized",
+    ]
+    .iter()
+    .any(|m| lower.contains(m))
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct ConnectOptions {
@@ -56,6 +115,7 @@ pub struct HttpClient {
     client: Client,
     registry: Arc<Mutex<ConnectionRegistry>>,
     resolve_gate: Arc<tokio::sync::Mutex<()>>,
+    daemon_transport: Arc<Mutex<Option<Arc<dyn DaemonTransport>>>>,
 }
 
 impl HttpClient {
@@ -74,6 +134,7 @@ impl HttpClient {
             client,
             registry: Arc::new(Mutex::new(ConnectionRegistry::default())),
             resolve_gate: Arc::new(tokio::sync::Mutex::new(())),
+            daemon_transport: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -86,6 +147,55 @@ impl HttpClient {
             client,
             registry: Arc::new(Mutex::new(ConnectionRegistry::default())),
             resolve_gate: Arc::new(tokio::sync::Mutex::new(())),
+            daemon_transport: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn set_daemon_transport(&self, transport: Arc<dyn DaemonTransport>) {
+        if let Ok(mut lock) = self.daemon_transport.lock() {
+            *lock = Some(transport);
+        }
+    }
+
+    pub fn clear_daemon_transport(&self) {
+        if let Ok(mut lock) = self.daemon_transport.lock() {
+            *lock = None;
+        }
+    }
+
+    pub fn daemon_transport(&self) -> Option<Arc<dyn DaemonTransport>> {
+        self.daemon_transport.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn transport_mode(&self) -> TransportMode {
+        if self.daemon_transport().is_some() {
+            TransportMode::ViaDaemon
+        } else {
+            TransportMode::Direct
+        }
+    }
+
+    pub fn default_company(&self) -> String {
+        self.registry
+            .lock()
+            .map(|r| r.default_company.clone())
+            .unwrap_or_else(|_| "0".to_string())
+    }
+
+    pub fn has_active_session(&self) -> bool {
+        self.registry
+            .lock()
+            .map(|r| r.primary_conid.is_some() || !r.named_conids.is_empty())
+            .unwrap_or(false)
+    }
+
+    pub fn clear_session(&self) {
+        if let Ok(mut c) = self.cookies.lock() {
+            c.clear();
+        }
+        if let Ok(mut reg) = self.registry.lock() {
+            reg.primary_conid = None;
+            reg.named_conids.clear();
         }
     }
 
@@ -387,7 +497,19 @@ impl HttpClient {
             }
         }
 
-        let shared = self.share(Some(&company)).await?;
+        let shared = match self.share(Some(&company)).await {
+            Ok(s) => s,
+            Err(e) if has_primary && is_session_expired_error(&e) => {
+                self.clear_session();
+                self.connect(&ConnectOptions {
+                    company: Some(company.clone()),
+                    ..Default::default()
+                })
+                .await?;
+                self.share(Some(&company)).await?
+            }
+            Err(e) => return Err(e),
+        };
         if let Ok(mut reg) = self.registry.lock() {
             reg.named_conids
                 .insert(key.to_string(), shared.conid.clone());
@@ -429,7 +551,11 @@ impl HttpClient {
     }
 
     /// Disconnects all shared `<conid>` sessions followed by the primary `<conid>`.
+    /// In `ViaDaemon` mode this is a no-op so the persistent daemon session stays alive.
     pub async fn disconnect_all(&self) -> Result<(), JcaError> {
+        if self.transport_mode() == TransportMode::ViaDaemon {
+            return Ok(());
+        }
         let (primary, shared): (Option<String>, Vec<String>) = {
             let reg = self
                 .registry
