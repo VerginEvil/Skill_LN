@@ -1185,3 +1185,80 @@ async fn test_checkin_with_check_vsc_blocks_on_vsc_failure_and_unaccepted_warnin
         &["VSC.executeVSC".to_string(), "DR_Table.CheckIn".to_string()]
     );
 }
+
+#[tokio::test]
+async fn test_put_proactive_dr_create_tolerates_already_checked_out_for_same_activity() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let ops = Arc::new(Mutex::new(Vec::<String>::new()));
+    let ops_bg = ops.clone();
+    let checkout_activity = Arc::new(Mutex::new("dev_same_1".to_string()));
+    let ca_bg = checkout_activity.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let ops_bg = ops_bg.clone();
+            let ca_bg = ca_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 16384];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let body = if req_line.contains("method=connect") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=share") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string()
+                } else if req.contains("bdemethod=DR_Create") {
+                    ops_bg.lock().await.push("DR_Create".to_string());
+                    "<DR_LabelResponse><InformationArea><Message><messageText>Label already exists</messageText></Message></InformationArea></DR_LabelResponse>".to_string()
+                } else if req.contains("bdemethod=CheckOut") {
+                    ops_bg.lock().await.push("CheckOut".to_string());
+                    let act = ca_bg.lock().await.clone();
+                    format!(
+                        "<DR_LabelResponse><InformationArea><Message><messageCode>-12</messageCode><messageType>Error</messageType><messageText>Label has been checked out by Test User for activity {act}</messageText></Message></InformationArea></DR_LabelResponse>"
+                    )
+                } else if req.contains("bdemethod=Put") {
+                    ops_bg.lock().await.push("Put".to_string());
+                    "<DR_LabelResponse><DataArea><DR_Label><name>txcmg.smk9</name><versionID>B61O_a_ext</versionID></DR_Label></DataArea></DR_LabelResponse>".to_string()
+                } else {
+                    "<ok/>".to_string()
+                };
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("dev_same_1 [EXTce01109]");
+    fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>dev_same_1 [EXTce01109]</name></projectDescription>").unwrap();
+    fs::write(act_dir.join(".settings").join("properties.index"), "activityUUID=u-1\nsoftwareProject=EXTce01109\nTaskName=dev_same_1\n").unwrap();
+    let lbl = act_dir.join("tx").join("label").join("txcmg.smk9.lbl");
+    fs::create_dir_all(lbl.parent().unwrap()).unwrap();
+    fs::write(&lbl, "<DR_Label><name>txcmg.smk9</name></DR_Label>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/label/txcmg.smk9.lbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+    let receipt = put_component(&client, "label", "txcmg.smk9", &act_dir, "EXTce01109", None, None)
+        .await
+        .expect("Same-activity already-checked-out fault should proceed to Put");
+    assert_eq!(receipt.status, "SUCCESS");
+    assert_eq!(ops.lock().await.as_slice(), &["DR_Create", "CheckOut", "Put"]);
+
+    // Different activity must still fail before Put!
+    *checkout_activity.lock().await = "dev_other_99".to_string();
+    let mut admin2 = AdminFile::load_from_path(&act_dir.join(".admin")).unwrap();
+    admin2.after_create("tx/label/txcmg.smk9.lbl");
+    admin2.save_to_path(&act_dir.join(".admin")).unwrap();
+    let err = put_component(&client, "label", "txcmg.smk9", &act_dir, "EXTce01109", None, None)
+        .await
+        .expect_err("Different activity checkout must still reject");
+    assert!(err.to_string().contains("dev_other_99"), "Expected other activity error, got: {err}");
+}

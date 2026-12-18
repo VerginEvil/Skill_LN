@@ -81,6 +81,20 @@ fn test_all_12_generators_pass_tde_schema_0640_and_escape_special_chars() {
     assert_valid_xml("domain", &dmn_xml);
     assert!(dmn_xml.contains("<DR_Domain><description>Order &amp; Line &lt;1&gt; &quot;Test&quot; &apos;Quote&apos;</description>"));
     assert!(dmn_xml.contains("<Version>"));
+    let str_dmn_xml = generate_domain_xml(
+        &DomainSpec {
+            name: "txcmg.str".to_string(),
+            description: "String Domain".to_string(),
+            native_datatype: 6,
+            display_length: 20,
+            ..Default::default()
+        },
+        "B61O_a_ext",
+        "EXTce01107",
+    );
+    assert_valid_xml("domain", &str_dmn_xml);
+    assert!(str_dmn_xml.contains("<conversion>1</conversion>"));
+    assert!(str_dmn_xml.contains("<alignment>1</alignment>"));
 
     // 3. Table
     let tbl_xml = generate_table_xml(

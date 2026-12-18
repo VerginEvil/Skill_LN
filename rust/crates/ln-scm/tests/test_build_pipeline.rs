@@ -1031,3 +1031,91 @@ async fn test_prepare_end_activity_falls_back_to_dev_when_admin_returns_bde_erro
         "401 Auth error must propagate immediately without _dev fallback, got: {auth_conids:?}"
     );
 }
+
+#[tokio::test]
+async fn test_execute_vsc_payload_and_prepare_end_activity_skips_when_vsc_disabled() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let seen_calls: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_c = seen_calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+            let bde = req_line.split("bdename=").nth(1).and_then(|s| s.split('&').next()).unwrap_or("").to_string();
+            let method = req_line.split("bdemethod=").nth(1).and_then(|s| s.split(['&', ' ']).next()).unwrap_or("").to_string();
+
+            let (extra_hdr, body) = if req_line.contains("method=connect") {
+                ("", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
+            } else if req_line.contains("method=share") {
+                ("", "<ConnectResponse><SessionID>s</SessionID><conid>5</conid></ConnectResponse>".to_string())
+            } else if req_line.contains("method=bdecall") {
+                seen_c.lock().await.push((format!("{bde}.{method}"), req.clone()));
+                match (bde.as_str(), method.as_str()) {
+                    ("CMLabel", "GetModifiedComponents") => ("", "<CMLabelResponse><DataArea><ModifiedComponent><name>txabc002</name><type>table</type></ModifiedComponent></DataArea></CMLabelResponse>".to_string()),
+                    ("DR_Solution", "ValidateDevelopmentActivity") => ("", "<DR_SolutionShowResponse><DataArea/></DR_SolutionShowResponse>".to_string()),
+                    ("VSC", "isVSCEnabled") => ("", "<VSC><isEnabled></isEnabled></VSC>".to_string()),
+                    ("VSC", "executeVSC") => ("X-Infor-BDEException: -12\r\n", "<VSCShowResponse><InformationArea><Message><messageCode>tlvscs3400.17</messageCode><messageType>Error</messageType><messageText>Verification Code not found for package combination.</messageText></Message></InformationArea></VSCShowResponse>".to_string()),
+                    _ => ("", "<Ok/>".to_string()),
+                }
+            } else {
+                ("", "<Ok/>".to_string())
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\n{}Content-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                extra_hdr,
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_VSC_OFF [PROJ_A]");
+    fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/table/abc")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_VSC_OFF [PROJ_A]</name></projectDescription>").unwrap();
+    fs::write(
+        act_dir.join(".settings/properties.index"),
+        "activityUUID=uuid-voff\nTaskName=TASK_VSC_OFF\nDevelopmentEnvironment=LN_TST\nDevelopmentTimeRepositoryAddress=PROJ_A_dev\n",
+    )
+    .unwrap();
+    fs::write(act_dir.join("tx/table/abc/txabc002.tbl"), "<DR_Table><name>txabc002</name></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/table/abc/txabc002.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    // 1. Direct execute_vsc must omit <packageCombination> and surface VSC.executeVSC errors directly without DR_* fallback
+    let vsc_err = execute_vsc(&client, "table", "txabc002", "PROJ_A", Some(&act_dir))
+        .await
+        .unwrap_err();
+    assert!(vsc_err.to_string().contains("tlvscs3400.17"), "Expected real VSC error, got: {vsc_err}");
+    let calls = seen_calls.lock().await.clone();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "VSC.executeVSC");
+    assert!(
+        !calls[0].1.contains("<packageCombination>"),
+        "executeVSC must match Build 0640 ExecuteVSC.class without <packageCombination>: {}",
+        calls[0].1
+    );
+
+    // 2. prepare_end_activity must skip executeVSC when VSC.isVSCEnabled returns false
+    seen_calls.lock().await.clear();
+    let prep = prepare_end_activity(&client, &act_dir, "PROJ_A", false)
+        .await
+        .unwrap();
+    assert!(prep.vsc_passed, "Disabled VSC should not fail prepare_end_activity");
+    assert!(prep.vsc_results.is_empty());
+    let prep_calls = seen_calls.lock().await.clone();
+    assert!(prep_calls.iter().any(|(m, _)| m == "VSC.isVSCEnabled"));
+    assert!(!prep_calls.iter().any(|(m, _)| m == "VSC.executeVSC"));
+}

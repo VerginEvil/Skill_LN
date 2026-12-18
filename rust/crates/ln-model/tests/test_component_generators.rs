@@ -142,7 +142,22 @@ fn test_generate_session_xml() {
     assert!(xml.contains("<StandardCommand>"));
     assert!(xml.contains("<UIMethod><status>allowed</status>"));
     assert!(xml.contains("<expression>declaration: table ttxcmg011</expression>"));
+    assert!(xml.contains("<moduleType>1</moduleType>"));
+    assert!(xml.contains("<sessionReference>txcmg0110m100</sessionReference>"));
+    assert!(xml.contains("<UIScript>txcmg0110m100</UIScript>"));
     assert!(xml.ends_with("</DR_Controller>"));
+
+    // Verify default generated session script places #include <bic_dam> inside declaration:
+    let default_spec = SessionSpec {
+        code: "txcmg0110m101".to_string(),
+        description: Some("Default Script Placement".to_string()),
+        table: Some("txcmg011".to_string()),
+        ..Default::default()
+    };
+    let default_xml = generate_session_xml(&default_spec, "EXTce01107", "B61O_a_ext", None, Some("2026-01-01T00:00:00Z"));
+    let decl_pos = default_xml.find("declaration:").expect("declaration: missing");
+    let inc_pos = default_xml.find("#include &lt;bic_dam&gt;").expect("#include <bic_dam> missing");
+    assert!(inc_pos > decl_pos, "#include <bic_dam> must appear after declaration:");
 }
 
 #[test]

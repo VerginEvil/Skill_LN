@@ -268,25 +268,11 @@ impl<'a> JcaBdeManager<'a> {
                     &params.controlling_attributes,
                 );
                 let body_req = strip_xml_declaration(req_xml);
-                let env_xml = if params.method_name == "DR_Create" && body_req.starts_with("<DR_") {
-                    // Send raw component root XML element directly (no <DR_CreateRequest> wrapper)
-                    if !ctrl_xml.is_empty() && ctrl_xml != "<ControlArea></ControlArea>" && !body_req.contains("<ControlArea>") {
-                        if let Some(first_gt) = body_req.find('>') {
-                            let mut s = String::with_capacity(body_req.len() + ctrl_xml.len() + 2);
-                            s.push_str(&body_req[..=first_gt]);
-                            s.push('\n');
-                            s.push_str(&ctrl_xml);
-                            s.push_str(&body_req[first_gt + 1..]);
-                            s
-                        } else {
-                            body_req.to_string()
-                        }
-                    } else {
-                        body_req.to_string()
-                    }
-                } else {
-                    self.build_request_envelope(&params.method_name, &ctrl_xml, if body_req.is_empty() { None } else { Some(body_req) })
-                };
+                let env_xml = self.build_request_envelope(
+                    &params.method_name,
+                    &ctrl_xml,
+                    if body_req.is_empty() { None } else { Some(body_req) },
+                );
                 let resp_xml = self.client.bde_call(&params.bde_name, &params.method_name, &resolved_conid, &env_xml).await?;
                 Ok(extract_first_child_of_data_area(&resp_xml).unwrap_or(resp_xml))
             }

@@ -182,8 +182,9 @@ pub fn generate_domain_xml(spec: &DomainSpec, default_ver: &str, default_app: &s
     let int_fmt_xml = opt_text_tag("internalFormat", spec.internal_format.as_deref());
     let rounding = spec.rounding_method.unwrap_or(4);
     let divide = spec.divide_factor.unwrap_or(0);
-    let conversion = spec.conversion.unwrap_or(4);
-    let alignment = spec.alignment.unwrap_or(5);
+    let is_string_dt = matches!(spec.native_datatype, 6 | 11);
+    let conversion = spec.conversion.unwrap_or(if is_string_dt { 1 } else { 4 });
+    let alignment = spec.alignment.unwrap_or(if is_string_dt { 1 } else { 5 });
 
     format!(
         r#"{XML_DECL_STANDARD}<DR_Domain><description>{desc}</description><versionID>{ver}</versionID><type>domain</type><name>{name}</name>{version_xml}<documentation/><Attachment><type>relnotes</type><name>{name}</name></Attachment><Attachment><type>techdoc</type><name>{name}</name></Attachment>{enums_xml}{range_msg_xml}{range_xml}{disp_fmt_xml}<roundingMethod>{rounding}</roundingMethod><divideFactor>{divide}</divideFactor><displayLength>{}</displayLength>{int_fmt_xml}<conversion>{conversion}</conversion><alignment>{alignment}</alignment><application>{app}</application><datatype>{facets_xml}<nativeDatatype>{}</nativeDatatype></datatype></DR_Domain>"#,

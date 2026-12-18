@@ -83,7 +83,8 @@ pub async fn vsc_is_enabled(
 
     let enabled = if let Ok(tree) = parse_xml_to_tree(&resp_xml) {
         let val = tree
-            .find_text("isVSCEnabled")
+            .find_text("isEnabled")
+            .or_else(|| tree.find_text("isVSCEnabled"))
             .or_else(|| tree.find_text("enabled"))
             .or_else(|| tree.find_text("result"))
             .or_else(|| tree.find_text("RetVal"))
@@ -144,7 +145,8 @@ pub async fn vsc_list(
         .execute(&BdeParams {
             bde_name: "VSC".to_string(),
             method_name: "List".to_string(),
-            mode: Some(BdeExecutionMode::List),
+            mode: Some(BdeExecutionMode::Show),
+            request_xml: Some("<VSC></VSC>".to_string()),
             filter,
             context_xml,
             ..Default::default()

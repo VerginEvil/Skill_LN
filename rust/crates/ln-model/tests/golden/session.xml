@@ -4,9 +4,8 @@
 |* Script Type: 123
 |*******************************************************************************
 
-#include &lt;bic_dam&gt;
-
 declaration:
+#include &lt;bic_dam&gt;
 
 	table	ttxcmg011 |* Billing Batch Header
 
@@ -18,4 +17,4 @@ before.rewrite:
 choice.update.db:
 before.choice:
 	check.all.input()
-</expression><expressionLanguageType>Baan4C</expressionLanguageType><sourceType>1</sourceType><sourceDescription>Billing Batch Controller</sourceDescription><sourceName>txcmg0110m100</sourceName></Source><documentation/><Attachment><type>relnotes</type><name>txcmg0110m100</name></Attachment><Attachment><type>techdoc</type><name>txcmg0110m100</name></Attachment><additionalConstraints>1</additionalConstraints><additionalInstructions/><keyword>||</keyword><application>EXTce01107</application></DR_Module></DR_Controller>
+</expression><expressionLanguageType>Baan4C</expressionLanguageType><sourceType>1</sourceType><sourceDescription>Billing Batch Controller</sourceDescription><sourceName>txcmg0110m100</sourceName></Source><documentation/><Attachment><type>relnotes</type><name>txcmg0110m100</name></Attachment><Attachment><type>techdoc</type><name>txcmg0110m100</name></Attachment><additionalConstraints>1</additionalConstraints><additionalInstructions/><keyword>||</keyword><application>EXTce01107</application></DR_Module><startInCompanyZero>false</startInCompanyZero><repSevLang>false</repSevLang><mainSession>true</mainSession><moduleType>1</moduleType><status>1</status><documentation/><objectLabel/><application>EXTce01107</application><sessionReferenceDescriptionReference>txcmg0110m100</sessionReferenceDescriptionReference><sessionReferenceDescription>Billing Batch Controller</sessionReferenceDescription><sessionReference>txcmg0110m100</sessionReference><UIScript>txcmg0110m100</UIScript></DR_Controller>

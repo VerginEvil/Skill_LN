@@ -96,8 +96,9 @@ async fn test_component_explorer_and_clone_mock() {
                 </DR_Table></DataArea></StudioComponentResponse>";
                 ("HTTP/1.1 200 OK", "Content-Type: application/xml\r\n", body)
             } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=DR_Create") {
-                // Invariant: Verify raw <DR_Table> root XML document directly without <DR_CreateRequest> wrapper
-                assert!(!req.contains("<DR_CreateRequest>"));
+                // Invariant: Verify Build 0640 BdeRequest.createRequestElement envelope (<DR_CreateRequest><ControlArea>...<DataArea><DR_Table...>)
+                assert!(req.contains("<DR_CreateRequest>"));
+                assert!(req.contains("<DataArea>"));
                 assert!(req.contains("<DR_Table"));
                 assert!(req.contains("name=\"txibd001\""));
                 assert!(req.contains("package=\"tx\""));

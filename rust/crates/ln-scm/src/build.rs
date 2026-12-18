@@ -805,21 +805,6 @@ pub async fn create_tables(
 
 /// Executes Verification of Source Code (VSC) on the LN Server via `VSC.executeVSC` in SHOW mode (1).
 /// Parses `<vscResult verificationCode="...">` and updates `m_isVSCHappy` in activity's `.admin`.
-fn derive_package_combination(project_name: &str, app_release: Option<&str>) -> String {
-    if let Some(rel) = app_release {
-        let trimmed = rel.trim();
-        if !trimmed.is_empty() && !trimmed.starts_with("B61") {
-            return trimmed.to_string();
-        }
-    }
-    let pname = project_name.trim();
-    if pname.len() > 3 && pname[..3].eq_ignore_ascii_case("ext") {
-        pname[3..].to_string()
-    } else {
-        pname.to_string()
-    }
-}
-
 pub async fn execute_vsc(
     client: &HttpClient,
     comp_type: &str,
@@ -846,23 +831,9 @@ pub async fn execute_vsc(
         None
     };
 
-    let app_release = activity_dir
-        .map(resolve_activity_scm_metadata)
-        .filter(|m| !m.base_vrc.is_empty())
-        .map(|m| m.base_vrc);
-    let pkg_comb = derive_package_combination(project_name, app_release.as_deref());
-    let pkg_comb_xml = if !pkg_comb.is_empty() {
-        format!("  <packageCombination>{pkg_comb}</packageCombination>\n")
-    } else {
-        String::new()
-    };
-
+    // Match Build 0640 ExecuteVSC.class wire format: <VSC><componentName>...</componentName><componentType>...</componentType></VSC>
     let req_xml = format!(
-        "<VSC>\n\
-         \x20\x20<componentName>{comp_name}</componentName>\n\
-         \x20\x20<componentType>{}</componentType>\n\
-         {pkg_comb_xml}\
-         </VSC>",
+        "<VSC><componentName>{comp_name}</componentName><componentType>{}</componentType></VSC>",
         comp_type.to_lowercase()
     );
 
@@ -878,7 +849,14 @@ pub async fn execute_vsc(
 
     let resp_xml = match mgr.execute(&params).await {
         Ok(res) => res,
-        Err(_) => {
+        Err(vsc_err) => {
+            let err_low = vsc_err.to_string().to_lowercase();
+            let is_unknown_object_or_method = err_low.contains("unknownobject")
+                || err_low.contains("unknownmethod")
+                || err_low.contains("is unknown in object");
+            if !is_unknown_object_or_method {
+                return Err(vsc_err.into());
+            }
             let bde_name = get_bde_type_info(&comp_type.to_lowercase())
                 .map(|i| i.bde)
                 .unwrap_or("DR_Table");
@@ -1193,6 +1171,24 @@ pub async fn deploy_test(
     })
 }
 
+fn is_explicit_vsc_disabled_response(resp_xml: &str) -> bool {
+    let low = resp_xml.to_ascii_lowercase();
+    if low.contains("<isenabled/>") {
+        return true;
+    }
+    ["<isenabled>", "<isvscenabled>", "<enabled>", "<result>", "<retval>"].iter().any(|tag| {
+        if let Some(start) = low.find(tag) {
+            let after = &low[start + tag.len()..];
+            let end_tag = format!("</{}", &tag[1..]);
+            if let Some(end) = after.find(&end_tag) {
+                let inner = after[..end].trim();
+                return inner.is_empty() || matches!(inner, "false" | "no" | "0");
+            }
+        }
+        false
+    })
+}
+
 /// Pre-commit readiness verifier for Activity delivery:
 /// 1. Queries modified components via `CMLabel.GetModifiedComponents` and validates activity on server
 ///    via `DR_Solution.ValidateDevelopmentActivity` in SHOW mode (1) over `<DevelopmentEnvironment>_admin`
@@ -1397,30 +1393,37 @@ pub async fn prepare_end_activity(
         }
     }
 
+    // Only skip VSC when the server explicitly reports VSC disabled for this project.
     let mut vsc_passed = true;
     let mut vsc_results = Vec::new();
-    if !skip_vsc {
-        for (ct, stem) in &vsc_targets {
-            match execute_vsc(client, ct, stem, project_name, Some(activity_dir)).await {
-                Ok(vres) => {
-                    if !vres.passed {
-                        vsc_passed = false;
+    if !skip_vsc && !vsc_targets.is_empty() {
+        let vsc_disabled = matches!(
+            crate::vsc::vsc_is_enabled(client, project_name, Some(activity_dir)).await,
+            Ok(status) if !status.enabled && is_explicit_vsc_disabled_response(&status.raw_xml)
+        );
+        if !vsc_disabled {
+            for (ct, stem) in &vsc_targets {
+                match execute_vsc(client, ct, stem, project_name, Some(activity_dir)).await {
+                    Ok(vres) => {
+                        if !vres.passed {
+                            vsc_passed = false;
+                        }
+                        vsc_results.push(PrepareEndActivityVscItem {
+                            component: stem.clone(),
+                            comp_type: ct.clone(),
+                            passed: vres.passed,
+                            error: None,
+                        });
                     }
-                    vsc_results.push(PrepareEndActivityVscItem {
-                        component: stem.clone(),
-                        comp_type: ct.clone(),
-                        passed: vres.passed,
-                        error: None,
-                    });
-                }
-                Err(e) => {
-                    vsc_passed = false;
-                    vsc_results.push(PrepareEndActivityVscItem {
-                        component: stem.clone(),
-                        comp_type: ct.clone(),
-                        passed: false,
-                        error: Some(e.to_string()),
-                    });
+                    Err(e) => {
+                        vsc_passed = false;
+                        vsc_results.push(PrepareEndActivityVscItem {
+                            component: stem.clone(),
+                            comp_type: ct.clone(),
+                            passed: false,
+                            error: Some(e.to_string()),
+                        });
+                    }
                 }
             }
         }

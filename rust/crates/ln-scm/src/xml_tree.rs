@@ -217,7 +217,16 @@ fn find_node_fault(node: &SimpleXmlNode) -> Option<String> {
                 )
             })
         });
-        if is_err_attr {
+        let is_err_child = node.children.iter().any(|c| {
+            matches!(
+                c.tag.to_ascii_lowercase().as_str(),
+                "messagetype" | "type" | "severity" | "level"
+            ) && matches!(
+                c.text.trim().to_ascii_lowercase().as_str(),
+                "error" | "fatal" | "fail" | "exception"
+            )
+        });
+        if is_err_attr || is_err_child {
             return Some(extract_fault_text(node));
         }
     }
@@ -266,7 +275,8 @@ fn find_non_empty_text<'a>(node: &'a SimpleXmlNode, tag: &str) -> Option<&'a str
 }
 
 fn extract_fault_text(node: &SimpleXmlNode) -> String {
-    find_non_empty_text(node, "message")
+    find_non_empty_text(node, "messageText")
+        .or_else(|| find_non_empty_text(node, "message"))
         .or_else(|| find_non_empty_text(node, "description"))
         .or_else(|| find_non_empty_text(node, "faultstring"))
         .or_else(|| {

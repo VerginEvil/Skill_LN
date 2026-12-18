@@ -957,13 +957,16 @@ fn is_missing_on_server_error(err: &ScmError) -> bool {
     is_missing_on_server_message(&err.to_string())
 }
 
-fn is_safe_already_checked_out_message(msg: &str) -> bool {
+fn is_safe_already_checked_out_message(msg: &str, task_id: &str) -> bool {
     let low = msg.to_lowercase();
-    low.contains("already checked out")
-        && !low.contains("another")
+    let not_conflict = !low.contains("another")
         && !low.contains("other")
         && !low.contains("conflict")
-        && !low.contains("locked")
+        && !low.contains("locked");
+    let same_activity = !task_id.trim().is_empty()
+        && low.contains("checked out")
+        && low.contains(&format!("for activity {}", task_id.trim().to_lowercase()));
+    not_conflict && (low.contains("already checked out") || same_activity)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1036,7 +1039,7 @@ async fn ensure_dr_create_and_checkout(
     match mgr.execute(&cko_params).await {
         Ok(cko_resp) => {
             if let Some(fault) = crate::xml_tree::extract_xml_fault(&cko_resp) {
-                if !is_safe_already_checked_out_message(&fault) {
+                if !is_safe_already_checked_out_message(&fault, task_id) {
                     return Err(ScmError::ServerExecution {
                         component_name: comp_name.to_string(),
                         operation: "CheckOut".to_string(),
@@ -1057,7 +1060,7 @@ async fn ensure_dr_create_and_checkout(
             }
         }
         Err(e) => {
-            if !is_safe_already_checked_out_message(&e.to_string()) {
+            if !is_safe_already_checked_out_message(&e.to_string(), task_id) {
                 return Err(e.into());
             }
         }

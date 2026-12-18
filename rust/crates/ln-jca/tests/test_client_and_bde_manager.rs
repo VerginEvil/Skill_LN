@@ -543,3 +543,23 @@ async fn test_http_client_reactive_401_refresh_and_retry_once_on_connect_share_b
     assert!(matches!(err, JcaError::Auth(_)), "Expected JcaError::Auth, got: {err:?}");
     assert_eq!(refresh_count.load(Ordering::SeqCst), 4, "Must refresh only once per failing call");
 }
+
+#[test]
+fn test_build_request_envelope_for_dr_create_matches_jca_bde_request() {
+    let client = HttpClient::new("http://127.0.0.1:0", "tok");
+    let mgr = JcaBdeManager::new(&client, "EXT_dev");
+    let ctrl = mgr.build_control_area(
+        "DR_Create",
+        None,
+        None,
+        Some("<ActivityID><activityName>a1</activityName></ActivityID>"),
+        None,
+        None,
+        None,
+        &std::collections::HashMap::new(),
+    );
+    let env = mgr.build_request_envelope("DR_Create", &ctrl, Some("<DR_Label><name>txcmg.smk9</name></DR_Label>"));
+    assert!(env.starts_with("<DR_CreateRequest><ControlArea>"));
+    assert!(env.contains("<ActivityID><activityName>a1</activityName></ActivityID>"));
+    assert!(env.contains("<DataArea><DR_Label><name>txcmg.smk9</name></DR_Label></DataArea></DR_CreateRequest>"));
+}

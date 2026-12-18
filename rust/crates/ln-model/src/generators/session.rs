@@ -622,8 +622,8 @@ pub fn generate_session_xml(
             |* {raw_desc}\n\
             |* Script Type: 123\n\
             |*******************************************************************************\n\n\
+            declaration:\n\
             #include <bic_dam>\n\n\
-            declaration:\n\n\
             \ttable\tt{t_code} |* {t_desc}\n\n\
             main.table.io:\n\
             before.write:\n\n\
@@ -639,6 +639,21 @@ pub fn generate_session_xml(
     parts.push(format!(
         "<DR_Module><description>{desc}</description><versionID>{ver}</versionID><type>library</type><name>{code}</name>{version_xml}<Source>{source_ver_xml}<sourceVersionID>{ver}</sourceVersionID><sourceObjectID>1</sourceObjectID><expression>{escaped}</expression><expressionLanguageType>Baan4C</expressionLanguageType><sourceType>1</sourceType><sourceDescription>{desc}</sourceDescription><sourceName>{code}</sourceName></Source><documentation/><Attachment><type>relnotes</type><name>{code}</name></Attachment><Attachment><type>techdoc</type><name>{code}</name></Attachment><additionalConstraints>1</additionalConstraints><additionalInstructions/><keyword>||</keyword><application>{app}</application></DR_Module>"
     ));
+
+    // Session runtime/module metadata & UIScript link (Build 0640 DR_Controller parity)
+    let module_type = if matches!(spec.sub_type, 3 | 4) { "4" } else { "1" };
+    parts.push("<startInCompanyZero>false</startInCompanyZero>".to_string());
+    parts.push("<repSevLang>false</repSevLang>".to_string());
+    parts.push("<mainSession>true</mainSession>".to_string());
+    parts.push(format!("<moduleType>{module_type}</moduleType>"));
+    parts.push("<status>1</status>".to_string());
+    parts.push("<documentation/>".to_string());
+    parts.push("<objectLabel/>".to_string());
+    parts.push(format!("<application>{app}</application>"));
+    parts.push(format!("<sessionReferenceDescriptionReference>{code}</sessionReferenceDescriptionReference>"));
+    parts.push(format!("<sessionReferenceDescription>{desc}</sessionReferenceDescription>"));
+    parts.push(format!("<sessionReference>{code}</sessionReference>"));
+    parts.push(format!("<UIScript>{code}</UIScript>"));
 
     parts.push("</DR_Controller>".to_string());
     parts.join("")
