@@ -1,12 +1,13 @@
 use std::collections::HashMap;
-use crate::client::{extract_tag, HttpClient};
+use serde::{Deserialize, Serialize};
+use crate::client::{extract_tag, is_session_expired_error, DaemonBdeRequest, HttpClient};
 use crate::error::JcaError;
 use crate::filter::{BdeFilter, BdeSelection};
 use crate::security::assert_not_prohibited_operation;
 
 pub const DEFAULT_ITERATOR_FETCH_SIZE: usize = 250;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BdeExecutionMode {
     List = 0,
     Show = 1,
@@ -26,9 +27,19 @@ impl BdeExecutionMode {
             _ => Self::Bde,
         }
     }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::List => "List",
+            Self::Show => "Show",
+            Self::Bde => "Bde",
+            Self::SpecialList => "SpecialList",
+            Self::BrowseList => "BrowseList",
+        }
+    }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BdeParams {
     pub bde_name: String,
     pub method_name: String,
@@ -169,12 +180,46 @@ impl<'a> JcaBdeManager<'a> {
 
     /// Executes a BDE call across any of the 5 modes.
     pub async fn execute(&self, params: &BdeParams) -> Result<String, JcaError> {
-        let mode = params.mode.unwrap_or(BdeExecutionMode::Bde);
         let req_xml = params.request_xml.as_deref().unwrap_or("");
 
         // Safety check
         assert_not_prohibited_operation(&params.bde_name, &params.method_name, req_xml)?;
 
+        if let Some(transport) = self.client.daemon_transport() {
+            let daemon_req = DaemonBdeRequest {
+                backend: self.client.get_base_url().to_string(),
+                token: self.client.get_access_token(),
+                company: self.client.default_company(),
+                connection_point: self.conid.clone(),
+                bde_params: params.clone(),
+            };
+            match transport.execute_bde(daemon_req).await {
+                Ok(xml) => return Ok(xml),
+                Err(JcaError::Io(_)) => {
+                    // Daemon became unreachable; fall back cleanly to Direct HTTP mode
+                    self.client.clear_daemon_transport();
+                }
+                Err(e) => return Err(e),
+            }
+        }
+
+        let is_raw_numeric = !self.conid.trim().is_empty()
+            && self.conid.trim().chars().all(|c| c.is_ascii_digit());
+        let had_cached_session = !is_raw_numeric && self.client.has_active_session();
+
+        match self.execute_direct(params).await {
+            Ok(res) => Ok(res),
+            Err(err) if had_cached_session && is_session_expired_error(&err) => {
+                self.client.clear_session();
+                self.execute_direct(params).await
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn execute_direct(&self, params: &BdeParams) -> Result<String, JcaError> {
+        let mode = params.mode.unwrap_or(BdeExecutionMode::Bde);
+        let req_xml = params.request_xml.as_deref().unwrap_or("");
         let resolved_conid = self.client.resolve_conid(&self.conid).await?;
 
         match mode {

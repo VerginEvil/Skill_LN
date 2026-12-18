@@ -5,14 +5,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ln_eclipse_compat::{try_acquire_file_lock, LockError, WorkspaceLock};
 use ln_jca::bde_manager::{BdeExecutionMode, BdeParams, JcaBdeManager};
-use ln_jca::client::{ConnectOptions, HttpClient};
+use ln_jca::client::{is_session_expired_error, ConnectOptions, HttpClient};
+use ln_jca::error::JcaError;
 use ln_jca::filter::{BdeFilter, BdeSelection};
 use ln_jca::security::assert_not_prohibited_operation;
 use serde_json::{json, Value};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::registry::{get_daemon_lock_file, get_daemon_reg_file, DaemonInfo};
 
@@ -104,6 +105,8 @@ impl DaemonServer {
         let (task_tx, mut task_rx) = mpsc::channel::<DaemonTask>(100);
         let running_flag = Arc::new(AtomicBool::new(true));
         let running_for_worker = running_flag.clone();
+        let shutdown_notify = Arc::new(Notify::new());
+        let shutdown_notify_worker = shutdown_notify.clone();
         let reg_file_for_worker = reg_file.clone();
 
         let idle_timeout = Duration::from_secs(self.idle_timeout_seconds);
@@ -220,24 +223,32 @@ impl DaemonServer {
 
             // Cleanup JCA connections on exit
             if let Some(client) = active_client {
-                let _ = client.disconnect(primary_conid.as_deref()).await;
+                let _ = client.disconnect_all().await;
             }
+            shutdown_notify_worker.notify_waiters();
             let _ = std::fs::remove_file(&reg_file_for_worker);
         });
 
         // Accept loop
         while running_flag.load(Ordering::SeqCst) {
-            let accept_res = tokio::time::timeout(Duration::from_millis(500), listener.accept()).await;
-            if let Ok(Ok((socket, _))) = accept_res {
-                let task_tx = task_tx.clone();
-                tokio::spawn(async move {
-                    handle_client_socket(socket, task_tx).await;
-                });
+            tokio::select! {
+                accept_res = listener.accept() => {
+                    if let Ok((socket, _)) = accept_res {
+                        let task_tx = task_tx.clone();
+                        tokio::spawn(async move {
+                            handle_client_socket(socket, task_tx).await;
+                        });
+                    }
+                }
+                _ = shutdown_notify.notified() => {
+                    break;
+                }
             }
         }
 
         let _ = worker_handle.await;
         let _ = std::fs::remove_file(&reg_file);
+        drop(_lock_guard);
 
         Ok(())
     }
@@ -324,62 +335,32 @@ async fn handle_execute_bde(
 
     let backend = params.get("backend").and_then(|v| v.as_str()).unwrap_or("");
     let token = params.get("token").and_then(|v| v.as_str()).unwrap_or("");
-
-    // Initialize or reuse primary client
-    let client = match active_client {
-        Some(c) if c.get_base_url() == backend.trim_end_matches('/') => {
-            if !token.is_empty() {
-                c.set_access_token(token);
-            }
-            c
-        }
-        _ => {
-            let new_c = HttpClient::new(backend, token);
-            let conn_res = match new_c.connect(&ConnectOptions::default()).await {
-                Ok(resp) => resp,
-                Err(e) => {
-                    return json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "error": { "code": -32000, "message": format!("Connect failed: {e}") }
-                    });
-                }
-            };
-            *primary_conid = Some(conn_res.conid);
-            *active_client = Some(new_c);
-            shared_conids.clear();
-            active_client.as_ref().unwrap()
-        }
-    };
-
-    // Determine target conid (ProjectServer vs shared connection point)
-    let target_conid = if conn_point == "ProjectServer" {
-        primary_conid.as_deref().unwrap_or("1")
-    } else {
-        if !shared_conids.contains_key(conn_point) {
-            match client.share(None).await {
-                Ok(share_resp) => {
-                    shared_conids.insert(conn_point.to_string(), share_resp.conid);
-                }
-                Err(e) => {
-                    return json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "error": { "code": -32000, "message": format!("Failed to multiplex connection '{conn_point}': {e}") }
-                    });
-                }
-            }
-        }
-        shared_conids.get(conn_point).map(|s| s.as_str()).unwrap_or("1")
-    };
+    let company = params
+        .get("company")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
     // Parse selection, filter, controlling attributes
-    let selection = params.get("selectionFields").and_then(|v| v.as_array()).map(|arr| {
-        let fields: Vec<&str> = arr.iter().filter_map(|x| x.as_str()).collect();
-        BdeSelection::from_fields(&fields)
-    });
+    let selection = params
+        .get("selectionJson")
+        .and_then(|v| serde_json::from_value::<BdeSelection>(v.clone()).ok())
+        .or_else(|| {
+            params.get("selectionFields").and_then(|v| v.as_array()).map(|arr| {
+                let fields: Vec<&str> = arr.iter().filter_map(|x| x.as_str()).collect();
+                BdeSelection::from_fields(&fields)
+            })
+        });
 
-    let filter = params.get("filterExpression").and_then(|v| v.as_str()).and_then(BdeFilter::parse);
+    let filter = params
+        .get("filterJson")
+        .and_then(|v| serde_json::from_value::<BdeFilter>(v.clone()).ok())
+        .or_else(|| {
+            params
+                .get("filterExpression")
+                .and_then(|v| v.as_str())
+                .and_then(BdeFilter::parse)
+        });
     let max_objects = params.get("maxObjects").and_then(|v| v.as_u64()).map(|n| n as usize);
 
     let mut controlling_attributes = HashMap::new();
@@ -403,20 +384,201 @@ async fn handle_execute_bde(
         controlling_attributes,
     };
 
-    let bde_mgr = JcaBdeManager::new(client, target_conid);
-    match bde_mgr.execute(&bde_params).await {
-        Ok(xml_res) => {
+    for attempt in 0..2 {
+        let client = match ensure_daemon_client(
+            active_client,
+            primary_conid,
+            shared_conids,
+            backend,
+            token,
+            company,
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(msg) => {
+                return json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {
+                        "code": -32000,
+                        "message": msg,
+                        "data": { "kind": "protocol", "message": msg }
+                    }
+                });
+            }
+        };
+
+        let target_conid = match resolve_daemon_conid(
+            client,
+            primary_conid,
+            shared_conids,
+            conn_point,
+            company,
+        )
+        .await
+        {
+            Ok(cid) => cid,
+            Err(msg) => {
+                return json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {
+                        "code": -32000,
+                        "message": msg,
+                        "data": { "kind": "protocol", "message": msg }
+                    }
+                });
+            }
+        };
+
+        let bde_mgr = JcaBdeManager::new(client, &target_conid);
+        match bde_mgr.execute(&bde_params).await {
+            Ok(xml_res) => {
+                return json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "xml": xml_res }
+                });
+            }
+            Err(e) if attempt == 0 && is_session_expired_error(&e) => {
+                *active_client = None;
+                *primary_conid = None;
+                shared_conids.clear();
+                continue;
+            }
+            Err(e) => return jca_error_to_jsonrpc(id, e),
+        }
+    }
+
+    unreachable!("daemon execute loop always returns")
+}
+
+async fn ensure_daemon_client<'a>(
+    active_client: &'a mut Option<HttpClient>,
+    primary_conid: &mut Option<String>,
+    shared_conids: &mut HashMap<String, String>,
+    backend: &str,
+    token: &str,
+    company: Option<&str>,
+) -> Result<&'a HttpClient, String> {
+    let normalized_backend = backend.trim_end_matches('/');
+    let needs_new = match active_client {
+        Some(c) => c.get_base_url() != normalized_backend,
+        None => true,
+    };
+
+    if needs_new {
+        let new_c = HttpClient::new(backend, token);
+        if let Some(co) = company {
+            new_c.set_default_company(co);
+        }
+        let conn_res = new_c
+            .connect(&ConnectOptions {
+                company: company.map(str::to_string),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("Connect failed: {e}"))?;
+        *primary_conid = Some(conn_res.conid);
+        *active_client = Some(new_c);
+        shared_conids.clear();
+    } else if let Some(c) = active_client.as_ref() {
+        if !token.is_empty() {
+            c.set_access_token(token);
+        }
+        if let Some(co) = company {
+            c.set_default_company(co);
+        }
+    }
+
+    Ok(active_client.as_ref().unwrap())
+}
+
+async fn resolve_daemon_conid(
+    client: &HttpClient,
+    primary_conid: &Option<String>,
+    shared_conids: &mut HashMap<String, String>,
+    conn_point: &str,
+    company: Option<&str>,
+) -> Result<String, String> {
+    let key = conn_point.trim();
+    if !key.is_empty() && key.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(key.to_string());
+    }
+    if key.is_empty() || key == "ProjectServer" {
+        return Ok(primary_conid.clone().unwrap_or_else(|| "1".to_string()));
+    }
+    if let Some(existing) = shared_conids.get(key) {
+        return Ok(existing.clone());
+    }
+    let share_resp = client
+        .share(company)
+        .await
+        .map_err(|e| format!("Failed to multiplex connection '{key}': {e}"))?;
+    shared_conids.insert(key.to_string(), share_resp.conid.clone());
+    Ok(share_resp.conid)
+}
+
+fn jca_error_to_jsonrpc(id: Value, err: JcaError) -> Value {
+    match err {
+        JcaError::Bde(bde_err) => {
+            let msg = bde_err.to_string();
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "result": { "xml": xml_res }
+                "error": {
+                    "code": -32000,
+                    "message": msg,
+                    "data": {
+                        "kind": "bde",
+                        "message": bde_err.message,
+                        "bde": bde_err.bde,
+                        "method": bde_err.method,
+                        "status_code": bde_err.status_code,
+                        "exception_code": bde_err.exception_code,
+                        "raw_response": bde_err.raw_response,
+                    }
+                }
             })
         }
-        Err(e) => {
+        JcaError::Auth(msg) => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32000,
+                "message": msg,
+                "data": { "kind": "auth", "message": msg }
+            }
+        }),
+        JcaError::Prohibited(msg) => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32003,
+                "message": msg,
+                "data": { "kind": "prohibited", "message": msg }
+            }
+        }),
+        JcaError::Protocol(msg) => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32000,
+                "message": msg,
+                "data": { "kind": "protocol", "message": msg }
+            }
+        }),
+        other => {
+            let msg = other.to_string();
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "error": { "code": -32000, "message": e.to_string() }
+                "error": {
+                    "code": -32000,
+                    "message": msg,
+                    "data": { "kind": "protocol", "message": msg }
+                }
             })
         }
     }

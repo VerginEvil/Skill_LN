@@ -827,12 +827,248 @@ pub(crate) async fn probe_online_catalog(
     }
 }
 
-pub(crate) async fn resolve_ctx_and_client(
+pub(crate) fn is_daemon_disabled(no_daemon_flag: bool) -> bool {
+    no_daemon_flag
+        || matches!(
+            std::env::var("LN_NO_DAEMON").ok().as_deref().map(str::trim),
+            Some("1") | Some("true") | Some("TRUE") | Some("yes") | Some("YES")
+        )
+}
+
+pub(crate) fn resolve_daemon_workspace(ws_global_ref: Option<&Path>) -> Option<PathBuf> {
+    if let Ok(ctx) = WorkspaceContext::discover(ws_global_ref, None) {
+        return Some(ctx.workspace_dir);
+    }
+    if let Some(p) = ws_global_ref {
+        if p.is_dir() {
+            return Some(p.to_path_buf());
+        }
+    }
+    if let Ok(ws_env) = std::env::var("LN_WORKSPACE") {
+        let p = PathBuf::from(ws_env.trim());
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn is_skill_ln_exe(exe: &Path) -> bool {
+    exe.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("skill-ln"))
+}
+
+fn resolve_daemon_executable(allow_sibling_bin: bool) -> Option<PathBuf> {
+    let current = std::env::current_exe().ok()?;
+    if is_skill_ln_exe(&current) {
+        return Some(current);
+    }
+    if allow_sibling_bin {
+        let bin_name = if cfg!(windows) { "skill-ln.exe" } else { "skill-ln" };
+        if let Some(sibling) = current.parent().and_then(|p| p.parent()).map(|p| p.join(bin_name)) {
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    None
+}
+
+async fn spawn_background_daemon(
+    ws_dir: Option<&Path>,
+    idle_timeout: Option<u64>,
+    allow_sibling_bin: bool,
+) -> Result<(), DynErr> {
+    use std::process::{Command, Stdio};
+
+    let exe = resolve_daemon_executable(allow_sibling_bin)
+        .ok_or_else(|| "Daemon auto-start skipped: skill-ln binary not active".to_string())?;
+
+    let lock_file = ln_daemon::get_daemon_lock_file(ws_dir);
+    let reg_file = ln_daemon::get_daemon_reg_file(ws_dir);
+    if let Ok(guard) = ln_eclipse_compat::try_acquire_file_lock(&lock_file) {
+        if reg_file.exists() {
+            let _ = std::fs::remove_file(&reg_file);
+        }
+        drop(guard);
+    }
+
+    let mut cmd = Command::new(exe);
+    if let Some(ws) = ws_dir {
+        cmd.arg("--workspace").arg(ws);
+    }
+    cmd.arg("daemon").arg("--start").arg("--foreground");
+    if let Some(t) = idle_timeout {
+        cmd.arg("--idle-timeout").arg(t.to_string());
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    #[cfg(windows)]
+    let mut child = spawn_detached_no_inherit(&mut cmd)?;
+
+    #[cfg(not(windows))]
+    let mut child = cmd.spawn()?;
+
+    let client = ln_daemon::DaemonClient::new(ws_dir);
+
+    for _ in 0..100 {
+        if client.ping().await.is_ok() {
+            return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            if client.ping().await.is_ok() {
+                return Ok(());
+            }
+            return Err(format!("Daemon process exited early with status {status}").into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    Err("Timed out waiting for ln-daemon readiness".into())
+}
+
+#[cfg(windows)]
+fn spawn_detached_no_inherit(
+    cmd: &mut std::process::Command,
+) -> std::io::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    use std::sync::Mutex;
+
+    const STD_INPUT_HANDLE: u32 = (-10i32) as u32;
+    const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
+    const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
+    const HANDLE_FLAG_INHERIT: u32 = 0x0000_0001;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    extern "system" {
+        fn GetStdHandle(nStdHandle: u32) -> *mut std::ffi::c_void;
+        fn GetHandleInformation(hObject: *mut std::ffi::c_void, lpdwFlags: *mut u32) -> i32;
+        fn SetHandleInformation(hObject: *mut std::ffi::c_void, dwMask: u32, dwFlags: u32) -> i32;
+    }
+
+    static SPAWN_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = SPAWN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut saved: Vec<(*mut std::ffi::c_void, u32)> = Vec::new();
+    for std_id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: Querying and temporarily clearing HANDLE_FLAG_INHERIT on standard handles
+        // while holding SPAWN_LOCK prevents detached daemons from holding parent pipes open.
+        unsafe {
+            let h = GetStdHandle(std_id);
+            if !h.is_null() && h as isize != -1 {
+                let mut flags: u32 = 0;
+                if GetHandleInformation(h, &mut flags) != 0 && (flags & HANDLE_FLAG_INHERIT) != 0 {
+                    SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+                    saved.push((h, flags));
+                }
+            }
+        }
+    }
+
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    let res = cmd.spawn();
+
+    for (h, flags) in saved {
+        unsafe {
+            SetHandleInformation(h, HANDLE_FLAG_INHERIT, flags & HANDLE_FLAG_INHERIT);
+        }
+    }
+
+    res
+}
+
+async fn attach_or_auto_start_daemon(client: &ln_jca::client::HttpClient, ws_dir: &Path) {
+    let daemon_client = ln_daemon::DaemonClient::new(Some(ws_dir));
+    if daemon_client.ping().await.is_ok() {
+        let transport = std::sync::Arc::new(ln_daemon::LnDaemonTransport::new(daemon_client));
+        client.set_daemon_transport(transport);
+        return;
+    }
+
+    if spawn_background_daemon(Some(ws_dir), None, false).await.is_ok() {
+        let fresh_client = ln_daemon::DaemonClient::new(Some(ws_dir));
+        let transport = std::sync::Arc::new(ln_daemon::LnDaemonTransport::new(fresh_client));
+        client.set_daemon_transport(transport);
+    }
+}
+
+async fn stop_daemon_and_wait(
+    client: &ln_daemon::DaemonClient,
+    reg_file: &Path,
+    lock_file: &Path,
+) {
+    if client.get_info().is_ok() {
+        let _ = client.shutdown().await;
+        for _ in 0..40 {
+            if !reg_file.exists() {
+                if let Ok(guard) = ln_eclipse_compat::try_acquire_file_lock(lock_file) {
+                    drop(guard);
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+    if reg_file.exists() {
+        if let Ok(guard) = ln_eclipse_compat::try_acquire_file_lock(lock_file) {
+            let _ = std::fs::remove_file(reg_file);
+            drop(guard);
+        }
+    }
+}
+
+async fn start_daemon_command(
+    ws_dir: Option<&Path>,
+    client: &ln_daemon::DaemonClient,
+    foreground: bool,
+    idle_timeout: Option<u64>,
+    token: Option<&str>,
+    verb: &str,
+) -> Result<(), DynErr> {
+    if foreground {
+        let idle = idle_timeout
+            .or_else(|| std::env::var("LN_DAEMON_IDLE_TIMEOUT").ok().and_then(|v| v.parse().ok()))
+            .unwrap_or(1800);
+        ln_daemon::DaemonServer::with_timeouts(ws_dir, 0, idle, 60)
+            .run()
+            .await?;
+        return Ok(());
+    }
+
+    let label = if client.ping().await.is_ok() {
+        "Already running"
+    } else {
+        spawn_background_daemon(ws_dir, idle_timeout, true).await?;
+        verb
+    };
+    if let Some(tok) = token {
+        let _ = client.update_token(tok).await;
+    }
+    if let Ok(info) = client.get_info() {
+        println!(
+            "[DAEMON] {label} Single-Leader daemon (PID={}, Port={}, Workspace={}).",
+            info.pid, info.port, info.workspace
+        );
+    } else {
+        println!("[DAEMON] {label} Single-Leader daemon.");
+    }
+    Ok(())
+}
+
+pub(crate) async fn resolve_ctx_and_client_with_options(
+    no_daemon: bool,
     workspace: Option<&Path>,
     activity: Option<&Path>,
 ) -> Result<(WorkspaceContext, ln_jca::client::HttpClient), DynErr> {
     let ctx = WorkspaceContext::discover(workspace, activity)?;
     let client = ctx.build_authenticated_client().await?;
+    if !is_daemon_disabled(no_daemon) {
+        attach_or_auto_start_daemon(&client, &ctx.workspace_dir).await;
+    }
     Ok((ctx, client))
 }
 
@@ -968,7 +1204,7 @@ fn parse_component_refs(raw: &str) -> Vec<ComponentRef> {
 }
 
 pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
-    Box::pin(execute_command_with_workspace(cmd, None)).await
+    Box::pin(execute_command_with_options(cmd, None, false)).await
 }
 
 type BoxedCmdFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DynErr>> + 'a>>;
@@ -983,18 +1219,30 @@ fn box_auth_env<'a>(
 }
 
 #[inline(never)]
-fn box_project_scm<'a>(cmd: Commands, ws_global_ref: Option<&'a Path>) -> BoxedCmdFuture<'a> {
-    Box::pin(exec_project_scm(cmd, ws_global_ref))
+fn box_project_scm<'a>(
+    cmd: Commands,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_project_scm(cmd, ws_global_ref, no_daemon))
 }
 
 #[inline(never)]
-fn box_code_intel<'a>(cmd: Commands, ws_global_ref: Option<&'a Path>) -> BoxedCmdFuture<'a> {
-    Box::pin(exec_code_intel(cmd, ws_global_ref))
+fn box_code_intel<'a>(
+    cmd: Commands,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_code_intel(cmd, ws_global_ref, no_daemon))
 }
 
 #[inline(never)]
-fn box_model_build<'a>(cmd: Commands, ws_global_ref: Option<&'a Path>) -> BoxedCmdFuture<'a> {
-    Box::pin(exec_model_build(cmd, ws_global_ref))
+fn box_model_build<'a>(
+    cmd: Commands,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_model_build(cmd, ws_global_ref, no_daemon))
 }
 
 #[inline(never)]
@@ -1007,6 +1255,7 @@ fn dispatch_command_boxed<'a>(
     cmd: Commands,
     ws_global_ref: Option<&'a Path>,
     global_workspace: Option<&'a str>,
+    no_daemon: bool,
 ) -> BoxedCmdFuture<'a> {
     match cmd {
         Commands::Workspace { .. }
@@ -1037,7 +1286,7 @@ fn dispatch_command_boxed<'a>(
         | Commands::CheckinActivity { .. }
         | Commands::EndActivity { .. }
         | Commands::PrepareEndActivity { .. }
-        | Commands::SyncActivity { .. } => box_project_scm(cmd, ws_global_ref),
+        | Commands::SyncActivity { .. } => box_project_scm(cmd, ws_global_ref, no_daemon),
 
         Commands::CompileSource { .. }
         | Commands::SearchServer { .. }
@@ -1046,7 +1295,7 @@ fn dispatch_command_boxed<'a>(
         | Commands::RelatedComponents { .. }
         | Commands::Revisions { .. }
         | Commands::DiffComponent { .. }
-        | Commands::GenerateReportServer { .. } => box_code_intel(cmd, ws_global_ref),
+        | Commands::GenerateReportServer { .. } => box_code_intel(cmd, ws_global_ref, no_daemon),
 
         Commands::Table { .. }
         | Commands::Domain { .. }
@@ -1071,7 +1320,7 @@ fn dispatch_command_boxed<'a>(
         | Commands::NewExtension { .. }
         | Commands::ImportExtension { .. }
         | Commands::ExtensionHooks { .. }
-        | Commands::DeployTest { .. } => box_model_build(cmd, ws_global_ref),
+        | Commands::DeployTest { .. } => box_model_build(cmd, ws_global_ref, no_daemon),
 
         _ => box_local_tools(cmd),
     }
@@ -1081,9 +1330,17 @@ pub async fn execute_command_with_workspace(
     cmd: Commands,
     global_workspace: Option<String>,
 ) -> Result<(), DynErr> {
+    Box::pin(execute_command_with_options(cmd, global_workspace, false)).await
+}
+
+pub async fn execute_command_with_options(
+    cmd: Commands,
+    global_workspace: Option<String>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
     let ws_global_path = resolve_ws_override_path(global_workspace.as_deref());
     let ws_global_ref = ws_global_path.as_deref();
-    dispatch_command_boxed(cmd, ws_global_ref, global_workspace.as_deref()).await
+    dispatch_command_boxed(cmd, ws_global_ref, global_workspace.as_deref(), no_daemon).await
 }
 
 #[inline(never)]
@@ -1264,6 +1521,11 @@ async fn exec_auth_env(
                     persist_ionapi_to_home_cloudenv(ws, &cfg, None);
                 }
                 sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                if let Some(ref dctx) = discovered_ctx {
+                    let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
+                        .update_token(&tok.access_token)
+                        .await;
+                }
                 if is_json {
                     println!("{}", json!({ "workspace": ws, "status": "authenticated", "expires_in": tok.expires_in }));
                 } else {
@@ -1278,6 +1540,11 @@ async fn exec_auth_env(
                         persist_ionapi_to_home_cloudenv(ws, cfg, None);
                     }
                     sync_prefs_after_token(discovered_ctx.as_ref(), ws, cfg);
+                }
+                if let Some(ref dctx) = discovered_ctx {
+                    let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
+                        .update_token(&tok.access_token)
+                        .await;
                 }
                 if is_json {
                     println!("{}", json!({ "workspace": ws, "status": "valid", "expires_in": tok.expires_in }));
@@ -1411,36 +1678,69 @@ async fn exec_auth_env(
             println!("[SUCCESS] Imported .ionapi and synchronized preferences for workspace '{}'.", ws);
         }
 
-        Commands::Daemon { status, stop, restart, token: _ } => {
-            let ws_dir = WorkspaceContext::discover(None, None)
-                .ok()
-                .map(|c| c.workspace_dir);
+        Commands::Daemon {
+            start,
+            foreground,
+            status: _,
+            stop,
+            restart,
+            token,
+            idle_timeout,
+        } => {
+            let ws_dir = resolve_daemon_workspace(ws_global_ref);
             let client = ln_daemon::DaemonClient::new(ws_dir.as_deref());
+            let reg_file = ln_daemon::get_daemon_reg_file(ws_dir.as_deref());
+            let lock_file = ln_daemon::get_daemon_lock_file(ws_dir.as_deref());
 
             if stop {
-                if client.get_info().is_ok() {
-                    let _ = client.send_rpc("shutdown", json!({}), Duration::from_secs(2)).await;
-                }
-                let reg_file = ln_daemon::get_daemon_reg_file(ws_dir.as_deref());
-                if reg_file.exists() {
-                    let _ = std::fs::remove_file(&reg_file);
-                }
+                stop_daemon_and_wait(&client, &reg_file, &lock_file).await;
                 println!("[DAEMON] Stopped Single-Leader daemon.");
             } else if restart {
-                if client.get_info().is_ok() {
-                    let _ = client.send_rpc("shutdown", json!({}), Duration::from_secs(2)).await;
+                stop_daemon_and_wait(&client, &reg_file, &lock_file).await;
+                if start || foreground {
+                    start_daemon_command(
+                        ws_dir.as_deref(),
+                        &client,
+                        foreground,
+                        idle_timeout,
+                        token.as_deref(),
+                        "Restarted",
+                    )
+                    .await?;
+                } else {
+                    println!("[DAEMON] Single-Leader daemon reset; next RPC call starts a fresh leader.");
                 }
-                println!("[DAEMON] Single-Leader daemon reset; next RPC call starts a fresh leader.");
+            } else if start || foreground {
+                start_daemon_command(
+                    ws_dir.as_deref(),
+                    &client,
+                    foreground,
+                    idle_timeout,
+                    token.as_deref(),
+                    "Started",
+                )
+                .await?;
+            } else if let Some(tok) = token {
+                let updated = client.update_token(&tok).await?;
+                println!("[DAEMON] Token update status: updated={updated}");
             } else {
-                let _ = status;
                 match client.get_info() {
                     Ok(info) => {
-                        let alive = client.send_rpc("ping", json!({}), Duration::from_secs(2)).await.is_ok();
+                        let alive = client.ping().await.unwrap_or(false);
+                        let st_json = if alive { client.status().await.ok() } else { None };
                         println!("=== Single-Leader Daemon Status ===");
                         println!("  Running:   {}", alive);
                         println!("  PID:       {}", info.pid);
                         println!("  Port:      {}", info.port);
                         println!("  Workspace: {}", info.workspace);
+                        if let Some(st) = st_json {
+                            if let Some(conns) = st.get("active_connections").and_then(|v| v.as_u64()) {
+                                println!("  ActiveConns: {}", conns);
+                            }
+                            if let Some(idle) = st.get("idle_seconds").and_then(|v| v.as_u64()) {
+                                println!("  IdleSecs:  {}", idle);
+                            }
+                        }
                     }
                     Err(e) => {
                         println!("[DAEMON] Inactive ({})", e);
@@ -1454,10 +1754,14 @@ async fn exec_auth_env(
 }
 
 #[inline(never)]
-async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
+async fn exec_project_scm(
+    cmd: Commands,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
     match cmd {
         Commands::Project { app, project } => {
-            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 if let Some(p) = project {
                     let det = get_software_project_details(&client, &p, None).await?;
@@ -1489,7 +1793,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
         }
 
         Commands::ProjectInfo { project } => {
-            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 let det = get_software_project_details(&client, &project, None).await?;
                 println!("=== Software Project Details ===");
@@ -1509,7 +1813,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
         }
 
         Commands::Activity { project, activity } => {
-            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 if let Some(act) = activity {
                     if let Some(t) = get_remote_activity_details(&client, &project, &act).await? {
@@ -1535,7 +1839,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
         }
 
         Commands::NewActivity { project, task, desc, user } => {
-            if let Ok((ctx, client)) = resolve_ctx_and_client(ws_global_ref, None).await {
+            if let Ok((ctx, client)) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await {
                 let opts = CreateActivityOptions {
                     description: desc.as_deref().unwrap_or(&task),
                     assigned_to: user.as_deref().unwrap_or(""),
@@ -1566,7 +1870,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
         }
 
         Commands::OpenActivity { project, task, no_sync_modified } => {
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res = open_remote_activity(
                 &client,
                 &project,
@@ -1584,7 +1888,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
         }
 
         Commands::CleanActivity { project, task } => {
-            let (_ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res = clean_remote_activity(&client, &project, &task, None, false).await;
             let _ = client.disconnect_all().await;
             let ok = res?;
@@ -1593,7 +1897,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::MoveComponents { source_activity, target_task, components } => {
             let act_dir = PathBuf::from(&source_activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_dir)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_dir)).await?;
             let (src_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&source_activity), None);
             let src_dir = src_opt.ok_or("Source activity directory could not be resolved")?;
             let meta = ActivityDotProject::from_activity_dir(&src_dir).ok();
@@ -1628,7 +1932,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::CleanComponents { activity, components } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, _, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.ok_or("Activity directory could not be resolved")?;
             let refs = parse_component_refs(&components);
@@ -1639,7 +1943,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
         }
 
         Commands::Explorer { comp_type, filter, project } => {
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, None, project.as_deref());
             let ctx_xml = act_opt
                 .as_deref()
@@ -1657,7 +1961,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::GetComponent { comp_type, name, inspect, export_script, activity, project } => {
             let act_p = activity.as_deref().map(Path::new);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_p).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_p).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dd_cache = ctx.workspace_dir.join(".ln_dd_cache.json");
 
@@ -1721,7 +2025,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::SyncReference { comp_type, name, workspace_dir, dd_cache, with_domains } => {
             let ws_p = workspace_dir.as_deref().map(Path::new).or(ws_global_ref);
-            let (ctx, client) = resolve_ctx_and_client(ws_p, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_p, None).await?;
             let (_, _, dev_cp) = resolve_activity_path(&ctx, None, None);
             let dd_p = dd_cache.as_deref().map(Path::new);
             let res = Box::pin(sync_reference_with_options(&client, &comp_type, &name, &ctx.workspace_dir, dd_p, &dev_cp, with_domains)).await;
@@ -1735,7 +2039,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if source_type.eq_ignore_ascii_case("extension") || is_extension_component(&source_name) {
                 return Err("Extension Modeler components cannot be cloned (ADR 0006).".into());
             }
-            if let Ok((ctx, client)) = resolve_ctx_and_client(None, Some(&act_path)).await {
+            if let Ok((ctx, client)) = resolve_ctx_and_client_with_options(no_daemon,None, Some(&act_path)).await {
                 let (_, _, dev_cp) = resolve_activity_path(&ctx, Some(&activity), None);
                 let label_uuid = ActivityDotProject::from_activity_dir(&act_path)
                     .ok()
@@ -1781,7 +2085,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-Out is blocked.".into());
             }
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = checkout_component(&client, &comp_type, &name, &dir, &proj_name, None, Some(&dev_cp)).await;
@@ -1792,7 +2096,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::UncheckoutComponent { comp_type, name, activity, project } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = uncheckout_component(&client, &comp_type, &name, &dir, &proj_name, None, Some(&dev_cp)).await;
@@ -1803,7 +2107,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::PutComponent { comp_type, name, activity, project, comment: _, all_created, all_dirty, json: is_json } => {
             let act_hint = activity.as_deref().map(PathBuf::from);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dir = act_opt.or(act_hint).ok_or_else(|| {
                 "Could not infer activity directory; pass --activity <path_or_name>".to_string()
@@ -1844,7 +2148,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::CompileComponent { comp_type, name, activity, project, is_checked_out, json: is_json } => {
             let act_hint = activity.as_deref().map(PathBuf::from);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dir_opt = act_opt.or(act_hint);
             let checked_out = is_checked_out.unwrap_or_else(|| {
@@ -1911,7 +2215,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 None
             };
             let act_hint = activity.as_deref().map(PathBuf::from);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dir = act_opt.or(act_hint).ok_or_else(|| {
                 "Could not infer activity directory; pass --activity <path_or_name>".to_string()
@@ -1992,7 +2296,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-In is blocked.".into());
             }
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let cmt = comment.as_deref().unwrap_or("Checked in by skill-ln");
@@ -2004,7 +2308,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::CheckoutActivity { activity, project } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = checkout_activity(&client, &dir, &proj_name, None, Some(&dev_cp), None).await;
@@ -2018,7 +2322,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::CheckinActivity { activity, project, comment } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let cmt = comment.as_deref().unwrap_or("Batch check-in via skill-ln");
@@ -2040,7 +2344,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::PrepareEndActivity { activity, project, skip_vsc, json } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let res = prepare_end_activity(&client, &dir, &proj_name, skip_vsc).await;
@@ -2055,7 +2359,7 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::SyncActivity { activity, project, json } => {
             let act_hint = activity.as_deref().map(PathBuf::from);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dir = act_opt.or(act_hint).ok_or_else(|| {
                 "Could not infer activity directory; pass --activity <path_or_name>".to_string()
@@ -2085,7 +2389,11 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 }
 
 #[inline(never)]
-async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
+async fn exec_code_intel(
+    cmd: Commands,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
     match cmd {
         Commands::CompileSource { package, source_file, code, flags, activity, project, json: is_json } => {
             let src = if let Some(c) = code {
@@ -2096,7 +2404,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
                 return Err("Either --code or --source-file must be provided".into());
             };
             let act_hint = activity.as_deref().map(PathBuf::from);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_hint.as_deref()).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
             let dir_opt = act_opt.or(act_hint);
             let res = compile_source_adhoc(&client, &package, &src, flags.as_deref().unwrap_or(""), &proj_name, dir_opt.as_deref()).await;
@@ -2120,7 +2428,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
         }
 
         Commands::SearchServer { pattern, package } => {
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = search_server_pattern(&client, &pattern, package.as_deref().unwrap_or(""), &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -2132,7 +2440,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
         }
 
         Commands::CallHierarchy { source_file, function, mode } => {
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = get_call_hierarchy(&client, &source_file, &function, &mode, &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -2144,7 +2452,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
         }
 
         Commands::OpenDeclaration { comp, comp_type, function } => {
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = open_declaration(&client, &comp, &comp_type, &function, "script", &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -2161,7 +2469,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
             } else {
                 String::new()
             };
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = get_related_script_components(&client, &package, &src, &proj_name, act_opt.as_deref()).await;
             let _ = client.disconnect_all().await;
@@ -2173,7 +2481,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
         }
 
         Commands::Revisions { comp_type, name, version } => {
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, None).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let ver = version.as_deref().unwrap_or("B61O_a_ext");
             let res = list_component_revisions(&client, &comp_type, &name, ver, &proj_name, act_opt.as_deref()).await;
@@ -2187,7 +2495,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
 
         Commands::DiffComponent { comp_type, name, activity, revision } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
             let rev_usize = revision.map(|r| r.max(0) as usize);
@@ -2202,7 +2510,7 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
 
         Commands::GenerateReportServer { code, table, paper_width, report_type, activity } => {
             let act_opt_p = activity.as_deref().map(Path::new);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, act_opt_p).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_opt_p).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), None);
             let res = generate_report_on_server(
                 &client,
@@ -2229,30 +2537,34 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
 }
 
 #[inline(never)]
-async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
+async fn exec_model_build(
+    cmd: Commands,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
     match cmd {
         Commands::Table { spec, output_dir, dry_run, push } => {
-            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Table component generation").await?;
+            run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Table component generation").await?;
         }
 
         Commands::Domain { spec, output_dir, dry_run, push } => {
-            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Domain component generation").await?;
+            run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Domain component generation").await?;
         }
 
         Commands::Session { spec, output_dir, dry_run, push } => {
-            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Session component generation").await?;
+            run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Session component generation").await?;
         }
 
         Commands::Library { spec, output_dir, dry_run, push } => {
-            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Library component generation").await?;
+            run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Library component generation").await?;
         }
 
         Commands::Menu { spec, output_dir, dry_run, push } => {
-            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Menu component generation").await?;
+            run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Menu component generation").await?;
         }
 
         Commands::Component { spec, output_dir, dry_run, push } => {
-            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Full schema component generation").await?;
+            run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Full schema component generation").await?;
         }
 
         Commands::Pipeline { spec, output_dir, auto_fix, skip_build } => {
@@ -2285,7 +2597,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             }
 
             // 4. Put --all-created -> 5. Compile
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&out_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&out_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, out_path.to_str(), None);
             let dir = act_opt.unwrap_or_else(|| out_path.clone());
 
@@ -2367,6 +2679,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if push {
                 let (receipts, _) = validate_and_push_components(
                     ws_global_ref,
+                    no_daemon,
                     None,
                     &act_path,
                     vec![("label".to_string(), code.clone(), saved)],
@@ -2395,6 +2708,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if push {
                 let (receipts, _) = validate_and_push_components(
                     ws_global_ref,
+                    no_daemon,
                     None,
                     &act_path,
                     vec![("message".to_string(), code.clone(), saved)],
@@ -2425,6 +2739,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if push {
                 let (receipts, _) = validate_and_push_components(
                     ws_global_ref,
+                    no_daemon,
                     None,
                     &act_path,
                     vec![("question".to_string(), code.clone(), saved)],
@@ -2455,6 +2770,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if push {
                 let (receipts, _) = validate_and_push_components(
                     ws_global_ref,
+                    no_daemon,
                     None,
                     &act_path,
                     vec![("function".to_string(), code.clone(), saved)],
@@ -2497,6 +2813,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if push {
                 let (receipts, _) = validate_and_push_components(
                     ws_global_ref,
+                    no_daemon,
                     None,
                     &act_path,
                     vec![("additional".to_string(), code.clone(), saved)],
@@ -2525,7 +2842,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             if from_server {
                 let tbl = table.ok_or("--table is required when using --from-server")?;
                 let desc = description.unwrap_or_else(|| code.clone());
-                let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+                let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&act_path)).await?;
                 let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
                 let dir = act_opt.unwrap_or_else(|| act_path.clone());
                 let fields_opt = (!input_fields.is_empty()).then_some(input_fields.as_slice());
@@ -2554,6 +2871,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                     if let Some(out_p) = gen.output_file.map(PathBuf::from) {
                         let (receipts, _) = validate_and_push_components(
                             ws_global_ref,
+                            no_daemon,
                             None,
                             &dir,
                             vec![("report".to_string(), code.clone(), out_p)],
@@ -2585,6 +2903,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 if push {
                     let (receipts, _) = validate_and_push_components(
                         ws_global_ref,
+                        no_daemon,
                         None,
                         &act_path,
                         vec![("report".to_string(), code.clone(), saved)],
@@ -2631,7 +2950,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 validator.set_scope(filter, files.into_iter().map(PathBuf::from).collect());
             }
             if online {
-                match resolve_ctx_and_client(ws_global_ref, Some(&act_p)).await {
+                match resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_p)).await {
                     Ok((_ctx, client)) => {
                         probe_online_catalog(&client, &act_p, &mut validator).await;
                         let _ = client.disconnect_all().await;
@@ -2725,7 +3044,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::Build { activity, ui_bridge: _ } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
 
@@ -2773,7 +3092,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
 
         Commands::DeployTest { comp_type, name, activity, mode, dry_run, no_checkin } => {
             let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
             let dir = act_opt.unwrap_or(act_path);
             let res = deploy_test(
@@ -3396,6 +3715,7 @@ pub(crate) fn run_pre_push_validation(
 
 pub(crate) async fn validate_and_push_components(
     ws_global_ref: Option<&Path>,
+    no_daemon: bool,
     client_and_project: Option<(&ln_jca::client::HttpClient, &str, &str)>,
     act_dir: &Path,
     items: Vec<(String, String, PathBuf)>,
@@ -3428,7 +3748,7 @@ pub(crate) async fn validate_and_push_components(
         return execute_batch_put(client, act_dir, proj_name, dev_cp, &targets).await;
     }
 
-    let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(act_dir)).await?;
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(act_dir)).await?;
     let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, act_dir.to_str(), None);
     let dir = act_opt.unwrap_or_else(|| act_dir.to_path_buf());
     let res = execute_batch_put(&client, &dir, &proj_name, &dev_cp, &targets).await;
@@ -3438,6 +3758,7 @@ pub(crate) async fn validate_and_push_components(
 
 async fn run_yaml_generator_command(
     ws_global_ref: Option<&Path>,
+    no_daemon: bool,
     spec: &str,
     output_dir: Option<String>,
     dry_run: bool,
@@ -3458,7 +3779,7 @@ async fn run_yaml_generator_command(
             .into_iter()
             .map(|gf| (gf.component_type, gf.name, gf.absolute_path))
             .collect();
-        let (receipts, skipped) = validate_and_push_components(ws_global_ref, None, &out_path, items, false).await?;
+        let (receipts, skipped) = validate_and_push_components(ws_global_ref, no_daemon, None, &out_path, items, false).await?;
         println!(
             "[SUCCESS] Pushed {} generated component(s) in dependency order (skipped_extensions={}).",
             receipts.len(),

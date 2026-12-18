@@ -1,6 +1,6 @@
 use clap::Parser;
 use skill_ln::cli::Cli;
-use skill_ln::commands::execute_command_with_workspace;
+use skill_ln::commands::execute_command_with_options;
 
 const MAIN_STACK_SIZE: usize = 8 * 1024 * 1024;
 
@@ -27,7 +27,13 @@ fn main() {
                 .expect("Failed to create Tokio runtime");
 
             rt.block_on(async move {
-                if let Err(e) = Box::pin(execute_command_with_workspace(cli.command, cli.workspace)).await {
+                if let Err(e) = Box::pin(execute_command_with_options(
+                    cli.command,
+                    cli.workspace,
+                    cli.no_daemon,
+                ))
+                .await
+                {
                     eprintln!("[ERROR] skill-ln: {}", e);
                     std::process::exit(1);
                 }
