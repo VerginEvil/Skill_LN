@@ -932,3 +932,93 @@ async fn test_cli_ticket05_inspect_cdf_ext_and_targeted_validate_online() {
         "Expected FglStudio.hasPermissionForComponent, got: {recorded:?}"
     );
 }
+
+#[tokio::test]
+async fn test_cli_vsc_subcommands_and_confirm_gate() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_c = seen.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+            let method = req_line
+                .split("bdemethod=")
+                .nth(1)
+                .and_then(|s| s.split(['&', ' ']).next())
+                .unwrap_or("")
+                .to_string();
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=bdecall") {
+                seen_c.lock().await.push((method.clone(), req.clone()));
+                match method.as_str() {
+                    "isVSCEnabled" => "<VSCShowResponse><DataArea><isVSCEnabled>true</isVSCEnabled></DataArea></VSCShowResponse>".to_string(),
+                    "List" => "<VSCListResponse><DataArea><VSC warningID=\"W9\" messageID=\"VSC0009\" componentName=\"txabc001\" componentType=\"table\">Msg</VSC></DataArea></VSCListResponse>".to_string(),
+                    "getVSCMessageHelp" => "<VSCShowResponse><DataArea><VSC><helpText>Help text</helpText></VSC></DataArea></VSCShowResponse>".to_string(),
+                    "AcceptWarning" | "DeclineWarning" => "<VSCShowResponse><DataArea><Ok/></DataArea></VSCShowResponse>".to_string(),
+                    _ => "<Ok/>".to_string(),
+                }
+            } else {
+                "<Ok/>".to_string()
+            };
+            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    std::fs::create_dir_all(ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings")).unwrap();
+    let act = ws.join("TASK_V [PROJ_V]");
+    std::fs::create_dir_all(act.join(".settings")).unwrap();
+    std::fs::write(act.join(".project"), "<projectDescription><name>TASK_V [PROJ_V]</name></projectDescription>").unwrap();
+    std::fs::write(act.join(".settings/properties.index"), "TaskName=TASK_V\nDevelopmentTimeRepositoryAddress=PROJ_V_dev\n").unwrap();
+    let act_s = act.to_str().unwrap();
+
+    // Tier 3 gate without --confirm fails before touching network
+    let cli_gate = Cli::parse_from([
+        "skill-ln", "--no-daemon", "vsc", "accept", "--warning-id", "W9", "--reason", "Ok", "--activity", act_s,
+    ]);
+    let gate_err = execute_command_with_options(cli_gate.command, cli_gate.workspace, cli_gate.no_daemon)
+        .await
+        .unwrap_err();
+    assert!(gate_err.to_string().contains("SAFETY_GATE_TIER3"), "Got: {gate_err}");
+    assert!(seen.lock().await.is_empty());
+
+    let _env_guard = cli_env_lock().lock().await;
+    std::env::set_var("LN_WORKSPACE", ws);
+    std::env::set_var("LN_JCA_ENDPOINT", &base_url);
+    std::env::set_var("LN_ACCESS_TOKEN", "cli_vsc_tok");
+
+    for args in [
+        vec!["skill-ln", "--no-daemon", "vsc", "check", "--activity", act_s, "--json"],
+        vec!["skill-ln", "--no-daemon", "vsc", "list", "--type", "table", "--name", "txabc001", "--activity", act_s, "--json"],
+        vec!["skill-ln", "--no-daemon", "vsc", "help", "--message-id", "VSC0009", "--activity", act_s, "--json"],
+        vec!["skill-ln", "--no-daemon", "vsc", "accept", "--warning-id", "W9", "--reason", "Approved", "--confirm", "--activity", act_s, "--json"],
+        vec!["skill-ln", "--no-daemon", "vsc", "decline", "--warning-id", "W9", "--confirm", "--activity", act_s, "--json"],
+    ] {
+        let cli = Cli::parse_from(args);
+        execute_command_with_options(cli.command, cli.workspace, cli.no_daemon)
+            .await
+            .unwrap();
+    }
+
+    std::env::remove_var("LN_WORKSPACE");
+    std::env::remove_var("LN_JCA_ENDPOINT");
+    std::env::remove_var("LN_ACCESS_TOKEN");
+
+    let recorded = seen.lock().await.clone();
+    assert_eq!(
+        recorded.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+        vec!["isVSCEnabled", "List", "getVSCMessageHelp", "AcceptWarning", "DeclineWarning"]
+    );
+    assert!(recorded[3].1.contains("<acceptionReason>Approved</acceptionReason>"));
+}

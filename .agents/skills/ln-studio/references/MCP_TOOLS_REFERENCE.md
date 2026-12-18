@@ -1,6 +1,6 @@
 # Infor LN Studio MCP Tools Reference (`skill-ln mcp-stdio`)
 
-Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 33 total tools: 4 consolidated high-efficiency + 25 detailed backward-compatible + 4 offline KB & 4GL auditor tools). All 33 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
+Reference catalog for the native Rust Stdio Model Context Protocol (MCP) server (`skill-ln mcp-stdio`, 34 total tools: 4 consolidated high-efficiency + 26 detailed backward-compatible + 4 offline KB & 4GL auditor tools). All 34 tool `inputSchema` definitions are generated directly from typed Rust `schemars` structs and verified bidirectionally against this catalog via `skill-ln export-mcp-schema`.
 
 ---
 
@@ -17,7 +17,7 @@ Designed for low-context token consumption while providing full project, code in
 
 ---
 
-## 2. Detailed Backward-Compatible Suite (25 Tools)
+## 2. Detailed Backward-Compatible Suite (26 Tools)
 
 Legacy granular tools supported across all MCP clients:
 
@@ -48,6 +48,7 @@ Legacy granular tools supported across all MCP clients:
 | `ln_prepare_end_activity`| `activity`, `project`, `workspace`, `skip_vsc` | **ADR 0007 Human Gate**: Pre-commit verification gate (`ValidateDevelopmentActivity` + `VSC.executeVSC`) before handing delivery off to engineer. |
 | `ln_sync_activity` | `activity`, `project`, `workspace` | **VRC Sync**: Refreshes server-committed components (Read-Only + compact XML + `.admin` transition) preserving local Dirty/CheckedOut edits. |
 | `ln_end_activity` | `activity`, `project` | **Hard-blocked Pre-Commit Gate**: Raises `PreCommitBoundaryError` (human final delivery only). |
+| `ln_vsc` | `action` (`check`, `list`, `help`, `accept`, `decline`), `type`, `name`, `message_id`, `warning_id`, `reason`, `confirm`, `activity`, `project`, `workspace` | **Tier 1 / Tier 3 VSC Lifecycle**: `check`/`list`/`help` (Tier 1 read-only) and `accept` (`<acceptionReason>`) / `decline` (Tier 3 gated by `confirm: true`). |
 
 ---
 

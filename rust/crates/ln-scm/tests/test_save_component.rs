@@ -236,7 +236,17 @@ async fn test_save_component_all_12_types_and_extension_block() {
 
         let disk_xml = fs::read_to_string(act_dir.join(rel)).unwrap();
         assert!(disk_xml.contains("<editorSaveBatchNr>1</editorSaveBatchNr>"));
-        assert!(!disk_xml.contains("<cmSaveBatchNr>"));
+        if matches!(*ctype, "session" | "table") {
+            assert!(
+                disk_xml.contains("<cmSaveBatchNr>1</cmSaveBatchNr>"),
+                "Expected <cmSaveBatchNr>1</cmSaveBatchNr> synced after Put on {ctype}:{cname}, got: {disk_xml}"
+            );
+        } else {
+            assert!(
+                !disk_xml.contains("<cmSaveBatchNr>"),
+                "Must not emit <cmSaveBatchNr> on {ctype}:{cname}, got: {disk_xml}"
+            );
+        }
     }
 
     // Verify .rptdsrc was written as Read-Only for report
@@ -620,4 +630,130 @@ async fn test_save_component_online_precheck_uses_targeted_details_and_ttl_cache
             .contains(&"FglStudio.GetComponentDetails".to_string()),
         "no_cache=true must bypass TTL cache"
     );
+}
+
+#[tokio::test]
+async fn test_save_layout_only_report_warns_instead_of_blocking() {
+    let (base_url, _state) = start_save_mock_server("", "").await;
+    let (_td, _ws, act_dir) = setup_temp_workspace();
+    let client = HttpClient::new(&base_url, "tok");
+
+    fs::create_dir_all(act_dir.join("tx/report/cmg")).unwrap();
+    let rpt_path = act_dir.join("tx/report/cmg/rtxcmg010099000.rpt");
+    fs::write(
+        &rpt_path,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Report><name>rtxcmg010099000</name><Source><expression/></Source></DR_Report>"#,
+    )
+    .unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/report/cmg/rtxcmg010099000.rpt");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let res = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "report".to_string(),
+            comp_name: "rtxcmg010099000".to_string(),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("Layout-only report must save with warning instead of blocking");
+
+    assert!(res.success);
+    assert!(res.compiled);
+    assert!(
+        res.pre_validate_warnings
+            .iter()
+            .any(|w| w.to_ascii_lowercase().contains("layout-only") || w.to_ascii_lowercase().contains("empty")),
+        "Expected layout-only warning in pre_validate_warnings, got: {:?}",
+        res.pre_validate_warnings
+    );
+}
+
+#[tokio::test]
+async fn test_save_domain_validates_facet_total_digits() {
+    let (base_url, state) = start_save_mock_server("", "").await;
+    let (_td, _ws, act_dir) = setup_temp_workspace();
+    let client = HttpClient::new(&base_url, "tok");
+
+    fs::create_dir_all(act_dir.join("tx/domain")).unwrap();
+    let bad_dmn = act_dir.join("tx/domain/txcmg.badtd.dmn");
+    fs::write(
+        &bad_dmn,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.badtd</name><datatype><Facet><value>abc</value><type>totalDigits</type></Facet><nativeDatatype>3</nativeDatatype></datatype></DR_Domain>"#,
+    )
+    .unwrap();
+
+    let bad_enum = act_dir.join("tx/domain/txcmg.badenum.dmn");
+    fs::write(
+        &bad_enum,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.badenum</name><datatype><Facet><value>20</value><type>maxLength</type></Facet><nativeDatatype>7</nativeDatatype></datatype></DR_Domain>"#,
+    )
+    .unwrap();
+
+    let good_dmn = act_dir.join("tx/domain/txcmg.goodtd.dmn");
+    fs::write(
+        &good_dmn,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Domain><name>txcmg.goodtd</name><datatype><Facet><value>15</value><type>totalDigits</type></Facet><nativeDatatype>7</nativeDatatype></datatype></DR_Domain>"#,
+    )
+    .unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/domain/txcmg.badtd.dmn");
+    admin.after_create("tx/domain/txcmg.badenum.dmn");
+    admin.after_create("tx/domain/txcmg.goodtd.dmn");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let err_td = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "domain".to_string(),
+            comp_name: "txcmg.badtd".to_string(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err_td.to_string().contains("totalDigits"),
+        "Expected totalDigits pre-validate error, got: {err_td}"
+    );
+    assert!(state.lock().await.calls.is_empty(), "Pre-validate error must abort before server calls");
+
+    let err_enum = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "domain".to_string(),
+            comp_name: "txcmg.badenum".to_string(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err_enum.to_string().contains("totalDigits") || err_enum.to_string().contains("maxLength"),
+        "Expected enum facet pre-validate error, got: {err_enum}"
+    );
+    assert!(state.lock().await.calls.is_empty());
+
+    let ok_res = save_component(
+        &client,
+        &act_dir,
+        "PROJ_SAVE",
+        &SaveComponentOptions {
+            comp_type: "domain".to_string(),
+            comp_name: "txcmg.goodtd".to_string(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(ok_res.success);
 }

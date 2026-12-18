@@ -96,6 +96,15 @@ pub struct PrepareEndActivityVscItem {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ValidationResultItem {
+    pub software_project: String,
+    pub component_type: String,
+    pub component_code: String,
+    pub message_type: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrepareEndActivityResult {
     pub activity: String,
@@ -104,6 +113,8 @@ pub struct PrepareEndActivityResult {
     pub server_valid: bool,
     pub vsc_passed: bool,
     pub vsc_results: Vec<PrepareEndActivityVscItem>,
+    #[serde(default)]
+    pub validation_results: Vec<ValidationResultItem>,
     pub metadata_synced: bool,
     pub components_count: usize,
     pub components: Vec<String>,
@@ -686,7 +697,7 @@ pub async fn compile_component(
     Ok(parse_compile_response(&resp_xml, local_source_for_remap.as_deref()))
 }
 
-fn resolve_dev_connection_and_context(
+pub(crate) fn resolve_dev_connection_and_context(
     activity_dir: Option<&Path>,
     project_name: &str,
 ) -> (Option<String>, String) {
@@ -978,17 +989,29 @@ pub async fn deploy_test(
         )));
     }
 
-    let mut planned_steps = if mode == "compile-only" {
-        vec!["Put".to_string(), "Compile".to_string(), "executeVSC".to_string()]
-    } else {
-        vec![
-            "Put".to_string(),
-            "Compile".to_string(),
-            "ConvertToRuntime".to_string(),
-            "CreateTables".to_string(),
-            "executeVSC".to_string(),
-        ]
+    let existing_file = find_component_file(activity_dir, comp_name, comp_type);
+    let compilable_planned = match &existing_file {
+        Some(p) => fs::read_to_string(p)
+            .is_ok_and(|xml| crate::save::is_compilable_component(&ctype_lower, &xml)),
+        None => matches!(
+            ctype_lower.as_str(),
+            "library" | "report" | "session" | "menu" | "table"
+        ),
     };
+
+    let mut planned_steps = vec!["Put".to_string()];
+    if compilable_planned {
+        planned_steps.push("Compile".to_string());
+    }
+    if mode == "schema-crdd" {
+        if matches!(ctype_lower.as_str(), "table" | "domain" | "session" | "menu") {
+            planned_steps.push("ConvertToRuntime".to_string());
+        }
+        if ctype_lower == "table" {
+            planned_steps.push("CreateTables".to_string());
+        }
+    }
+    planned_steps.push("executeVSC".to_string());
     if !no_checkin {
         planned_steps.push("CheckIn".to_string());
     }
@@ -1030,9 +1053,94 @@ pub async fn deploy_test(
     // 1. Upload to server workarea (Put)
     put_component(client, comp_type, comp_name, activity_dir, project_name, None, None).await?;
 
-    // 2. Headless Server Compile
-    let compile_res = compile_component(client, comp_type, comp_name, project_name, Some(activity_dir), true).await?;
-    if !compile_res.success {
+    // 2. Headless Server Compile (skipped on non-compilable metadata types and DAL-less tables)
+    let compilable_live = find_component_file(activity_dir, comp_name, comp_type)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .is_some_and(|xml| crate::save::is_compilable_component(&ctype_lower, &xml));
+
+    let mut compiled = false;
+    let mut compile_errors = Vec::new();
+    let mut compile_warnings = Vec::new();
+    if compilable_live {
+        let compile_res = compile_component(client, comp_type, comp_name, project_name, Some(activity_dir), true).await?;
+        compile_errors = compile_res.errors;
+        compile_warnings = compile_res.warnings;
+        if !compile_res.success {
+            return Ok(DeployTestResult {
+                component: comp_name.to_string(),
+                comp_type: comp_type.to_string(),
+                mode: mode.to_string(),
+                dry_run: false,
+                planned_steps,
+                lock_warning,
+                success: false,
+                compiled: false,
+                crdd: false,
+                create_tables: false,
+                vsc_passed: false,
+                checked_in: false,
+                message: format!("Compilation failed with {} errors.", compile_errors.len()),
+                errors: compile_errors,
+                warnings: compile_warnings,
+            });
+        }
+        compiled = true;
+    }
+
+    let mut crdd_ok = false;
+    let mut ct_ok = false;
+
+    // 3 & 4. ConvertToRuntime (CRDD) & CreateTables ONLY in `schema-crdd` mode; abort before CheckIn on failure
+    if mode == "schema-crdd" {
+        if matches!(ctype_lower.as_str(), "table" | "domain" | "session" | "menu") {
+            crdd_ok = convert_to_runtime(client, comp_type, comp_name, project_name, Some(activity_dir)).await?;
+            if !crdd_ok {
+                return Ok(DeployTestResult {
+                    component: comp_name.to_string(),
+                    comp_type: comp_type.to_string(),
+                    mode: mode.to_string(),
+                    dry_run: false,
+                    planned_steps,
+                    lock_warning,
+                    success: false,
+                    compiled,
+                    crdd: false,
+                    create_tables: false,
+                    vsc_passed: false,
+                    checked_in: false,
+                    errors: compile_errors,
+                    warnings: compile_warnings,
+                    message: format!("ConvertToRuntime (CRDD) failed for {comp_type}:{comp_name}; aborted before CheckIn."),
+                });
+            }
+        }
+        if ctype_lower == "table" {
+            ct_ok = create_tables(client, comp_name, project_name, Some(activity_dir)).await?;
+            if !ct_ok {
+                return Ok(DeployTestResult {
+                    component: comp_name.to_string(),
+                    comp_type: comp_type.to_string(),
+                    mode: mode.to_string(),
+                    dry_run: false,
+                    planned_steps,
+                    lock_warning,
+                    success: false,
+                    compiled,
+                    crdd: crdd_ok,
+                    create_tables: false,
+                    vsc_passed: false,
+                    checked_in: false,
+                    errors: compile_errors,
+                    warnings: compile_warnings,
+                    message: format!("CreateTables failed for {comp_type}:{comp_name}; aborted before CheckIn."),
+                });
+            }
+        }
+    }
+
+    // 5. executeVSC; abort before CheckIn on failure
+    let vsc_res = execute_vsc(client, comp_type, comp_name, project_name, Some(activity_dir)).await?;
+    if !vsc_res.passed {
         return Ok(DeployTestResult {
             component: comp_name.to_string(),
             comp_type: comp_type.to_string(),
@@ -1041,32 +1149,19 @@ pub async fn deploy_test(
             planned_steps,
             lock_warning,
             success: false,
-            compiled: false,
-            crdd: false,
-            create_tables: false,
+            compiled,
+            crdd: crdd_ok,
+            create_tables: ct_ok,
             vsc_passed: false,
             checked_in: false,
-            errors: compile_res.errors.clone(),
-            warnings: compile_res.warnings.clone(),
-            message: format!("Compilation failed with {} errors.", compile_res.errors.len()),
+            errors: compile_errors,
+            warnings: compile_warnings,
+            message: format!(
+                "VSC verification failed for {comp_type}:{comp_name} ({} warning(s)); aborted before CheckIn.",
+                vsc_res.warnings.len()
+            ),
         });
     }
-
-    let mut crdd_ok = false;
-    let mut ct_ok = false;
-
-    // 3 & 4. ConvertToRuntime (CRDD) & CreateTables ONLY in `schema-crdd` mode
-    if mode == "schema-crdd" {
-        if matches!(ctype_lower.as_str(), "table" | "domain" | "session" | "menu") {
-            crdd_ok = convert_to_runtime(client, comp_type, comp_name, project_name, Some(activity_dir)).await?;
-        }
-        if ctype_lower == "table" {
-            ct_ok = create_tables(client, comp_name, project_name, Some(activity_dir)).await?;
-        }
-    }
-
-    // 5. executeVSC
-    let vsc_res = execute_vsc(client, comp_type, comp_name, project_name, Some(activity_dir)).await?;
 
     // 6. CheckIn with documentation comment (unless --no-checkin keeps item CheckedOut)
     let mut checked_in = false;
@@ -1083,26 +1178,27 @@ pub async fn deploy_test(
         planned_steps,
         lock_warning,
         success: true,
-        compiled: true,
+        compiled,
         crdd: crdd_ok,
         create_tables: ct_ok,
         vsc_passed: vsc_res.passed,
         checked_in,
-        errors: compile_res.errors,
-        warnings: compile_res.warnings,
+        errors: compile_errors,
+        warnings: compile_warnings,
         message: if checked_in {
             format!("Successfully deployed {comp_name} ({mode}) to Activity VRC for testing in LN UI Cloud.")
         } else {
-            format!("Successfully put & compiled {comp_name} ({mode}) on server while preserving CheckedOut status.")
+            format!("Successfully put & verified {comp_name} ({mode}) on server while preserving CheckedOut status.")
         },
     })
 }
 
 /// Pre-commit readiness verifier for Activity delivery:
 /// 1. Queries modified components via `CMLabel.GetModifiedComponents` and validates activity on server
-///    via `DR_Solution.ValidateDevelopmentActivity` in SHOW mode (1).
+///    via `DR_Solution.ValidateDevelopmentActivity` in SHOW mode (1) over `<DevelopmentEnvironment>_admin`
+///    (falling back to `_dev`), with a single `<CMLabel>` wrapper and structured `<ValidationResult>` parsing.
 /// 2. Verifies 100% synchronization of `.admin`, `.project`, and binary `properties.index`.
-/// 3. Compiles human commit note and commit checklist.
+/// 3. Runs VSC only on modified/created/checked-out activity components (never on untouched read-only files).
 pub async fn prepare_end_activity(
     client: &HttpClient,
     activity_dir: &Path,
@@ -1110,9 +1206,14 @@ pub async fn prepare_end_activity(
     skip_vsc: bool,
 ) -> Result<PrepareEndActivityResult, ScmError> {
     let meta = resolve_activity_scm_metadata(activity_dir);
-    let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
-    let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid } else { task_id.clone() };
-    let dev_cp = if !meta.task_context.is_empty() { meta.task_context } else { format!("{project_name}_dev") };
+    let task_id = if !meta.task_name.is_empty() { meta.task_name.clone() } else { "Activity".to_string() };
+    let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid.clone() } else { task_id.clone() };
+    let dev_cp = if !meta.task_context.is_empty() { meta.task_context.clone() } else { format!("{project_name}_dev") };
+    let admin_cp = if !meta.development_environment.trim().is_empty() {
+        format!("{}_admin", meta.development_environment.trim())
+    } else {
+        dev_cp.clone()
+    };
 
     let context_xml = build_activity_context_xml(
         &task_id,
@@ -1123,14 +1224,14 @@ pub async fn prepare_end_activity(
         if !meta.task_documentation.is_empty() { Some(&meta.task_documentation) } else { None },
     );
 
-    // 1. Query modified components via CMLabel.GetModifiedComponents
+    // 1. Query modified components via CMLabel.GetModifiedComponents over dev_cp
     let cmlabel_req = format!(
         "<CMLabel>\n\
          \x20\x20<labelUUID>{label_uuid}</labelUUID>\n\
          </CMLabel>"
     );
-    let mgr = JcaBdeManager::new(client, &dev_cp);
-    let mod_resp = mgr.execute(&BdeParams {
+    let dev_mgr = JcaBdeManager::new(client, &dev_cp);
+    let mod_resp = dev_mgr.execute(&BdeParams {
         bde_name: "CMLabel".to_string(),
         method_name: "GetModifiedComponents".to_string(),
         mode: Some(BdeExecutionMode::Bde),
@@ -1140,12 +1241,20 @@ pub async fn prepare_end_activity(
     }).await;
 
     let mut cmlabel_parts = vec!["<CMLabel>".to_string()];
+    let mut server_modified: Vec<(String, String)> = Vec::new();
     if let Ok(ref xml) = mod_resp {
         if let Ok(tree) = parse_xml_to_tree(xml) {
             for comp in tree.find_all("ModifiedComponent") {
-                let name = comp.child_text("name").unwrap_or("");
-                let ctype = comp.child_text("type").unwrap_or("");
-                cmlabel_parts.push(format!("<ModifiedComponent><name>{name}</name><type>{ctype}</type></ModifiedComponent>"));
+                let name = comp.child_text("name").unwrap_or("").trim();
+                let ctype = comp.child_text("type").unwrap_or("").trim();
+                if !name.is_empty() {
+                    server_modified.push((ctype.to_lowercase(), name.to_string()));
+                }
+                cmlabel_parts.push(format!(
+                    "<ModifiedComponent><name>{}</name><type>{}</type></ModifiedComponent>",
+                    ln_jca::escape_xml(name),
+                    ln_jca::escape_xml(ctype)
+                ));
             }
         }
     }
@@ -1153,30 +1262,62 @@ pub async fn prepare_end_activity(
     let mod_xml = cmlabel_parts.join("");
 
     // 2. Server activity validation via DR_Solution.ValidateDevelopmentActivity in SHOW mode
+    //    with a SINGLE <CMLabel> wrapper over <DevelopmentEnvironment>_admin (falling back to _dev)
     let val_req = format!(
         "<DR_Solution>\n\
-         \x20\x20<projectName>{project_name}</projectName>\n\
-         \x20\x20<taskName>{task_id}</taskName>\n\
+         \x20\x20<projectName>{}</projectName>\n\
+         \x20\x20<taskName>{}</taskName>\n\
          \x20\x20<relatedProjectName></relatedProjectName>\n\
          \x20\x20<relatedTaskName></relatedTaskName>\n\
-         \x20\x20<relatedActivityUUID>{label_uuid}</relatedActivityUUID>\n\
-         \x20\x20<CMLabel>{mod_xml}</CMLabel>\n\
-         </DR_Solution>"
+         \x20\x20<relatedActivityUUID>{}</relatedActivityUUID>\n\
+         \x20\x20{mod_xml}\n\
+         </DR_Solution>",
+        ln_jca::escape_xml(project_name),
+        ln_jca::escape_xml(&task_id),
+        ln_jca::escape_xml(&label_uuid),
     );
 
-    let val_resp = mgr.execute(&BdeParams {
+    let val_params = BdeParams {
         bde_name: "DR_Solution".to_string(),
         method_name: "ValidateDevelopmentActivity".to_string(),
         mode: Some(BdeExecutionMode::Show),
         request_xml: Some(val_req),
         context_xml: Some(context_xml),
         ..Default::default()
-    }).await;
+    };
 
+    let admin_mgr = JcaBdeManager::new(client, &admin_cp);
+    let val_resp = match admin_mgr.execute(&val_params).await {
+        Ok(res) => Ok(res),
+        Err(ln_jca::JcaError::Protocol(_)) if admin_cp != dev_cp => dev_mgr.execute(&val_params).await,
+        Err(e) => Err(e),
+    };
+
+    let mut validation_results = Vec::new();
+    let mut has_validation_error = false;
     let server_valid = match val_resp {
-        Ok(res) => {
-            let lower = res.to_lowercase();
-            !lower.contains("error") && !lower.contains("fail")
+        Ok(ref res) => {
+            if let Ok(tree) = parse_xml_to_tree(res) {
+                for vr in tree.find_all("ValidationResult") {
+                    let item = ValidationResultItem {
+                        software_project: vr.child_text("SoftwareProject").or_else(|| vr.attr("SoftwareProject")).unwrap_or("").to_string(),
+                        component_type: vr.child_text("ComponentType").or_else(|| vr.attr("ComponentType")).unwrap_or("").to_string(),
+                        component_code: vr.child_text("ComponentCode").or_else(|| vr.attr("ComponentCode")).unwrap_or("").to_string(),
+                        message_type: vr.child_text("MessageType").or_else(|| vr.attr("MessageType")).unwrap_or("").to_string(),
+                        message: vr.child_text("Message").or_else(|| vr.attr("Message")).unwrap_or_else(|| vr.text.trim()).to_string(),
+                    };
+                    if matches!(item.message_type.trim().to_ascii_lowercase().as_str(), "error" | "fatal" | "blocking") {
+                        has_validation_error = true;
+                    }
+                    validation_results.push(item);
+                }
+            }
+            let fault = crate::xml_tree::extract_xml_fault(res).is_some();
+            if validation_results.is_empty() {
+                !fault && !res.to_lowercase().contains("fail")
+            } else {
+                !fault && !has_validation_error
+            }
         }
         Err(_) => false,
     };
@@ -1187,52 +1328,97 @@ pub async fn prepare_end_activity(
     let has_settings = activity_dir.join(".settings").join("properties.index").exists();
     let metadata_ok = has_proj && has_admin && (has_settings || !meta.base_vrc.is_empty());
 
-    // 4. Discover modified components in .admin and run executeVSC unless skip_vsc
+    // 4. Filter to modified/created/checked-out activity components (never untouched read-only files)
     let admin_path = activity_dir.join(".admin");
     let mut comp_paths = Vec::new();
+    let mut vsc_targets: Vec<(String, String)> = Vec::new();
+    let mut seen_targets: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+
     if let Ok(admin) = AdminFile::load_from_path(&admin_path) {
-        for (rel, _) in admin.entries {
+        for (rel, entry) in &admin.entries {
+            if !(entry.is_checked_out || entry.is_created || entry.is_dirty || entry.is_ever_checked_in) {
+                continue;
+            }
+            comp_paths.push(rel.clone());
+            if crate::scm_engine::is_extension_component(rel) {
+                continue;
+            }
+            let p = activity_dir.join(rel);
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if ext == "lbl" {
+                continue;
+            }
+            if let Some(ct) = map_tde_extension_to_type(&ext) {
+                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                if !stem.is_empty() && seen_targets.insert((ct.to_string(), stem.to_ascii_lowercase())) {
+                    vsc_targets.push((ct.to_string(), stem));
+                }
+            }
+        }
+    }
+
+    for dc in crate::scm_engine::discover_dirty_components(activity_dir) {
+        if dc.is_extension || dc.comp_type.eq_ignore_ascii_case("label") {
+            continue;
+        }
+        let rel = dc
+            .path
+            .strip_prefix(activity_dir)
+            .unwrap_or(&dc.path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !comp_paths.contains(&rel) {
             comp_paths.push(rel);
+        }
+        if seen_targets.insert((dc.comp_type.to_ascii_lowercase(), dc.name.to_ascii_lowercase())) {
+            vsc_targets.push((dc.comp_type, dc.name));
+        }
+    }
+
+    for (ct, stem) in server_modified {
+        if ct.is_empty() || stem.is_empty() || ct == "label" || ct == "extension" || is_extension_component(&stem) {
+            continue;
+        }
+        if let Some(local_p) = find_component_file(activity_dir, &stem, &ct) {
+            let rel = normalize_admin_path(&local_p.strip_prefix(activity_dir).unwrap_or(&local_p).to_string_lossy());
+            let untouched_ro = crate::scm_engine::is_file_readonly(&local_p)
+                && AdminFile::load_from_path(&admin_path)
+                    .ok()
+                    .and_then(|a| a.get(&rel).map(|e| !e.is_checked_out && !e.is_created && !e.is_dirty && !e.is_ever_checked_in))
+                    .unwrap_or(false);
+            if untouched_ro {
+                continue;
+            }
+        }
+        if seen_targets.insert((ct.clone(), stem.to_ascii_lowercase())) {
+            vsc_targets.push((ct, stem));
         }
     }
 
     let mut vsc_passed = true;
     let mut vsc_results = Vec::new();
     if !skip_vsc {
-        for rel in &comp_paths {
-            let p = activity_dir.join(rel);
-            if crate::scm_engine::is_extension_component(rel) {
-                continue;
-            }
-            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-            if ext == "lbl" {
-                continue;
-            }
-            if let Some(ct) = map_tde_extension_to_type(&ext) {
-                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                if !stem.is_empty() {
-                    match execute_vsc(client, ct, stem, project_name, Some(activity_dir)).await {
-                        Ok(vres) => {
-                            if !vres.passed {
-                                vsc_passed = false;
-                            }
-                            vsc_results.push(PrepareEndActivityVscItem {
-                                component: stem.to_string(),
-                                comp_type: ct.to_string(),
-                                passed: vres.passed,
-                                error: None,
-                            });
-                        }
-                        Err(e) => {
-                            vsc_passed = false;
-                            vsc_results.push(PrepareEndActivityVscItem {
-                                component: stem.to_string(),
-                                comp_type: ct.to_string(),
-                                passed: false,
-                                error: Some(e.to_string()),
-                            });
-                        }
+        for (ct, stem) in &vsc_targets {
+            match execute_vsc(client, ct, stem, project_name, Some(activity_dir)).await {
+                Ok(vres) => {
+                    if !vres.passed {
+                        vsc_passed = false;
                     }
+                    vsc_results.push(PrepareEndActivityVscItem {
+                        component: stem.clone(),
+                        comp_type: ct.clone(),
+                        passed: vres.passed,
+                        error: None,
+                    });
+                }
+                Err(e) => {
+                    vsc_passed = false;
+                    vsc_results.push(PrepareEndActivityVscItem {
+                        component: stem.clone(),
+                        comp_type: ct.clone(),
+                        passed: false,
+                        error: Some(e.to_string()),
+                    });
                 }
             }
         }
@@ -1267,6 +1453,7 @@ pub async fn prepare_end_activity(
         server_valid: overall_server_valid,
         vsc_passed,
         vsc_results,
+        validation_results,
         metadata_synced: metadata_ok,
         components_count: comp_paths.len(),
         components: comp_paths,

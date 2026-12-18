@@ -46,7 +46,7 @@ async fn test_mcp_initialize_and_ping() {
 #[test]
 fn test_mcp_tools_list_schema_and_count() {
     let tools = list_registered_tools();
-    assert_eq!(tools.len(), 33, "Must expose exactly 33 MCP tools");
+    assert_eq!(tools.len(), 34, "Must expose exactly 34 MCP tools");
 
     let expected_tools = [
         "ln_list_environments",
@@ -74,6 +74,7 @@ fn test_mcp_tools_list_schema_and_count() {
         "ln_prepare_end_activity",
         "ln_sync_activity",
         "ln_end_activity",
+        "ln_vsc",
         "ln_project_activity",
         "ln_code_intelligence",
         "ln_version_diff",
@@ -368,6 +369,9 @@ async fn start_mcp_mock_jca() -> (String, Arc<Mutex<McpMockJcaState>>) {
                                 ("FglStudio", "compileSource") => "<FglStudioResponse><DataArea><compileResult><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></FglStudioResponse>".to_string(),
                                 (_, "Compile") => format!("<{bde}ShowResponse><DataArea><compileResult rootFileName=\"ptxlib01\"><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></{bde}ShowResponse>"),
                                 (_, "GetRevisions") => "<FglStudioResponse><DataArea><revisions><revision number=\"7\" versionID=\"B61O_a_ext\" date=\"2026-01-01\" time=\"00:00:00\" author=\"dev\" comment=\"Live rev\" task=\"LIVE_TASK_99\"/></revisions></DataArea></FglStudioResponse>".to_string(),
+                                ("VSC", "isVSCEnabled") => "<VSCShowResponse><DataArea><isVSCEnabled>true</isVSCEnabled></DataArea></VSCShowResponse>".to_string(),
+                                ("VSC", "List") => "<VSCListResponse><DataArea><VSC warningID=\"W10\" messageID=\"VSC001\" componentName=\"txabc001\" componentType=\"table\">Warning text</VSC></DataArea></VSCListResponse>".to_string(),
+                                ("VSC", "getVSCMessageHelp") => "<VSCShowResponse><DataArea><VSC><helpText>Help for VSC001</helpText></VSC></DataArea></VSCShowResponse>".to_string(),
                                 _ => format!("<{}Response><DataArea><Ok/></DataArea></{}Response>", bde, bde),
                             };
                             ("200 OK", xml)
@@ -546,7 +550,7 @@ fn test_mcp_stdio_child_process_roundtrip() {
         .collect();
     assert_eq!(lines.len(), 3, "Expected 3 responses, got: {}", stdout_str);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "infor-ln-studio-mcp");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 33);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 34);
     assert_eq!(lines[2]["result"]["isError"], false);
 }
 
@@ -564,9 +568,9 @@ fn test_export_mcp_schema_matches_tools_list_and_typed_schemas() {
 
     let manifest: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("export-mcp-schema must emit valid JSON");
-    assert_eq!(manifest["tool_count"], 33);
+    assert_eq!(manifest["tool_count"], 34);
     let exported_tools = manifest["tools"].as_array().expect("tools must be array");
-    assert_eq!(exported_tools.len(), 33);
+    assert_eq!(exported_tools.len(), 34);
 
     let in_proc_tools = list_registered_tools();
     assert_eq!(exported_tools, &in_proc_tools);
@@ -1580,4 +1584,55 @@ async fn test_mcp_ln_login_direct_token_handoff_hotswaps_pool() {
         auths.iter().any(|a| a.contains(&format!("Bearer {jwt}"))),
         "MCP pool must hot-swap to new JWT token, saw: {auths:?}"
     );
+}
+
+#[tokio::test]
+async fn test_mcp_vsc_tool_and_tier3_gate() {
+    // Tier 3 gate rejects accept and decline without confirm=true even in mock mode
+    let r_acc_blocked = execute_tool(
+        "ln_vsc",
+        &json!({ "action": "accept", "warning_id": "W1", "reason": "ok", "mock": true }),
+    )
+    .await;
+    assert_eq!(r_acc_blocked["isError"], true);
+    assert!(r_acc_blocked["content"][0]["text"].as_str().unwrap().contains("SAFETY_GATE_TIER3"));
+
+    let r_dec_blocked = execute_tool(
+        "ln_vsc",
+        &json!({ "action": "decline", "warning_id": "W1", "mock": true }),
+    )
+    .await;
+    assert_eq!(r_dec_blocked["isError"], true);
+    assert!(r_dec_blocked["content"][0]["text"].as_str().unwrap().contains("SAFETY_GATE_TIER3"));
+
+    // Live mock-JCA tests across all 5 actions
+    let (base_url, calls) = start_mcp_mock_jca().await;
+    let td = tempfile::tempdir().unwrap();
+    let ws = td.path();
+    let act = ws.join("TASK_MV [PROJ_MV]");
+    std::fs::create_dir_all(act.join(".settings")).unwrap();
+    std::fs::write(act.join(".project"), "<projectDescription><name>TASK_MV [PROJ_MV]</name></projectDescription>").unwrap();
+    std::fs::write(act.join(".settings/properties.index"), "TaskName=TASK_MV\nDevelopmentTimeRepositoryAddress=PROJ_MV_dev\n").unwrap();
+    let act_s = act.to_string_lossy().to_string();
+    let ws_s = ws.to_string_lossy().to_string();
+
+    for (payload, expected_substr) in [
+        (json!({ "action": "check", "activity": act_s, "workspace": ws_s, "endpoint": base_url, "access_token": "tok" }), "enabled"),
+        (json!({ "action": "list", "type": "table", "name": "txabc001", "activity": act_s, "workspace": ws_s, "endpoint": base_url, "access_token": "tok" }), "warnings"),
+        (json!({ "action": "help", "message_id": "VSC001", "activity": act_s, "workspace": ws_s, "endpoint": base_url, "access_token": "tok" }), "help_text"),
+        (json!({ "action": "accept", "warning_id": "W10", "reason": "Legacy approved", "confirm": true, "activity": act_s, "workspace": ws_s, "endpoint": base_url, "access_token": "tok" }), "accept"),
+        (json!({ "action": "decline", "warning_id": "W10", "confirm": true, "activity": act_s, "workspace": ws_s, "endpoint": base_url, "access_token": "tok" }), "decline"),
+    ] {
+        let res = execute_tool("ln_vsc", &payload).await;
+        assert_eq!(res["isError"], false, "ln_vsc failed for {payload}: {res}");
+        let txt = res["content"][0]["text"].as_str().unwrap();
+        assert!(txt.contains(expected_substr), "Expected '{expected_substr}' in {txt}");
+    }
+
+    let seen = calls.lock().unwrap().bde_calls.clone();
+    assert!(seen.iter().any(|c| c.contains("VSC.isVSCEnabled")));
+    assert!(seen.iter().any(|c| c.contains("VSC.List")));
+    assert!(seen.iter().any(|c| c.contains("VSC.getVSCMessageHelp")));
+    assert!(seen.iter().any(|c| c.contains("VSC.AcceptWarning")));
+    assert!(seen.iter().any(|c| c.contains("VSC.DeclineWarning")));
 }

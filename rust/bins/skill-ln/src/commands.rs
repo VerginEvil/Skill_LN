@@ -47,8 +47,14 @@ use ln_scm::scm_engine::{
     sort_components_by_dependency_order, sort_discovered_components, sync_admin_with_options,
     uncheckout_component, DiscoveredComponent, VerificationReceipt,
 };
+use ln_scm::vsc::{
+    vsc_accept_warning, vsc_decline_warning, vsc_get_message_help, vsc_is_enabled, vsc_list,
+};
 
-use crate::cli::{Commands, ReportPersAction};
+use crate::cli::{
+    AuthCommands, BuildCommands, CodeIntelCommands, Commands, GenCommands, ProjectCommands,
+    ReportPersAction, ToolsCommands, VscAction,
+};
 
 pub(crate) type DynErr = Box<dyn std::error::Error + Send + Sync>;
 
@@ -1232,15 +1238,16 @@ fn parse_component_refs(raw: &str) -> Vec<ComponentRef> {
         .collect()
 }
 
+#[inline(never)]
 pub async fn execute_command(cmd: Commands) -> Result<(), DynErr> {
-    Box::pin(execute_command_with_options(cmd, None, false)).await
+    execute_command_with_options(cmd, None, false).await
 }
 
 type BoxedCmdFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DynErr>> + 'a>>;
 
 #[inline(never)]
 fn box_auth_env<'a>(
-    cmd: Commands,
+    cmd: AuthCommands,
     ws_global_ref: Option<&'a Path>,
     global_workspace: Option<&'a str>,
 ) -> BoxedCmdFuture<'a> {
@@ -1248,17 +1255,188 @@ fn box_auth_env<'a>(
 }
 
 #[inline(never)]
-fn box_project_scm<'a>(
-    cmd: Commands,
+fn box_project_activity<'a>(
+    cmd: ProjectCommands,
     ws_global_ref: Option<&'a Path>,
     no_daemon: bool,
 ) -> BoxedCmdFuture<'a> {
-    Box::pin(exec_project_scm(cmd, ws_global_ref, no_daemon))
+    Box::pin(exec_project_activity_cmds(cmd, ws_global_ref, no_daemon))
+}
+
+#[inline(never)]
+fn box_explorer_get<'a>(
+    cmd: Box<Commands>,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_explorer_get_cmds(*cmd, ws_global_ref, no_daemon))
+}
+
+#[inline(never)]
+fn box_scm_ops<'a>(
+    cmd: Box<Commands>,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_scm_ops_cmds(*cmd, ws_global_ref, no_daemon))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn box_save_component<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    comp_type: String,
+    name: String,
+    activity: Option<String>,
+    project: Option<String>,
+    source_file: Option<String>,
+    auto_checkout: bool,
+    strict: bool,
+    vsc: bool,
+    audit: bool,
+    online_precheck: bool,
+    no_cache: bool,
+    check_tiv: bool,
+    check_permissions: bool,
+    no_dependents: bool,
+    force: bool,
+    is_json: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_save_component_cmd(
+        ws_global_ref,
+        no_daemon,
+        comp_type,
+        name,
+        activity,
+        project,
+        source_file,
+        auto_checkout,
+        strict,
+        vsc,
+        audit,
+        online_precheck,
+        no_cache,
+        check_tiv,
+        check_permissions,
+        no_dependents,
+        force,
+        is_json,
+    ))
+}
+
+#[inline(never)]
+fn box_checkin_component<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    comp_type: String,
+    name: String,
+    activity: String,
+    project: Option<String>,
+    comment: Option<String>,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_checkin_component_cmd(
+        ws_global_ref,
+        no_daemon,
+        comp_type,
+        name,
+        activity,
+        project,
+        comment,
+    ))
+}
+
+#[inline(never)]
+fn box_prepare_end_activity<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    activity: String,
+    project: Option<String>,
+    skip_vsc: bool,
+    json: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_prepare_end_activity_cmd(
+        ws_global_ref,
+        no_daemon,
+        activity,
+        project,
+        skip_vsc,
+        json,
+    ))
+}
+
+#[inline(never)]
+fn box_project_scm<'a>(
+    cmd: Box<Commands>,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    match *cmd {
+        Commands::Explorer { .. }
+        | Commands::GetComponent { .. }
+        | Commands::SyncReference { .. }
+        | Commands::CloneComponent { .. } => box_explorer_get(cmd, ws_global_ref, no_daemon),
+
+        Commands::SaveComponent {
+            comp_type,
+            name,
+            activity,
+            project,
+            source_file,
+            auto_checkout,
+            strict,
+            vsc,
+            audit,
+            online_precheck,
+            no_cache,
+            check_tiv,
+            check_permissions,
+            no_dependents,
+            force,
+            json,
+        } => box_save_component(
+            ws_global_ref,
+            no_daemon,
+            comp_type,
+            name,
+            activity,
+            project,
+            source_file,
+            auto_checkout,
+            strict,
+            vsc,
+            audit,
+            online_precheck,
+            no_cache,
+            check_tiv,
+            check_permissions,
+            no_dependents,
+            force,
+            json,
+        ),
+
+        Commands::CheckinComponent {
+            comp_type,
+            name,
+            activity,
+            project,
+            comment,
+        } => box_checkin_component(ws_global_ref, no_daemon, comp_type, name, activity, project, comment),
+
+        Commands::PrepareEndActivity {
+            activity,
+            project,
+            skip_vsc,
+            json,
+        } => box_prepare_end_activity(ws_global_ref, no_daemon, activity, project, skip_vsc, json),
+
+        _ => box_scm_ops(cmd, ws_global_ref, no_daemon),
+    }
 }
 
 #[inline(never)]
 fn box_code_intel<'a>(
-    cmd: Commands,
+    cmd: CodeIntelCommands,
     ws_global_ref: Option<&'a Path>,
     no_daemon: bool,
 ) -> BoxedCmdFuture<'a> {
@@ -1266,42 +1444,205 @@ fn box_code_intel<'a>(
 }
 
 #[inline(never)]
+fn box_yaml_generators<'a>(
+    cmd: GenCommands,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_yaml_generators(cmd, ws_global_ref, no_daemon))
+}
+
+#[inline(never)]
+fn box_leaf_generators<'a>(
+    cmd: GenCommands,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    match cmd {
+        GenCommands::Label { code, description, context, language, height, length, keyword, activity, push } => {
+            box_label_cmd(ws_global_ref, no_daemon, code, description, context, language, height, length, keyword, activity, push)
+        }
+        GenCommands::Message { code, severity, language, text, description, activity, push } => {
+            box_message_cmd(ws_global_ref, no_daemon, code, severity, language, text, description, activity, push)
+        }
+        GenCommands::Question { code, domain, severity, default_answer, language, text, description, activity, push } => {
+            box_question_cmd(ws_global_ref, no_daemon, code, domain, severity, default_answer, language, text, description, activity, push)
+        }
+        GenCommands::Function { code, description, script_file, activity, push } => {
+            box_function_cmd(ws_global_ref, no_daemon, code, description, script_file, activity, push)
+        }
+        GenCommands::Additional { code, description, keyword1, keyword2, keyword3, content_file, activity, push } => {
+            box_additional_cmd(ws_global_ref, no_daemon, code, description, keyword1, keyword2, keyword3, content_file, activity, push)
+        }
+        GenCommands::Report { code, paper_width, description, script_file, activity, from_server, table, report_type, used_index, input_fields, push } => {
+            box_report_cmd(ws_global_ref, no_daemon, code, paper_width, description, script_file, activity, from_server, table, report_type, used_index, input_fields, push)
+        }
+        _ => unreachable!(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn box_label_cmd<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    code: String,
+    description: Option<String>,
+    context: Option<u8>,
+    language: Option<usize>,
+    height: Option<usize>,
+    length: Option<usize>,
+    keyword: Option<String>,
+    activity: String,
+    push: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_label_cmd(ws_global_ref, no_daemon, code, description, context, language, height, length, keyword, activity, push))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn box_message_cmd<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    code: String,
+    severity: String,
+    language: usize,
+    text: Option<String>,
+    description: Option<String>,
+    activity: String,
+    push: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_message_cmd(ws_global_ref, no_daemon, code, severity, language, text, description, activity, push))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn box_question_cmd<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    code: String,
+    domain: Option<String>,
+    severity: String,
+    default_answer: String,
+    language: usize,
+    text: Option<String>,
+    description: Option<String>,
+    activity: String,
+    push: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_question_cmd(ws_global_ref, no_daemon, code, domain, severity, default_answer, language, text, description, activity, push))
+}
+
+#[inline(never)]
+fn box_function_cmd<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    code: String,
+    description: Option<String>,
+    script_file: Option<String>,
+    activity: String,
+    push: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_function_cmd(ws_global_ref, no_daemon, code, description, script_file, activity, push))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn box_additional_cmd<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    code: String,
+    description: Option<String>,
+    keyword1: Option<String>,
+    keyword2: Option<String>,
+    keyword3: Option<String>,
+    content_file: Option<String>,
+    activity: String,
+    push: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_additional_cmd(ws_global_ref, no_daemon, code, description, keyword1, keyword2, keyword3, content_file, activity, push))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn box_report_cmd<'a>(
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+    code: String,
+    paper_width: String,
+    description: Option<String>,
+    script_file: Option<String>,
+    activity: String,
+    from_server: bool,
+    table: Option<String>,
+    report_type: String,
+    used_index: String,
+    input_fields: Vec<String>,
+    push: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_report_command(ws_global_ref, no_daemon, code, paper_width, description, script_file, activity, from_server, table, report_type, used_index, input_fields, push))
+}
+
+#[inline(never)]
 fn box_model_build<'a>(
-    cmd: Commands,
+    cmd: BuildCommands,
     ws_global_ref: Option<&'a Path>,
     no_daemon: bool,
 ) -> BoxedCmdFuture<'a> {
     Box::pin(exec_model_build(cmd, ws_global_ref, no_daemon))
 }
 
+#[allow(clippy::too_many_arguments)]
 #[inline(never)]
-fn box_local_tools<'a>(cmd: Commands) -> BoxedCmdFuture<'a> {
+fn box_deploy_test<'a>(
+    comp_type: String,
+    name: String,
+    activity: String,
+    mode: String,
+    dry_run: bool,
+    no_checkin: bool,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_deploy_test(
+        comp_type,
+        name,
+        activity,
+        mode,
+        dry_run,
+        no_checkin,
+        ws_global_ref,
+        no_daemon,
+    ))
+}
+
+#[inline(never)]
+fn box_vsc<'a>(
+    action: VscAction,
+    ws_global_ref: Option<&'a Path>,
+    no_daemon: bool,
+) -> BoxedCmdFuture<'a> {
+    Box::pin(exec_vsc(action, ws_global_ref, no_daemon))
+}
+
+#[inline(never)]
+fn box_local_tools<'a>(cmd: ToolsCommands) -> BoxedCmdFuture<'a> {
     Box::pin(exec_local_tools(cmd))
 }
 
 #[inline(never)]
 fn dispatch_command_boxed<'a>(
-    cmd: Commands,
+    cmd: Box<Commands>,
     ws_global_ref: Option<&'a Path>,
     global_workspace: Option<&'a str>,
     no_daemon: bool,
 ) -> BoxedCmdFuture<'a> {
-    match cmd {
-        Commands::Workspace { .. }
-        | Commands::Environments { .. }
-        | Commands::Login { .. }
-        | Commands::Connect { .. }
-        | Commands::Daemon { .. } => box_auth_env(cmd, ws_global_ref, global_workspace),
+    match *cmd {
+        Commands::Auth(a) => box_auth_env(a, ws_global_ref, global_workspace),
 
-        Commands::Project { .. }
-        | Commands::ProjectInfo { .. }
-        | Commands::Activity { .. }
-        | Commands::NewActivity { .. }
-        | Commands::OpenActivity { .. }
-        | Commands::CleanActivity { .. }
-        | Commands::MoveComponents { .. }
-        | Commands::CleanComponents { .. }
-        | Commands::Explorer { .. }
+        Commands::Proj(p) => box_project_activity(p, ws_global_ref, no_daemon),
+
+        Commands::Explorer { .. }
         | Commands::GetComponent { .. }
         | Commands::SyncReference { .. }
         | Commands::CloneComponent { .. }
@@ -1317,41 +1658,48 @@ fn dispatch_command_boxed<'a>(
         | Commands::PrepareEndActivity { .. }
         | Commands::SyncActivity { .. } => box_project_scm(cmd, ws_global_ref, no_daemon),
 
-        Commands::CompileSource { .. }
-        | Commands::SearchServer { .. }
-        | Commands::CallHierarchy { .. }
-        | Commands::OpenDeclaration { .. }
-        | Commands::RelatedComponents { .. }
-        | Commands::Revisions { .. }
-        | Commands::DiffComponent { .. }
-        | Commands::GenerateReportServer { .. } => box_code_intel(cmd, ws_global_ref, no_daemon),
+        Commands::CodeIntel(c) => box_code_intel(c, ws_global_ref, no_daemon),
 
-        Commands::Table { .. }
-        | Commands::Domain { .. }
-        | Commands::Session { .. }
-        | Commands::Library { .. }
-        | Commands::Menu { .. }
-        | Commands::Component { .. }
-        | Commands::Pipeline { .. }
-        | Commands::Label { .. }
-        | Commands::Message { .. }
-        | Commands::Question { .. }
-        | Commands::Function { .. }
-        | Commands::Additional { .. }
-        | Commands::Report { .. }
-        | Commands::Inject { .. }
-        | Commands::Extract { .. }
-        | Commands::CheckScript { .. }
-        | Commands::Validate { .. }
-        | Commands::SyncAdmin { .. }
-        | Commands::Diagnose { .. }
-        | Commands::Build { .. }
-        | Commands::NewExtension { .. }
-        | Commands::ImportExtension { .. }
-        | Commands::ExtensionHooks { .. }
-        | Commands::DeployTest { .. } => box_model_build(cmd, ws_global_ref, no_daemon),
+        Commands::Gen(g) => match g {
+            GenCommands::Table { .. }
+            | GenCommands::Domain { .. }
+            | GenCommands::Session { .. }
+            | GenCommands::Library { .. }
+            | GenCommands::Menu { .. }
+            | GenCommands::Component { .. }
+            | GenCommands::Pipeline { .. } => box_yaml_generators(g, ws_global_ref, no_daemon),
 
-        _ => box_local_tools(cmd),
+            GenCommands::Label { .. }
+            | GenCommands::Message { .. }
+            | GenCommands::Question { .. }
+            | GenCommands::Function { .. }
+            | GenCommands::Additional { .. }
+            | GenCommands::Report { .. } => box_leaf_generators(g, ws_global_ref, no_daemon),
+        },
+
+        Commands::BuildTools(b) => box_model_build(b, ws_global_ref, no_daemon),
+
+        Commands::DeployTest {
+            comp_type,
+            name,
+            activity,
+            mode,
+            dry_run,
+            no_checkin,
+        } => box_deploy_test(
+            comp_type,
+            name,
+            activity,
+            mode,
+            dry_run,
+            no_checkin,
+            ws_global_ref,
+            no_daemon,
+        ),
+
+        Commands::Tools(ToolsCommands::Vsc { action }) => box_vsc(action, ws_global_ref, no_daemon),
+
+        Commands::Tools(tc) => box_local_tools(tc),
     }
 }
 
@@ -1362,6 +1710,7 @@ pub async fn execute_command_with_workspace(
     Box::pin(execute_command_with_options(cmd, global_workspace, false)).await
 }
 
+#[inline(never)]
 pub async fn execute_command_with_options(
     cmd: Commands,
     global_workspace: Option<String>,
@@ -1369,17 +1718,17 @@ pub async fn execute_command_with_options(
 ) -> Result<(), DynErr> {
     let ws_global_path = resolve_ws_override_path(global_workspace.as_deref());
     let ws_global_ref = ws_global_path.as_deref();
-    dispatch_command_boxed(cmd, ws_global_ref, global_workspace.as_deref(), no_daemon).await
+    dispatch_command_boxed(Box::new(cmd), ws_global_ref, global_workspace.as_deref(), no_daemon).await
 }
 
 #[inline(never)]
 async fn exec_auth_env(
-    cmd: Commands,
+    cmd: AuthCommands,
     ws_global_ref: Option<&Path>,
     global_workspace: Option<&str>,
 ) -> Result<(), DynErr> {
     match cmd {
-        Commands::Workspace { list: _, activities } => {
+        AuthCommands::Workspace { list: _, activities } => {
             println!("=== Infor LN Customer Workspaces ===");
             let mut roots = Vec::new();
             if let Ok(ws_env) = std::env::var("LN_WORKSPACE") {
@@ -1424,7 +1773,7 @@ async fn exec_auth_env(
             }
         }
 
-        Commands::Environments { workspace_root } => {
+        AuthCommands::Environments { workspace_root } => {
             let ws_override = workspace_root.as_deref().map(Path::new).or(ws_global_ref);
             let ctx = WorkspaceContext::discover(ws_override, None)?;
             let settings_dir = ctx
@@ -1446,7 +1795,7 @@ async fn exec_auth_env(
             }
         }
 
-        Commands::Login {
+        AuthCommands::Login {
             ionapi,
             env_name,
             status,
@@ -1747,7 +2096,7 @@ async fn exec_auth_env(
             return Err(banner.into());
         }
 
-        Commands::Connect { ionapi, manual_auth: _ } => {
+        AuthCommands::Connect { ionapi, manual_auth: _ } => {
             let discovered_ctx = WorkspaceContext::discover(ws_global_ref, None).ok();
             let ws = if let Some(ref ctx) = discovered_ctx {
                 ctx.env_name.clone()
@@ -1813,7 +2162,7 @@ async fn exec_auth_env(
             println!("[SUCCESS] Imported .ionapi and synchronized preferences for workspace '{}'.", ws);
         }
 
-        Commands::Daemon {
+        AuthCommands::Daemon {
             start,
             foreground,
             status: _,
@@ -1883,19 +2232,18 @@ async fn exec_auth_env(
                 }
             }
         }
-        _ => unreachable!(),
     }
     Ok(())
 }
 
 #[inline(never)]
-async fn exec_project_scm(
-    cmd: Commands,
+async fn exec_project_activity_cmds(
+    cmd: ProjectCommands,
     ws_global_ref: Option<&Path>,
     no_daemon: bool,
 ) -> Result<(), DynErr> {
     match cmd {
-        Commands::Project { app, project } => {
+        ProjectCommands::Project { app, project } => {
             let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 if let Some(p) = project {
@@ -1927,7 +2275,7 @@ async fn exec_project_scm(
             res?;
         }
 
-        Commands::ProjectInfo { project } => {
+        ProjectCommands::ProjectInfo { project } => {
             let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 let det = get_software_project_details(&client, &project, None).await?;
@@ -1947,7 +2295,7 @@ async fn exec_project_scm(
             res?;
         }
 
-        Commands::Activity { project, activity } => {
+        ProjectCommands::Activity { project, activity } => {
             let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res: Result<(), DynErr> = async {
                 if let Some(act) = activity {
@@ -1973,7 +2321,7 @@ async fn exec_project_scm(
             res?;
         }
 
-        Commands::NewActivity { project, task, desc, user } => {
+        ProjectCommands::NewActivity { project, task, desc, user } => {
             if let Ok((ctx, client)) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await {
                 let opts = CreateActivityOptions {
                     description: desc.as_deref().unwrap_or(&task),
@@ -2004,7 +2352,7 @@ async fn exec_project_scm(
             }
         }
 
-        Commands::OpenActivity { project, task, no_sync_modified } => {
+        ProjectCommands::OpenActivity { project, task, no_sync_modified } => {
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res = open_remote_activity(
                 &client,
@@ -2022,7 +2370,7 @@ async fn exec_project_scm(
             );
         }
 
-        Commands::CleanActivity { project, task } => {
+        ProjectCommands::CleanActivity { project, task } => {
             let (_ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let res = clean_remote_activity(&client, &project, &task, None, false).await;
             let _ = client.disconnect_all().await;
@@ -2030,7 +2378,7 @@ async fn exec_project_scm(
             println!("[SUCCESS] Cleaned activity '{}' under project '{}' (result={}).", task, project, ok);
         }
 
-        Commands::MoveComponents { source_activity, target_task, components } => {
+        ProjectCommands::MoveComponents { source_activity, target_task, components } => {
             let act_dir = PathBuf::from(&source_activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_dir)).await?;
             let (src_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&source_activity), None);
@@ -2065,7 +2413,7 @@ async fn exec_project_scm(
             res?;
         }
 
-        Commands::CleanComponents { activity, components } => {
+        ProjectCommands::CleanComponents { activity, components } => {
             let act_path = PathBuf::from(&activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, _, _) = resolve_activity_path(&ctx, Some(&activity), None);
@@ -2076,7 +2424,17 @@ async fn exec_project_scm(
             let clean_res = res?;
             println!("[SUCCESS] Cleaned {} component(s) from '{}' (ok={}).", clean_res.cleaned_components, dir.display(), clean_res.success);
         }
+    }
+    Ok(())
+}
 
+#[inline(never)]
+async fn exec_explorer_get_cmds(
+    cmd: Commands,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    match cmd {
         Commands::Explorer { comp_type, filter, project } => {
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, None, project.as_deref());
@@ -2240,7 +2598,18 @@ async fn exec_project_scm(
                 println!("[SUCCESS] Cloned offline {}:{} -> {}:{} at {:?}", source_type, source_name, source_type, target_name, out_path);
             }
         }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
 
+#[inline(never)]
+async fn exec_scm_ops_cmds(
+    cmd: Commands,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    match cmd {
         Commands::CheckoutComponent { comp_type, name, activity, project, comment: _ } => {
             if comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name) {
                 return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-Out is blocked.".into());
@@ -2347,132 +2716,6 @@ async fn exec_project_scm(
             }
         }
 
-        Commands::SaveComponent {
-            comp_type,
-            name,
-            activity,
-            project,
-            source_file,
-            auto_checkout,
-            strict,
-            vsc,
-            audit,
-            online_precheck,
-            no_cache,
-            check_tiv,
-            check_permissions,
-            no_dependents,
-            force,
-            json: is_json,
-        } => {
-            if comp_type.eq_ignore_ascii_case("extension")
-                || matches!(comp_type.to_ascii_lowercase().as_str(), "ess" | "est" | "esb" | "esm" | "esr")
-                || is_extension_component(&name)
-            {
-                return Err(format!(
-                    "[GET_ONLY_EXTENSION] Extension Modeler Rule (ADR 0006): '{name}' cannot be saved or checked out via LN Studio SCM. Use LN UI session ttext1500m000 (Agent Guide-and-Paste Protocol)."
-                ).into());
-            }
-            let source_code = if let Some(ref sf) = source_file {
-                Some(std::fs::read_to_string(sf)?)
-            } else {
-                None
-            };
-            let act_hint = activity.as_deref().map(PathBuf::from);
-            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
-            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
-            let dir = act_opt.or(act_hint).ok_or_else(|| {
-                "Could not infer activity directory; pass --activity <path_or_name>".to_string()
-            })?;
-            let opts = SaveComponentOptions {
-                comp_type: comp_type.clone(),
-                comp_name: name.clone(),
-                source_code,
-                auto_checkout,
-                strict,
-                vsc,
-                audit,
-                online_precheck,
-                no_cache,
-                check_tiv,
-                check_permissions,
-                no_dependents,
-                force,
-            };
-            let res = Box::pin(save_component(&client, &dir, &proj_name, &opts)).await;
-            let _ = client.disconnect_all().await;
-            let sr = res?;
-            if is_json {
-                println!("{}", serde_json::to_string_pretty(&sr)?);
-            } else {
-                println!(
-                    "[{}] Saved {}:{} (batchNr={}, compiled={}, errors={}, warnings={}, markers_synced={})",
-                    if sr.success { "SUCCESS" } else { "FAILED" },
-                    sr.comp_type,
-                    sr.component,
-                    sr.editor_save_batch_nr,
-                    sr.compiled,
-                    sr.errors_count,
-                    sr.warnings_count,
-                    sr.markers_synced
-                );
-                if let Some(ref notice) = sr.markers_notice {
-                    println!("  [NOTICE] {notice}");
-                }
-                if let Some(ref rptdbg) = sr.report_debug_script_path {
-                    println!("  [RPTDSRC] {rptdbg}");
-                }
-                if let Some(ref cr) = sr.compile_result {
-                    if !cr.root_file_name.is_empty() || !cr.bic_command.is_empty() {
-                        println!(
-                            "  [BUILD] root='{}', suppressed={}, bic='{}'",
-                            cr.root_file_name, cr.suppressed_warnings, cr.bic_command
-                        );
-                    }
-                    for d in &cr.diagnostics {
-                        println!("  {}", format_compile_diagnostic_line(d));
-                    }
-                }
-                for dep in &sr.dependent_compiles {
-                    println!(
-                        "  [DEPENDENT] {}:{} (success={}, errors={}, warnings={})",
-                        dep.comp_type,
-                        dep.component,
-                        dep.success,
-                        dep.errors.len(),
-                        dep.warnings.len()
-                    );
-                    for d in dep.errors.iter().chain(dep.warnings.iter()) {
-                        println!("    {}", format_compile_diagnostic_line(d));
-                    }
-                }
-                if let Some(ref vr) = sr.vsc_result {
-                    println!(
-                        "  [VSC] passed={} code='{}' warnings={}",
-                        vr.passed, vr.verification_code, vr.warnings.len()
-                    );
-                }
-            }
-            if !sr.success {
-                return Err(sr.message.into());
-            }
-        }
-
-        Commands::CheckinComponent { comp_type, name, activity, project, comment } => {
-            if comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name) {
-                return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-In is blocked.".into());
-            }
-            let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
-            let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
-            let dir = act_opt.unwrap_or(act_path);
-            let cmt = comment.as_deref().unwrap_or("Checked in by skill-ln");
-            let res = checkin_component(&client, &comp_type, &name, &dir, &proj_name, cmt, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
-            let receipt = res?;
-            println!("[SUCCESS] Checked in {}:{} from '{}' (version={}).", comp_type, name, dir.display(), receipt.version_id);
-        }
-
         Commands::CheckoutActivity { activity, project } => {
             let act_path = PathBuf::from(&activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
@@ -2509,21 +2752,6 @@ async fn exec_project_scm(
             ).into());
         }
 
-        Commands::PrepareEndActivity { activity, project, skip_vsc, json } => {
-            let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
-            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
-            let dir = act_opt.unwrap_or(act_path);
-            let res = prepare_end_activity(&client, &dir, &proj_name, skip_vsc).await;
-            let _ = client.disconnect_all().await;
-            let prep = res?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&prep)?);
-            } else {
-                println!("{}", prep.commit_summary);
-            }
-        }
-
         Commands::SyncActivity { activity, project, json } => {
             let act_hint = activity.as_deref().map(PathBuf::from);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_hint.as_deref()).await?;
@@ -2555,14 +2783,189 @@ async fn exec_project_scm(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_save_component_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    comp_type: String,
+    name: String,
+    activity: Option<String>,
+    project: Option<String>,
+    source_file: Option<String>,
+    auto_checkout: bool,
+    strict: bool,
+    vsc: bool,
+    audit: bool,
+    online_precheck: bool,
+    no_cache: bool,
+    check_tiv: bool,
+    check_permissions: bool,
+    no_dependents: bool,
+    force: bool,
+    is_json: bool,
+) -> Result<(), DynErr> {
+    if comp_type.eq_ignore_ascii_case("extension")
+        || matches!(comp_type.to_ascii_lowercase().as_str(), "ess" | "est" | "esb" | "esm" | "esr")
+        || is_extension_component(&name)
+    {
+        return Err(format!(
+            "[GET_ONLY_EXTENSION] Extension Modeler Rule (ADR 0006): '{name}' cannot be saved or checked out via LN Studio SCM. Use LN UI session ttext1500m000 (Agent Guide-and-Paste Protocol)."
+        ).into());
+    }
+    let source_code = if let Some(ref sf) = source_file {
+        Some(std::fs::read_to_string(sf)?)
+    } else {
+        None
+    };
+    let act_hint = activity.as_deref().map(PathBuf::from);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, act_hint.as_deref()).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+    let dir = act_opt.or(act_hint).ok_or_else(|| {
+        "Could not infer activity directory; pass --activity <path_or_name>".to_string()
+    })?;
+    let opts = SaveComponentOptions {
+        comp_type: comp_type.clone(),
+        comp_name: name.clone(),
+        source_code,
+        auto_checkout,
+        strict,
+        vsc,
+        audit,
+        online_precheck,
+        no_cache,
+        check_tiv,
+        check_permissions,
+        no_dependents,
+        force,
+    };
+    let res = Box::pin(save_component(&client, &dir, &proj_name, &opts)).await;
+    let _ = client.disconnect_all().await;
+    let sr = res?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&sr)?);
+    } else {
+        println!(
+            "[{}] Saved {}:{} (batchNr={}, compiled={}, errors={}, warnings={}, markers_synced={})",
+            if sr.success { "SUCCESS" } else { "FAILED" },
+            sr.comp_type,
+            sr.component,
+            sr.editor_save_batch_nr,
+            sr.compiled,
+            sr.errors_count,
+            sr.warnings_count,
+            sr.markers_synced
+        );
+        if let Some(ref notice) = sr.markers_notice {
+            println!("  [NOTICE] {notice}");
+        }
+        if let Some(ref rptdbg) = sr.report_debug_script_path {
+            println!("  [RPTDSRC] {rptdbg}");
+        }
+        if let Some(ref cr) = sr.compile_result {
+            if !cr.root_file_name.is_empty() || !cr.bic_command.is_empty() {
+                println!(
+                    "  [BUILD] root='{}', suppressed={}, bic='{}'",
+                    cr.root_file_name, cr.suppressed_warnings, cr.bic_command
+                );
+            }
+            for d in &cr.diagnostics {
+                println!("  {}", format_compile_diagnostic_line(d));
+            }
+        }
+        for dep in &sr.dependent_compiles {
+            println!(
+                "  [DEPENDENT] {}:{} (success={}, errors={}, warnings={})",
+                dep.comp_type,
+                dep.component,
+                dep.success,
+                dep.errors.len(),
+                dep.warnings.len()
+            );
+            for d in dep.errors.iter().chain(dep.warnings.iter()) {
+                println!("    {}", format_compile_diagnostic_line(d));
+            }
+        }
+        if let Some(ref vr) = sr.vsc_result {
+            println!(
+                "  [VSC] passed={} code='{}' warnings={}",
+                vr.passed, vr.verification_code, vr.warnings.len()
+            );
+        }
+    }
+    if !sr.success {
+        return Err(sr.message.into());
+    }
+    Ok(())
+}
+
+#[inline(never)]
+async fn exec_checkin_component_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    comp_type: String,
+    name: String,
+    activity: String,
+    project: Option<String>,
+    comment: Option<String>,
+) -> Result<(), DynErr> {
+    if comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name) {
+        return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-In is blocked.".into());
+    }
+    let act_path = PathBuf::from(&activity);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&act_path)).await?;
+    let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
+    let dir = act_opt.unwrap_or(act_path);
+    let cmt = comment.as_deref().unwrap_or("Checked in by skill-ln");
+    let res = checkin_component(&client, &comp_type, &name, &dir, &proj_name, cmt, None, Some(&dev_cp)).await;
+    let _ = client.disconnect_all().await;
+    let receipt = res?;
+    println!("[SUCCESS] Checked in {}:{} from '{}' (version={}).", comp_type, name, dir.display(), receipt.version_id);
+    Ok(())
+}
+
+#[inline(never)]
+async fn exec_prepare_end_activity_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    activity: String,
+    project: Option<String>,
+    skip_vsc: bool,
+    json: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&act_path)).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
+    let dir = act_opt.unwrap_or(act_path);
+    let res = prepare_end_activity(&client, &dir, &proj_name, skip_vsc).await;
+    let _ = client.disconnect_all().await;
+    let prep = res?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&prep)?);
+    } else {
+        println!("{}", prep.commit_summary);
+        for vr in &prep.validation_results {
+            println!(
+                "  [{}] {}:{} ({}): {}",
+                vr.message_type.to_uppercase(),
+                vr.component_type,
+                vr.component_code,
+                vr.software_project,
+                vr.message
+            );
+        }
+    }
+    Ok(())
+}
+
 #[inline(never)]
 async fn exec_code_intel(
-    cmd: Commands,
+    cmd: CodeIntelCommands,
     ws_global_ref: Option<&Path>,
     no_daemon: bool,
 ) -> Result<(), DynErr> {
     match cmd {
-        Commands::CompileSource { package, source_file, code, flags, activity, project, json: is_json } => {
+        CodeIntelCommands::CompileSource { package, source_file, code, flags, activity, project, json: is_json } => {
             let src = if let Some(c) = code {
                 c
             } else if let Some(sf) = source_file {
@@ -2594,7 +2997,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::SearchServer { pattern, package } => {
+        CodeIntelCommands::SearchServer { pattern, package } => {
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = search_server_pattern(&client, &pattern, package.as_deref().unwrap_or(""), &proj_name, act_opt.as_deref()).await;
@@ -2606,7 +3009,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::CallHierarchy { source_file, function, mode } => {
+        CodeIntelCommands::CallHierarchy { source_file, function, mode } => {
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = get_call_hierarchy(&client, &source_file, &function, &mode, &proj_name, act_opt.as_deref()).await;
@@ -2618,7 +3021,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::OpenDeclaration { comp, comp_type, function } => {
+        CodeIntelCommands::OpenDeclaration { comp, comp_type, function } => {
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let res = open_declaration(&client, &comp, &comp_type, &function, "script", &proj_name, act_opt.as_deref()).await;
@@ -2628,7 +3031,7 @@ async fn exec_code_intel(
             println!("  Function: {} -> {}:{} line {}", decl.function, decl.component_type, decl.component_code, decl.line_number);
         }
 
-        Commands::RelatedComponents { package, source_file, code } => {
+        CodeIntelCommands::RelatedComponents { package, source_file, code } => {
             let src = if let Some(c) = code {
                 c
             } else if let Some(sf) = source_file {
@@ -2647,7 +3050,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::Revisions { comp_type, name, version } => {
+        CodeIntelCommands::Revisions { comp_type, name, version } => {
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, None).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, None, None);
             let ver = version.as_deref().unwrap_or("B61O_a_ext");
@@ -2660,7 +3063,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::DiffComponent { comp_type, name, activity, revision, json: is_json } => {
+        CodeIntelCommands::DiffComponent { comp_type, name, activity, revision, json: is_json } => {
             let act_path = PathBuf::from(&activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
@@ -2691,7 +3094,7 @@ async fn exec_code_intel(
             }
         }
 
-        Commands::GenerateReportServer { code, table, paper_width, report_type, activity } => {
+        CodeIntelCommands::GenerateReportServer { code, table, paper_width, report_type, activity } => {
             let act_opt_p = activity.as_deref().map(Path::new);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, act_opt_p).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), None);
@@ -2714,43 +3117,42 @@ async fn exec_code_intel(
             let gen = res?;
             println!("[SUCCESS] Generated report '{}' at {:?} (ok={}).", gen.report_name, gen.output_file, gen.success);
         }
-        _ => unreachable!(),
     }
     Ok(())
 }
 
 #[inline(never)]
-async fn exec_model_build(
-    cmd: Commands,
+async fn exec_yaml_generators(
+    cmd: GenCommands,
     ws_global_ref: Option<&Path>,
     no_daemon: bool,
 ) -> Result<(), DynErr> {
     match cmd {
-        Commands::Table { spec, output_dir, dry_run, push } => {
+        GenCommands::Table { spec, output_dir, dry_run, push } => {
             run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Table component generation").await?;
         }
 
-        Commands::Domain { spec, output_dir, dry_run, push } => {
+        GenCommands::Domain { spec, output_dir, dry_run, push } => {
             run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Domain component generation").await?;
         }
 
-        Commands::Session { spec, output_dir, dry_run, push } => {
+        GenCommands::Session { spec, output_dir, dry_run, push } => {
             run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Session component generation").await?;
         }
 
-        Commands::Library { spec, output_dir, dry_run, push } => {
+        GenCommands::Library { spec, output_dir, dry_run, push } => {
             run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Library component generation").await?;
         }
 
-        Commands::Menu { spec, output_dir, dry_run, push } => {
+        GenCommands::Menu { spec, output_dir, dry_run, push } => {
             run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Menu component generation").await?;
         }
 
-        Commands::Component { spec, output_dir, dry_run, push } => {
+        GenCommands::Component { spec, output_dir, dry_run, push } => {
             run_yaml_generator_command(ws_global_ref, no_daemon, &spec, output_dir, dry_run, push, "Full schema component generation").await?;
         }
 
-        Commands::Pipeline { spec, output_dir, auto_fix, skip_build } => {
+        GenCommands::Pipeline { spec, output_dir, auto_fix, skip_build } => {
             let yaml_content = std::fs::read_to_string(&spec)?;
             let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
 
@@ -2830,279 +3232,321 @@ async fn exec_model_build(
                 compiled_count
             );
         }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
 
-        Commands::Label {
-            code,
-            description,
-            context,
-            language,
-            height,
-            length,
-            keyword,
-            activity,
-            push,
-        } => {
-            let act_path = PathBuf::from(&activity);
-            let (app, ver) = infer_app_and_version(&act_path);
-            let spec = LabelSpec {
-                name: code.clone(),
-                description: description.unwrap_or_else(|| code.clone()),
-                length,
-                context,
-                language,
-                height,
-                keyword,
-                variants: Vec::new(),
-                version_id: Some(ver.clone()),
-                application: Some(app.clone()),
-            };
-            let xml = generate_label_xml_from_spec(&spec, &ver, &app, None);
-            let saved = write_generated_tde_file(&act_path, "label", &code, ".lbl", &xml)?;
-            println!("[SUCCESS] Generated label Single-XML at: {:?}", saved);
-            if push {
-                let (receipts, _) = validate_and_push_components(
-                    ws_global_ref,
-                    no_daemon,
-                    None,
-                    &act_path,
-                    vec![("label".to_string(), code.clone(), saved)],
-                    false,
-                )
-                .await?;
-                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-            }
+#[inline(never)]
+async fn maybe_push_single_component(
+    push: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    act_path: &Path,
+    comp_type: &str,
+    code: String,
+    saved: PathBuf,
+) -> Result<(), DynErr> {
+    if push {
+        let (receipts, _) = Box::pin(validate_and_push_components(
+            ws_global_ref,
+            no_daemon,
+            None,
+            act_path,
+            vec![(comp_type.to_string(), code, saved)],
+            false,
+        ))
+        .await?;
+        println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_report_from_server(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    paper_width: String,
+    description: Option<String>,
+    activity: String,
+    table: Option<String>,
+    report_type: String,
+    used_index: String,
+    input_fields: Vec<String>,
+    push: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (_app, ver) = infer_app_and_version(&act_path);
+    let tbl = table.ok_or("--table is required when using --from-server")?;
+    let desc = description.unwrap_or_else(|| code.clone());
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&act_path)).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
+    let dir = act_opt.unwrap_or_else(|| act_path.clone());
+    let fields_opt = (!input_fields.is_empty()).then_some(input_fields.as_slice());
+    let res = generate_report_on_server(
+        &client,
+        &code,
+        &tbl,
+        &ver,
+        &desc,
+        &paper_width,
+        &report_type,
+        &used_index,
+        fields_opt,
+        true,
+        &proj_name,
+        Some(&dir),
+    )
+    .await;
+    let _ = client.disconnect_all().await;
+    let gen = res?;
+    if !gen.success {
+        return Err(format!("DR_Report.Generate failed for '{}': {}", code, gen.raw_response).into());
+    }
+    println!("[SUCCESS] Generated report '{}' from server at {:?} (ok={}).", gen.report_name, gen.output_file, gen.success);
+    if push {
+        if let Some(out_p) = gen.output_file.map(PathBuf::from) {
+            Box::pin(maybe_push_single_component(true, ws_global_ref, no_daemon, &dir, "report", code, out_p)).await?;
         }
+    }
+    Ok(())
+}
 
-        Commands::Message { code, severity, language, text, description, activity, push } => {
-            let act_path = PathBuf::from(&activity);
-            let (app, ver) = infer_app_and_version(&act_path);
-            let spec = MessageSpec {
-                code: code.clone(),
-                description: description.or_else(|| text.clone()).or_else(|| Some(code.clone())),
-                version_id: Some(ver.clone()),
-                application: Some(app.clone()),
-                severity,
-                text,
-                language,
-            };
-            let xml = generate_message_xml(&spec, &app, &ver);
-            let saved = write_generated_tde_file(&act_path, "message", &code, ".msg", &xml)?;
-            println!("[SUCCESS] Generated message Single-XML at: {:?}", saved);
-            if push {
-                let (receipts, _) = validate_and_push_components(
-                    ws_global_ref,
-                    no_daemon,
-                    None,
-                    &act_path,
-                    vec![("message".to_string(), code.clone(), saved)],
-                    false,
-                )
-                .await?;
-                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-            }
-        }
-
-        Commands::Question { code, domain, severity, default_answer, language, text, description, activity, push } => {
-            let act_path = PathBuf::from(&activity);
-            let (app, ver) = infer_app_and_version(&act_path);
-            let spec = QuestionSpec {
-                code: code.clone(),
-                description: description.or_else(|| text.clone()).or_else(|| Some(code.clone())),
-                version_id: Some(ver.clone()),
-                application: Some(app.clone()),
-                severity,
-                domain: domain.unwrap_or_else(|| "tcyesno".to_string()),
-                default_answer,
-                text,
-                language,
-            };
-            let xml = generate_question_xml(&spec, &app, &ver);
-            let saved = write_generated_tde_file(&act_path, "question", &code, ".qst", &xml)?;
-            println!("[SUCCESS] Generated question Single-XML at: {:?}", saved);
-            if push {
-                let (receipts, _) = validate_and_push_components(
-                    ws_global_ref,
-                    no_daemon,
-                    None,
-                    &act_path,
-                    vec![("question".to_string(), code.clone(), saved)],
-                    false,
-                )
-                .await?;
-                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-            }
-        }
-
-        Commands::Function { code, description, script_file, activity, push } => {
-            let act_path = PathBuf::from(&activity);
-            let (app, ver) = infer_app_and_version(&act_path);
-            let script = match script_file {
-                Some(p) => Some(std::fs::read_to_string(&p)?),
-                None => None,
-            };
-            let spec = FunctionSpec {
-                code: code.clone(),
-                description: description.or_else(|| Some(code.clone())),
-                version_id: Some(ver.clone()),
-                application: Some(app.clone()),
-                script,
-            };
-            let xml = generate_function_xml(&spec, &app, &ver);
-            let saved = write_generated_tde_file(&act_path, "function", &code, ".fnc", &xml)?;
-            println!("[SUCCESS] Generated include function Single-XML at: {:?}", saved);
-            if push {
-                let (receipts, _) = validate_and_push_components(
-                    ws_global_ref,
-                    no_daemon,
-                    None,
-                    &act_path,
-                    vec![("function".to_string(), code.clone(), saved)],
-                    false,
-                )
-                .await?;
-                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-            }
-        }
-
-        Commands::Additional {
-            code,
-            description,
-            keyword1,
-            keyword2,
-            keyword3,
-            content_file,
-            activity,
-            push,
-        } => {
-            let act_path = PathBuf::from(&activity);
-            let (app, ver) = infer_app_and_version(&act_path);
-            let content = match content_file {
-                Some(p) => Some(std::fs::read_to_string(&p)?),
-                None => None,
-            };
-            let spec = AdditionalFileSpec {
-                code: code.clone(),
-                description: description.or_else(|| Some(code.clone())),
-                version_id: Some(ver.clone()),
-                application: Some(app.clone()),
-                content,
-                keyword1,
-                keyword2,
-                keyword3,
-            };
-            let xml = generate_additional_xml(&spec, &app, &ver);
-            let saved = write_generated_tde_file(&act_path, "additional", &code, ".add", &xml)?;
-            println!("[SUCCESS] Generated additional file Single-XML at: {:?}", saved);
-            if push {
-                let (receipts, _) = validate_and_push_components(
-                    ws_global_ref,
-                    no_daemon,
-                    None,
-                    &act_path,
-                    vec![("additional".to_string(), code.clone(), saved)],
-                    false,
-                )
-                .await?;
-                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-            }
-        }
-
-        Commands::Report {
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_report_command(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    paper_width: String,
+    description: Option<String>,
+    script_file: Option<String>,
+    activity: String,
+    from_server: bool,
+    table: Option<String>,
+    report_type: String,
+    used_index: String,
+    input_fields: Vec<String>,
+    push: bool,
+) -> Result<(), DynErr> {
+    if from_server {
+        return Box::pin(exec_report_from_server(
+            ws_global_ref,
+            no_daemon,
             code,
             paper_width,
             description,
-            script_file,
             activity,
-            from_server,
             table,
             report_type,
             used_index,
             input_fields,
             push,
-        } => {
-            let act_path = PathBuf::from(&activity);
-            let (app, ver) = infer_app_and_version(&act_path);
-            if from_server {
-                let tbl = table.ok_or("--table is required when using --from-server")?;
-                let desc = description.unwrap_or_else(|| code.clone());
-                let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&act_path)).await?;
-                let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
-                let dir = act_opt.unwrap_or_else(|| act_path.clone());
-                let fields_opt = (!input_fields.is_empty()).then_some(input_fields.as_slice());
-                let res = generate_report_on_server(
-                    &client,
-                    &code,
-                    &tbl,
-                    &ver,
-                    &desc,
-                    &paper_width,
-                    &report_type,
-                    &used_index,
-                    fields_opt,
-                    true,
-                    &proj_name,
-                    Some(&dir),
-                )
-                .await;
-                let _ = client.disconnect_all().await;
-                let gen = res?;
-                if !gen.success {
-                    return Err(format!("DR_Report.Generate failed for '{}': {}", code, gen.raw_response).into());
-                }
-                println!("[SUCCESS] Generated report '{}' from server at {:?} (ok={}).", gen.report_name, gen.output_file, gen.success);
-                if push {
-                    if let Some(out_p) = gen.output_file.map(PathBuf::from) {
-                        let (receipts, _) = validate_and_push_components(
-                            ws_global_ref,
-                            no_daemon,
-                            None,
-                            &dir,
-                            vec![("report".to_string(), code.clone(), out_p)],
-                            false,
-                        )
-                        .await?;
-                        println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-                    }
-                }
-            } else {
-                let width = paper_width.parse::<usize>().unwrap_or(132);
-                let script = match script_file {
-                    Some(p) => Some(std::fs::read_to_string(&p)?),
-                    None => None,
-                };
-                let spec = ReportSpec {
-                    code: code.clone(),
-                    description: description.or_else(|| Some(code.clone())),
-                    version_id: Some(ver.clone()),
-                    application: Some(app.clone()),
-                    paper_width: width,
-                    input_fields: Vec::new(),
-                    layouts: Vec::new(),
-                    script,
-                };
-                let xml = generate_report_xml(&spec, &app, &ver, None);
-                let saved = write_generated_tde_file(&act_path, "report", &code, ".rpt", &xml)?;
-                println!("[SUCCESS] Generated report Single-XML at: {:?}", saved);
-                if push {
-                    let (receipts, _) = validate_and_push_components(
-                        ws_global_ref,
-                        no_daemon,
-                        None,
-                        &act_path,
-                        vec![("report".to_string(), code.clone(), saved)],
-                        false,
-                    )
-                    .await?;
-                    println!("[SUCCESS] Pushed {} component(s).", receipts.len());
-                }
-            }
-        }
+        ))
+        .await;
+    }
+    let act_path = PathBuf::from(&activity);
+    let (app, ver) = infer_app_and_version(&act_path);
+    let width = paper_width.parse::<usize>().unwrap_or(132);
+    let script = match script_file {
+        Some(p) => Some(std::fs::read_to_string(&p)?),
+        None => None,
+    };
+    let spec = ReportSpec {
+        code: code.clone(),
+        description: description.or_else(|| Some(code.clone())),
+        version_id: Some(ver.clone()),
+        application: Some(app.clone()),
+        paper_width: width,
+        input_fields: Vec::new(),
+        layouts: Vec::new(),
+        script,
+    };
+    let xml = generate_report_xml(&spec, &app, &ver, None);
+    let saved = write_generated_tde_file(&act_path, "report", &code, ".rpt", &xml)?;
+    println!("[SUCCESS] Generated report Single-XML at: {:?}", saved);
+    Box::pin(maybe_push_single_component(push, ws_global_ref, no_daemon, &act_path, "report", code, saved)).await
+}
 
-        Commands::Inject { source, target, force } => {
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_label_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    description: Option<String>,
+    context: Option<u8>,
+    language: Option<usize>,
+    height: Option<usize>,
+    length: Option<usize>,
+    keyword: Option<String>,
+    activity: String,
+    push: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (app, ver) = infer_app_and_version(&act_path);
+    let spec = LabelSpec {
+        name: code.clone(),
+        description: description.unwrap_or_else(|| code.clone()),
+        length,
+        context,
+        language,
+        height,
+        keyword,
+        variants: Vec::new(),
+        version_id: Some(ver.clone()),
+        application: Some(app.clone()),
+    };
+    let xml = generate_label_xml_from_spec(&spec, &ver, &app, None);
+    let saved = write_generated_tde_file(&act_path, "label", &code, ".lbl", &xml)?;
+    println!("[SUCCESS] Generated label Single-XML at: {:?}", saved);
+    maybe_push_single_component(push, ws_global_ref, no_daemon, &act_path, "label", code, saved).await
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_message_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    severity: String,
+    language: usize,
+    text: Option<String>,
+    description: Option<String>,
+    activity: String,
+    push: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (app, ver) = infer_app_and_version(&act_path);
+    let spec = MessageSpec {
+        code: code.clone(),
+        description: description.or_else(|| text.clone()).or_else(|| Some(code.clone())),
+        version_id: Some(ver.clone()),
+        application: Some(app.clone()),
+        severity,
+        text,
+        language,
+    };
+    let xml = generate_message_xml(&spec, &app, &ver);
+    let saved = write_generated_tde_file(&act_path, "message", &code, ".msg", &xml)?;
+    println!("[SUCCESS] Generated message Single-XML at: {:?}", saved);
+    maybe_push_single_component(push, ws_global_ref, no_daemon, &act_path, "message", code, saved).await
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_question_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    domain: Option<String>,
+    severity: String,
+    default_answer: String,
+    language: usize,
+    text: Option<String>,
+    description: Option<String>,
+    activity: String,
+    push: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (app, ver) = infer_app_and_version(&act_path);
+    let spec = QuestionSpec {
+        code: code.clone(),
+        description: description.or_else(|| text.clone()).or_else(|| Some(code.clone())),
+        version_id: Some(ver.clone()),
+        application: Some(app.clone()),
+        severity,
+        domain: domain.unwrap_or_else(|| "tcyesno".to_string()),
+        default_answer,
+        text,
+        language,
+    };
+    let xml = generate_question_xml(&spec, &app, &ver);
+    let saved = write_generated_tde_file(&act_path, "question", &code, ".qst", &xml)?;
+    println!("[SUCCESS] Generated question Single-XML at: {:?}", saved);
+    maybe_push_single_component(push, ws_global_ref, no_daemon, &act_path, "question", code, saved).await
+}
+
+#[inline(never)]
+async fn exec_function_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    description: Option<String>,
+    script_file: Option<String>,
+    activity: String,
+    push: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (app, ver) = infer_app_and_version(&act_path);
+    let script = match script_file {
+        Some(p) => Some(std::fs::read_to_string(&p)?),
+        None => None,
+    };
+    let spec = FunctionSpec {
+        code: code.clone(),
+        description: description.or_else(|| Some(code.clone())),
+        version_id: Some(ver.clone()),
+        application: Some(app.clone()),
+        script,
+    };
+    let xml = generate_function_xml(&spec, &app, &ver);
+    let saved = write_generated_tde_file(&act_path, "function", &code, ".fnc", &xml)?;
+    println!("[SUCCESS] Generated include function Single-XML at: {:?}", saved);
+    maybe_push_single_component(push, ws_global_ref, no_daemon, &act_path, "function", code, saved).await
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_additional_cmd(
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+    code: String,
+    description: Option<String>,
+    keyword1: Option<String>,
+    keyword2: Option<String>,
+    keyword3: Option<String>,
+    content_file: Option<String>,
+    activity: String,
+    push: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (app, ver) = infer_app_and_version(&act_path);
+    let content = match content_file {
+        Some(p) => Some(std::fs::read_to_string(&p)?),
+        None => None,
+    };
+    let spec = AdditionalFileSpec {
+        code: code.clone(),
+        description: description.or_else(|| Some(code.clone())),
+        version_id: Some(ver.clone()),
+        application: Some(app.clone()),
+        content,
+        keyword1,
+        keyword2,
+        keyword3,
+    };
+    let xml = generate_additional_xml(&spec, &app, &ver);
+    let saved = write_generated_tde_file(&act_path, "additional", &code, ".add", &xml)?;
+    println!("[SUCCESS] Generated additional file Single-XML at: {:?}", saved);
+    maybe_push_single_component(push, ws_global_ref, no_daemon, &act_path, "additional", code, saved).await
+}
+
+#[inline(never)]
+async fn exec_model_build(
+    cmd: BuildCommands,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    match cmd {
+
+        BuildCommands::Inject { source, target, force } => {
             handle_inject(&source, &target, force)?;
         }
 
-        Commands::Extract { source, output } => {
+        BuildCommands::Extract { source, output } => {
             let xml = std::fs::read_to_string(&source)?;
             let script = ln_model::extract_script(&xml)
                 .ok_or("No <expression> script found in XML")?;
@@ -3110,7 +3554,7 @@ async fn exec_model_build(
             println!("[SUCCESS] Extracted 4GL script from '{}' into '{}'.", source, output);
         }
 
-        Commands::CheckScript { file_path, strict: _, json: is_json } => {
+        BuildCommands::CheckScript { file_path, strict: _, json: is_json } => {
             let p = PathBuf::from(&file_path);
             let diags = ln_linter::Auditor4GL::new().audit_path(&p, None)?;
 
@@ -3125,7 +3569,7 @@ async fn exec_model_build(
             }
         }
 
-        Commands::Validate {
+        BuildCommands::Validate {
             activity_path,
             strict,
             fix,
@@ -3195,7 +3639,7 @@ async fn exec_model_build(
             }
         }
 
-        Commands::SyncAdmin { activity, prune } => {
+        BuildCommands::SyncAdmin { activity, prune } => {
             let act_path = PathBuf::from(&activity);
             let res = ln_scm::scm_engine::sync_admin_with_options(&act_path, prune)?;
             println!(
@@ -3208,7 +3652,7 @@ async fn exec_model_build(
             );
         }
 
-        Commands::Diagnose { activity, errors_only } => {
+        BuildCommands::Diagnose { activity, errors_only } => {
             let act_path = PathBuf::from(&activity);
             let mut markers_path = act_path.join(".markers");
             if !markers_path.exists() {
@@ -3250,7 +3694,7 @@ async fn exec_model_build(
             }
         }
 
-        Commands::Build { activity, ui_bridge: _ } => {
+        BuildCommands::Build { activity, ui_bridge: _ } => {
             let act_path = PathBuf::from(&activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
@@ -3281,64 +3725,244 @@ async fn exec_model_build(
             res?;
         }
 
-        Commands::NewExtension { comp_type, target, output } => {
+        BuildCommands::NewExtension { comp_type, target, output } => {
             let out_p = output.as_deref().map(Path::new);
             let saved = ln_scm::extension::new_extension(&comp_type, &target, out_p, "Skill_LN", None)?;
             println!("[SUCCESS] Scaffolded extension script at: {:?}", saved);
         }
 
-        Commands::ImportExtension { source, output } => {
+        BuildCommands::ImportExtension { source, output } => {
             let src_p = Path::new(&source);
             let out_p = output.as_deref().map(Path::new);
             let saved = ln_scm::extension::import_extension(src_p, out_p, None, None)?;
             println!("[SUCCESS] Imported extension script to: {:?}", saved);
         }
 
-        Commands::ExtensionHooks { script_path, list: _, hook, copy } => {
+        BuildCommands::ExtensionHooks { script_path, list: _, hook, copy } => {
             handle_extension_hooks(&script_path, hook.as_deref(), copy)?;
         }
+    }
+    Ok(())
+}
 
-        Commands::DeployTest { comp_type, name, activity, mode, dry_run, no_checkin } => {
-            let act_path = PathBuf::from(&activity);
-            let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
-            let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
-            let dir = act_opt.unwrap_or(act_path);
-            let res = deploy_test(
-                &client,
-                &comp_type,
-                &name,
-                &dir,
-                &proj_name,
-                "Deploy test via skill-ln CLI",
-                &mode,
-                dry_run,
-                no_checkin,
-            )
-            .await;
-            let _ = client.disconnect_all().await;
-            let dt = res?;
-            println!("[SUCCESS] Test deployment pipeline completed for {}:{} (mode={}, dry_run={}, no_checkin={}).", comp_type, name, mode, dt.dry_run, no_checkin);
-            println!("  Compile: {}", dt.compiled);
-            println!("  VSC:     {}", dt.vsc_passed);
-            println!("  CheckIn: {}", dt.checked_in);
-        }
-        _ => unreachable!(),
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_deploy_test(
+    comp_type: String,
+    name: String,
+    activity: String,
+    mode: String,
+    dry_run: bool,
+    no_checkin: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    let act_path = PathBuf::from(&activity);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, Some(&act_path)).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
+    let dir = act_opt.unwrap_or(act_path);
+    let res = deploy_test(
+        &client,
+        &comp_type,
+        &name,
+        &dir,
+        &proj_name,
+        "Deploy test via skill-ln CLI",
+        &mode,
+        dry_run,
+        no_checkin,
+    )
+    .await;
+    let _ = client.disconnect_all().await;
+    let dt = res?;
+    let status_tag = if dt.success { "SUCCESS" } else { "FAILED" };
+    println!("[{status_tag}] Test deployment pipeline for {}:{} (mode={}, dry_run={}, no_checkin={}): {}", comp_type, name, mode, dt.dry_run, no_checkin, dt.message);
+    println!("  Compile:      {}", dt.compiled);
+    println!("  CRDD:         {}", dt.crdd);
+    println!("  CreateTables: {}", dt.create_tables);
+    println!("  VSC:          {}", dt.vsc_passed);
+    println!("  CheckIn:      {}", dt.checked_in);
+    if !dt.success {
+        return Err(dt.message.into());
     }
     Ok(())
 }
 
 #[inline(never)]
-async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
+async fn exec_vsc(
+    action: VscAction,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    match action {
+        VscAction::Check { activity, project, json } => {
+            Box::pin(exec_vsc_check(activity, project, json, ws_global_ref, no_daemon)).await
+        }
+        VscAction::List { comp_type, name, activity, project, json } => {
+            Box::pin(exec_vsc_list(comp_type, name, activity, project, json, ws_global_ref, no_daemon)).await
+        }
+        VscAction::Help { message_id, activity, project, json } => {
+            Box::pin(exec_vsc_help(message_id, activity, project, json, ws_global_ref, no_daemon)).await
+        }
+        VscAction::Accept { warning_id, reason, confirm, activity, project, json } => {
+            Box::pin(exec_vsc_accept(warning_id, reason, confirm, activity, project, json, ws_global_ref, no_daemon)).await
+        }
+        VscAction::Decline { warning_id, reason, confirm, activity, project, json } => {
+            Box::pin(exec_vsc_decline(warning_id, reason, confirm, activity, project, json, ws_global_ref, no_daemon)).await
+        }
+    }
+}
+
+#[inline(never)]
+async fn exec_vsc_check(
+    activity: Option<String>,
+    project: Option<String>,
+    is_json: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    let act_hint = activity.as_deref().map(PathBuf::from);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, act_hint.as_deref()).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+    let dir = act_opt.or(act_hint);
+    let res = vsc_is_enabled(&client, &proj_name, dir.as_deref()).await;
+    let _ = client.disconnect_all().await;
+    let st = res?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&st)?);
+    } else {
+        println!("VSC enabled ({proj_name}): {}", st.enabled);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+async fn exec_vsc_list(
+    comp_type: Option<String>,
+    name: Option<String>,
+    activity: Option<String>,
+    project: Option<String>,
+    is_json: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    let act_hint = activity.as_deref().map(PathBuf::from);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, act_hint.as_deref()).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+    let dir = act_opt.or(act_hint);
+    let res = vsc_list(&client, comp_type.as_deref(), name.as_deref(), &proj_name, dir.as_deref()).await;
+    let _ = client.disconnect_all().await;
+    let items = res?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+    } else {
+        println!("=== VSC Warnings ({}) ===", items.len());
+        for w in &items {
+            println!(
+                "  - [{}] {} ({}:{}) msg={} blocking={} accepted={} {}",
+                w.warning_id, w.message_id, w.component_type, w.component_name, w.message, w.blocking, w.accepted, w.location
+            );
+        }
+    }
+    Ok(())
+}
+
+#[inline(never)]
+async fn exec_vsc_help(
+    message_id: String,
+    activity: Option<String>,
+    project: Option<String>,
+    is_json: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    let act_hint = activity.as_deref().map(PathBuf::from);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, act_hint.as_deref()).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+    let dir = act_opt.or(act_hint);
+    let res = vsc_get_message_help(&client, &message_id, &proj_name, dir.as_deref()).await;
+    let _ = client.disconnect_all().await;
+    let help = res?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&help)?);
+    } else {
+        println!("=== VSC Help: {} ===\n{}", help.message_id, help.help_text);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_vsc_accept(
+    warning_id: String,
+    reason: String,
+    confirm: bool,
+    activity: Option<String>,
+    project: Option<String>,
+    is_json: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    if !confirm {
+        return Err("[SAFETY_GATE_TIER3] `vsc accept` is a Tier 3 server mutation; pass --confirm to proceed.".into());
+    }
+    let act_hint = activity.as_deref().map(PathBuf::from);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, act_hint.as_deref()).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+    let dir = act_opt.or(act_hint);
+    let res = vsc_accept_warning(&client, &warning_id, &reason, confirm, &proj_name, dir.as_deref()).await;
+    let _ = client.disconnect_all().await;
+    let outcome = res?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!("[SUCCESS] Accepted VSC warning '{}' (reason='{}').", outcome.warning_id, reason);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+async fn exec_vsc_decline(
+    warning_id: String,
+    reason: Option<String>,
+    confirm: bool,
+    activity: Option<String>,
+    project: Option<String>,
+    is_json: bool,
+    ws_global_ref: Option<&Path>,
+    no_daemon: bool,
+) -> Result<(), DynErr> {
+    if !confirm {
+        return Err("[SAFETY_GATE_TIER3] `vsc decline` is a Tier 3 server mutation; pass --confirm to proceed.".into());
+    }
+    let act_hint = activity.as_deref().map(PathBuf::from);
+    let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon, ws_global_ref, act_hint.as_deref()).await?;
+    let (act_opt, proj_name, _) = resolve_activity_path(&ctx, activity.as_deref(), project.as_deref());
+    let dir = act_opt.or(act_hint);
+    let res = vsc_decline_warning(&client, &warning_id, reason.as_deref(), confirm, &proj_name, dir.as_deref()).await;
+    let _ = client.disconnect_all().await;
+    let outcome = res?;
+    if is_json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!("[SUCCESS] Declined VSC warning '{}'.", outcome.warning_id);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+async fn exec_local_tools(cmd: ToolsCommands) -> Result<(), DynErr> {
     match cmd {
-        Commands::McpSetup { client, global, config_path, apply } => {
+        ToolsCommands::McpSetup { client, global, config_path, apply } => {
             handle_mcp_setup(&client, global, config_path.as_deref(), apply)?;
         }
 
-        Commands::McpStdio => {
+        ToolsCommands::McpStdio => {
             Box::pin(crate::mcp::run_stdio_server()).await?;
         }
 
-        Commands::ExportMcpSchema => {
+        ToolsCommands::ExportMcpSchema => {
             let tools = crate::mcp::list_registered_tools();
             let manifest = serde_json::json!({
                 "tool_count": tools.len(),
@@ -3347,7 +3971,7 @@ async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
             println!("{}", serde_json::to_string_pretty(&manifest)?);
         }
 
-        Commands::Audit4gl { path, mode, cloud, rule, strict, json: is_json, dd_cache, dd_dir } => {
+        ToolsCommands::Audit4gl { path, mode, cloud, rule, strict, json: is_json, dd_cache, dd_dir } => {
             let p = PathBuf::from(&path);
             let effective_mode = mode.as_deref().or_else(|| {
                 rule.as_deref().filter(|r| matches!(r.to_ascii_lowercase().as_str(), "auto" | "general" | "dal2" | "uedll"))
@@ -3385,7 +4009,7 @@ async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::ImportDdTxt { dir, out, json: is_json } => {
+        ToolsCommands::ImportDdTxt { dir, out, json: is_json } => {
             let dd_dir = PathBuf::from(&dir);
             let out_path = out
                 .map(PathBuf::from)
@@ -3415,23 +4039,23 @@ async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::FnSearch { query, category: _, cloud_only, limit, json: is_json } => {
+        ToolsCommands::FnSearch { query, category: _, cloud_only, limit, json: is_json } => {
             handle_fn_search(&query, cloud_only, limit, is_json)?;
         }
 
-        Commands::DocSearch { query, skill, dir, group, limit, json: is_json } => {
+        ToolsCommands::DocSearch { query, skill, dir, group, limit, json: is_json } => {
             handle_doc_search(&query, skill.as_deref(), dir.as_deref(), group.as_deref(), limit, is_json)?;
         }
 
-        Commands::DocRead { path, start_line, end_line, json: is_json } => {
+        ToolsCommands::DocRead { path, start_line, end_line, json: is_json } => {
             handle_doc_read(&path, start_line, end_line, is_json)?;
         }
 
-        Commands::KbBuild { source, out, json: is_json } => {
+        ToolsCommands::KbBuild { source, out, json: is_json } => {
             handle_kb_build(&source, &out, is_json)?;
         }
 
-        Commands::KbSync { from_file, url, sha256, version, out, json: is_json } => {
+        ToolsCommands::KbSync { from_file, url, sha256, version, out, json: is_json } => {
             Box::pin(handle_kb_sync(
                 from_file,
                 url,
@@ -3443,15 +4067,15 @@ async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
             .await?;
         }
 
-        Commands::SkillInstall { agent, global, target_dir, keep_legacy, json: is_json } => {
+        ToolsCommands::SkillInstall { agent, global, target_dir, keep_legacy, json: is_json } => {
             handle_skill_install(&agent, global, target_dir.as_deref(), keep_legacy, is_json)?;
         }
 
-        Commands::Doctor { json: is_json } => {
+        ToolsCommands::Doctor { json: is_json } => {
             handle_doctor(is_json)?;
         }
 
-        Commands::VerifyStudioBuild { studio_home, json: is_json } => {
+        ToolsCommands::VerifyStudioBuild { studio_home, json: is_json } => {
             let report = ln_verify::verify_studio_build(Path::new(&studio_home))?;
             if is_json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -3460,8 +4084,8 @@ async fn exec_local_tools(cmd: Commands) -> Result<(), DynErr> {
             }
         }
 
-        Commands::ReportPers { action } => handle_report_pers(action)?,
-        _ => unreachable!(),
+        ToolsCommands::ReportPers { action } => handle_report_pers(action)?,
+        ToolsCommands::Vsc { .. } => unreachable!(),
     }
 
     Ok(())

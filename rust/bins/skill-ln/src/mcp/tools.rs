@@ -28,6 +28,9 @@ use ln_scm::scm_engine::{
     checkin_activity, checkin_component, checkout_activity, checkout_component,
     is_extension_component, put_component, uncheckout_component,
 };
+use ln_scm::vsc::{
+    vsc_accept_warning, vsc_decline_warning, vsc_get_message_help, vsc_is_enabled, vsc_list,
+};
 
 use crate::commands::{
     collect_batch_put_targets, create_single_xml_component, execute_batch_put,
@@ -146,6 +149,10 @@ pub fn list_registered_tools() -> Vec<Value> {
         tool_entry::<EndActivityArgs>(
             "ln_end_activity",
             "Hard-blocked pre-commit boundary gate. Infor LN Studio human review is required before activity finalization.",
+        ),
+        tool_entry::<VscArgs>(
+            "ln_vsc",
+            "Verification of Source Code (VSC) lifecycle suite: Tier 1 check/list/help and Tier 3 confirmation-gated accept/decline.",
         ),
         tool_entry::<ProjectActivityArgs>(
             "ln_project_activity",
@@ -1580,7 +1587,14 @@ pub async fn execute_tool_with_pool(
             let res = deploy_test(&client, ctype, cname, &dir, &proj_name, comment, mode, args.dry_run, args.no_checkin).await;
             maybe_disconnect(&client, is_pooled).await;
             match res {
-                Ok(dep) => mcp_ok(name, json!(dep), "Deployment pipeline completed"),
+                Ok(dep) => {
+                    if dep.success {
+                        mcp_ok(name, json!(dep), "Deployment pipeline completed")
+                    } else {
+                        let msg = dep.message.clone();
+                        format_mcp_response(make_envelope(name, json!(dep), &msg, "error"), true)
+                    }
+                }
                 Err(e) => mcp_err(name, &format!("deploy_test failed: {e}")),
             }
         }
@@ -1640,6 +1654,91 @@ pub async fn execute_tool_with_pool(
                     &format!("Synced activity '{}' (refreshed={}, skipped={})", sync_res.activity, sync_res.refreshed_count, sync_res.skipped_count),
                 ),
                 Err(e) => mcp_err(name, &format!("sync_activity failed: {e}")),
+            }
+        }
+
+        "ln_vsc" => {
+            let args = match parse_args::<VscArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let action = args.action.as_str();
+            if matches!(args.action, VscAction::Accept | VscAction::Decline) && !args.confirm {
+                return mcp_err(
+                    name,
+                    &format!(
+                        "[SAFETY_GATE_TIER3] ln_vsc action '{}' is a Tier 3 server mutation; pass confirm=true to proceed.",
+                        action
+                    ),
+                );
+            }
+            if args.mock {
+                let data = match args.action {
+                    VscAction::Check => json!({ "action": action, "enabled": true }),
+                    VscAction::List => json!({ "action": action, "count": 0, "warnings": [] }),
+                    VscAction::Help => json!({ "action": action, "message_id": trim_opt(&args.message_id).unwrap_or("VSC0001"), "help_text": "Mock VSC message help" }),
+                    VscAction::Accept => json!({ "action": action, "warning_id": trim_opt(&args.warning_id).unwrap_or("W1"), "reason": trim_opt(&args.reason).unwrap_or(""), "success": true }),
+                    VscAction::Decline => json!({ "action": action, "warning_id": trim_opt(&args.warning_id).unwrap_or("W1"), "success": true }),
+                };
+                return mcp_ok(name, data, &format!("VSC action '{}' completed (mock)", action));
+            }
+
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &e),
+            };
+            let (act_opt, proj_name, _) = resolve_activity_path(
+                &ctx,
+                trim_opt(&args.activity),
+                trim_opt(&args.project),
+            );
+            let act_ref = act_opt.as_deref();
+
+            let res: Result<(Value, String), String> = match args.action {
+                VscAction::Check => vsc_is_enabled(&client, &proj_name, act_ref)
+                    .await
+                    .map(|s| (json!({ "action": action, "enabled": s.enabled, "raw_xml": s.raw_xml }), format!("VSC enabled={}", s.enabled)))
+                    .map_err(|e| e.to_string()),
+                VscAction::List => vsc_list(
+                    &client,
+                    trim_opt(&args.comp_type),
+                    trim_opt(&args.name),
+                    &proj_name,
+                    act_ref,
+                )
+                .await
+                .map(|items| {
+                    let count = items.len();
+                    (json!({ "action": action, "count": count, "warnings": items }), format!("Listed {count} VSC warning(s)"))
+                })
+                .map_err(|e| e.to_string()),
+                VscAction::Help => {
+                    let mid = trim_opt(&args.message_id).unwrap_or("");
+                    vsc_get_message_help(&client, mid, &proj_name, act_ref)
+                        .await
+                        .map(|h| (json!({ "action": action, "message_id": h.message_id, "help_text": h.help_text, "raw_xml": h.raw_xml }), format!("Retrieved help for {}", h.message_id)))
+                        .map_err(|e| e.to_string())
+                }
+                VscAction::Accept => {
+                    let wid = trim_opt(&args.warning_id).unwrap_or("");
+                    let rsn = trim_opt(&args.reason).unwrap_or("");
+                    vsc_accept_warning(&client, wid, rsn, args.confirm, &proj_name, act_ref)
+                        .await
+                        .map(|r| (json!(r), format!("Accepted VSC warning {}", r.warning_id)))
+                        .map_err(|e| e.to_string())
+                }
+                VscAction::Decline => {
+                    let wid = trim_opt(&args.warning_id).unwrap_or("");
+                    vsc_decline_warning(&client, wid, trim_opt(&args.reason), args.confirm, &proj_name, act_ref)
+                        .await
+                        .map(|r| (json!(r), format!("Declined VSC warning {}", r.warning_id)))
+                        .map_err(|e| e.to_string())
+                }
+            };
+            maybe_disconnect(&client, is_pooled).await;
+            match res {
+                Ok((data, msg)) => mcp_ok(name, data, &msg),
+                Err(e) => mcp_err(name, &format!("ln_vsc {} failed: {e}", action)),
             }
         }
 

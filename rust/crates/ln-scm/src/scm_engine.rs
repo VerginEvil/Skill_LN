@@ -529,6 +529,16 @@ pub fn build_checkin_payload(raw_xml: &str, comment: &str) -> Result<String, Scm
                 out.push_str(&new_v);
                 out.push_str(&raw[v_end..]);
                 return Ok(out);
+            } else if let Some(doc_empty) = Regex::new(r"<documentation\s*/>").unwrap().find(version_block) {
+                let mut new_v = String::with_capacity(version_block.len() + escaped_comment.len() + 32);
+                new_v.push_str(&version_block[..doc_empty.start()]);
+                new_v.push_str(&format!("<documentation>{}</documentation>", escaped_comment));
+                new_v.push_str(&version_block[doc_empty.end()..]);
+                let mut out = String::with_capacity(raw.len() + escaped_comment.len());
+                out.push_str(&raw[..v_start]);
+                out.push_str(&new_v);
+                out.push_str(&raw[v_end..]);
+                return Ok(out);
             } else {
                 // Insert <documentation> into existing <Version>
                 let insert_pos = v_start + "<Version>".len();
@@ -539,6 +549,12 @@ pub fn build_checkin_payload(raw_xml: &str, comment: &str) -> Result<String, Scm
                 return Ok(out);
             }
         }
+    } else if let Some(v_empty) = Regex::new(r"<Version\s*/>").unwrap().find(raw) {
+        let mut out = String::with_capacity(raw.len() + escaped_comment.len() + 48);
+        out.push_str(&raw[..v_empty.start()]);
+        out.push_str(&format!("<Version><documentation>{}</documentation></Version>", escaped_comment));
+        out.push_str(&raw[v_empty.end()..]);
+        return Ok(out);
     }
 
     // Insert <Version><documentation>...</documentation></Version> before closing root tag
@@ -1208,6 +1224,12 @@ pub async fn put_component(
         eff_base_vrc,
     )?;
 
+    // Build 0640 CMStudio.copyToCMStore parity: synchronize <cmSaveBatchNr> from <editorSaveBatchNr>
+    // after Put only for session (DR_Controller) and table (DR_Table).
+    if let Some(synced_xml) = ln_model::sync_cm_save_batch_nr(&content, comp_type) {
+        let _ = fs::write(&target_file, synced_xml);
+    }
+
     // Update .admin after_put
     admin.after_put(&rel_path);
     let _ = admin.save_to_path(&admin_path);
@@ -1215,8 +1237,65 @@ pub async fn put_component(
     Ok(receipt)
 }
 
-/// Checks in a component via `DR_*.CheckIn` with Pre-Put Script Merge & Non-Empty Source Guardrail,
-/// sets local file to Read-Only, and updates `.admin` via `after_checkin`. Returns `VerificationReceipt`.
+fn extract_server_component_xml(resp_xml: &str) -> Option<String> {
+    let search_slice = if let Some(da_start) = resp_xml.find("<DataArea>") {
+        let inner_start = da_start + "<DataArea>".len();
+        if let Some(da_end_rel) = resp_xml[inner_start..].find("</DataArea>") {
+            &resp_xml[inner_start..inner_start + da_end_rel]
+        } else {
+            resp_xml
+        }
+    } else {
+        resp_xml
+    };
+
+    let open_re = Regex::new(r"<(DR_[A-Za-z0-9_]+|Procedure)[\s>/]").ok()?;
+    for cap in open_re.captures_iter(search_slice) {
+        let m_full = cap.get(0)?;
+        let tag = cap.get(1)?.as_str();
+        if tag.ends_with("Response") {
+            continue;
+        }
+        let start = m_full.start();
+        let rest = &search_slice[start..];
+        let close_tag = format!("</{tag}>");
+        let open_prefix = format!("<{tag}");
+        let mut pos = 0usize;
+        let mut depth = 0usize;
+        while pos < rest.len() {
+            let next_open = rest[pos..].find(&open_prefix).map(|i| pos + i);
+            let next_close = rest[pos..].find(&close_tag).map(|i| pos + i);
+            match (next_open, next_close) {
+                (Some(o), Some(c)) if o < c => {
+                    let after = rest[o + open_prefix.len()..].chars().next();
+                    if after.is_none_or(|ch| ch == '>' || ch.is_whitespace()) {
+                        depth += 1;
+                    }
+                    pos = o + open_prefix.len();
+                }
+                (_, Some(c)) => {
+                    depth = depth.saturating_sub(1);
+                    let end = c + close_tag.len();
+                    if depth == 0 {
+                        return Some(rest[..end].to_string());
+                    }
+                    pos = end;
+                }
+                _ => break,
+            }
+        }
+        if let Some(gt) = rest.find('>') {
+            if rest[..=gt].ends_with("/>") {
+                return Some(rest[..=gt].to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Checks in a component via `DR_*.CheckIn` with writable/checked-out precondition,
+/// Pre-Put Script Merge & Non-Empty Source Guardrail (`ln-model`), server `<DR_*>` XML write-back
+/// compacted to Single-Line TDE XML with OS Read-Only set, and `.admin` update via `after_checkin`.
 #[allow(clippy::too_many_arguments)]
 pub async fn checkin_component(
     client: &HttpClient,
@@ -1237,6 +1316,23 @@ pub async fn checkin_component(
     let target_file = find_component_file(activity_dir, comp_name, comp_type)
         .ok_or_else(|| ScmError::FileNotFound(format!("Component file not found for '{comp_name}' in {:?}", activity_dir)))?;
 
+    // Writable / checked-out precondition before check-in
+    if is_file_readonly(&target_file) {
+        return Err(ScmError::ReadOnlyComponent(comp_name.to_string()));
+    }
+    let rel_path = target_file
+        .strip_prefix(activity_dir)
+        .unwrap_or(&target_file)
+        .to_string_lossy()
+        .to_string();
+    let admin_path = activity_dir.join(".admin");
+    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
+    if let Some(entry) = admin.get(&rel_path) {
+        if !entry.is_checked_out && !entry.is_created {
+            return Err(ScmError::ReadOnlyComponent(comp_name.to_string()));
+        }
+    }
+
     let meta = resolve_activity_scm_metadata(activity_dir);
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
     let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid } else { task_id.clone() };
@@ -1246,15 +1342,17 @@ pub async fn checkin_component(
 
     // Pre-Put Script Merge & Non-Empty Source Guardrail
     let content = pre_put_merge_and_guard(&target_file, comp_name, comp_type, activity_dir)?;
-    let req_xml = ln_model::compact_tde_xml(&build_checkin_payload(&content, comment)?);
+    let payload_xml = if comment.trim().is_empty() {
+        content.clone()
+    } else {
+        build_checkin_payload(&content, comment)?
+    };
+    let req_xml = ln_model::compact_tde_xml(&payload_xml);
 
     let (scm_enabled, reason) = is_project_scm_enabled(activity_dir);
     if !scm_enabled {
         fs::write(&target_file, &req_xml)?;
         let _ = set_file_readonly(&target_file, true);
-        let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
-        let admin_path = activity_dir.join(".admin");
-        let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
         admin.after_checkin(&rel_path);
         let _ = admin.save_to_path(&admin_path);
 
@@ -1277,13 +1375,14 @@ pub async fn checkin_component(
         });
     }
 
+    let doc_opt = (!comment.trim().is_empty()).then_some(comment);
     let context_xml = build_activity_context_xml(
         &task_id,
         eff_base_vrc,
         dev_cp,
         Some(&label_uuid),
         &meta.task_description,
-        Some(comment),
+        doc_opt,
     );
 
     let mgr = JcaBdeManager::new(client, dev_cp);
@@ -1321,12 +1420,16 @@ pub async fn checkin_component(
         eff_base_vrc,
     )?;
 
+    // Write server-returned <DR_*> element back to disk compacted to Single-Line TDE XML
+    if let Some(dr_xml) = extract_server_component_xml(&resp_xml) {
+        let compacted = ln_model::compact_tde_xml(&dr_xml);
+        let _ = set_file_readonly(&target_file, false);
+        fs::write(&target_file, &compacted)?;
+    }
+
     // Set OS Read-Only upon verified server success
     let _ = set_file_readonly(&target_file, true);
 
-    let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
-    let admin_path = activity_dir.join(".admin");
-    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
     admin.after_checkin(&rel_path);
     let _ = admin.save_to_path(&admin_path);
 

@@ -10,6 +10,7 @@ pub mod extension;
 pub mod code_intel;
 pub mod revision_diff;
 pub mod save;
+pub mod vsc;
 
 pub use xml_tree::*;
 pub use context::*;
@@ -23,3 +24,4 @@ pub use extension::*;
 pub use code_intel::*;
 pub use revision_diff::*;
 pub use save::*;
+pub use vsc::*;
