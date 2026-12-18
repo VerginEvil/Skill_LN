@@ -27,7 +27,8 @@ use ln_scm::scm_engine::{
 };
 
 use crate::commands::{
-    create_single_xml_component, resolve_activity_path, write_generated_tde_file,
+    collect_batch_put_targets, create_single_xml_component, execute_batch_put,
+    resolve_activity_path, validate_and_push_components, write_generated_tde_file,
 };
 use crate::mcp::envelope::{format_mcp_response, make_envelope};
 use crate::mcp::schemas::*;
@@ -905,8 +906,60 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            let ctype = args.comp_type.trim();
-            let cname = args.name.trim();
+            let act_str = args.activity.trim();
+            if args.all_created || args.all_dirty {
+                if args.mock {
+                    return mcp_ok(
+                        name,
+                        json!({
+                            "put": true,
+                            "all_created": args.all_created,
+                            "all_dirty": args.all_dirty,
+                            "put_count": 0,
+                            "receipts": [],
+                            "skipped_extensions": []
+                        }),
+                        "Batch components uploaded (mock)",
+                    );
+                }
+                let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+                    Ok(v) => v,
+                    Err(e) => return mcp_err(name, &e),
+                };
+                let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
+                let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
+                let targets = match collect_batch_put_targets(&dir, args.all_created, args.all_dirty) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        let _ = client.disconnect_all().await;
+                        return mcp_err(name, &format!("ln_put_component target discovery failed: {e}"));
+                    }
+                };
+                let res = execute_batch_put(&client, &dir, &proj_name, &dev_cp, &targets).await;
+                let _ = client.disconnect_all().await;
+                return match res {
+                    Ok((receipts, skipped_extensions)) => mcp_ok(
+                        name,
+                        json!({
+                            "put": true,
+                            "put_count": receipts.len(),
+                            "receipts": receipts,
+                            "skipped_extensions": skipped_extensions
+                        }),
+                        &format!("Put {} component(s) in dependency order (CheckedOut preserved)", receipts.len()),
+                    ),
+                    Err(e) => mcp_err(name, &format!("ln_put_component batch failed: {e}")),
+                };
+            }
+
+            let ctype = match trim_opt(&args.comp_type) {
+                Some(s) => s,
+                None => return mcp_err(name, "Missing 'type' (or pass all_created / all_dirty)"),
+            };
+            let cname = match trim_opt(&args.name) {
+                Some(s) => s,
+                None => return mcp_err(name, "Missing 'name' (or pass all_created / all_dirty)"),
+            };
             if ctype.eq_ignore_ascii_case("extension") || is_extension_component(cname) {
                 return mcp_err(
                     name,
@@ -920,7 +973,6 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Component uploaded (CheckedOut preserved)",
                 );
             }
-            let act_str = args.activity.trim();
             let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
@@ -1143,24 +1195,75 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let ctype = args.comp_type.trim();
             let code = args.code.trim();
             let desc = trim_opt(&args.description).unwrap_or(code);
-            let act_path = PathBuf::from(args.activity.trim());
+            let act_str = args.activity.trim();
+            let act_path = PathBuf::from(act_str);
             let spec_val = args.spec.map(Value::Object);
 
-            match create_single_xml_component(&act_path, ctype, code, desc, spec_val.as_ref(), args.dry_run) {
-                Ok((full, rel, xml)) => mcp_ok(
+            if args.push && !args.dry_run && (ctype.eq_ignore_ascii_case("extension") || is_extension_component(code)) {
+                return mcp_err(
                     name,
-                    json!({
-                        "type": ctype,
-                        "code": code,
-                        "relative_path": rel,
-                        "file": full.to_string_lossy(),
-                        "dry_run": args.dry_run,
-                        "bytes": xml.len()
-                    }),
-                    &format!("Component {}:{} created ({})", ctype, code, rel),
-                ),
-                Err(e) => mcp_err(name, &format!("ln_create_component failed: {e}")),
+                    "ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Put is blocked.",
+                );
             }
+
+            let (full, rel, xml) = match create_single_xml_component(&act_path, ctype, code, desc, spec_val.as_ref(), args.dry_run) {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &format!("ln_create_component failed: {e}")),
+            };
+
+            if args.push && !args.dry_run {
+                let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+                    Ok(v) => v,
+                    Err(e) => return mcp_err(name, &e),
+                };
+                let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
+                let dir = act_opt.unwrap_or_else(|| act_path.clone());
+                let norm_type = match ctype.to_lowercase().as_str() {
+                    "bod" | "bus" => "businessobject".to_string(),
+                    other => other.to_string(),
+                };
+                let push_res = validate_and_push_components(
+                    None,
+                    Some((&client, &proj_name, &dev_cp)),
+                    &dir,
+                    vec![(norm_type, code.to_string(), full.clone())],
+                    false,
+                )
+                .await;
+                let _ = client.disconnect_all().await;
+                return match push_res {
+                    Ok((receipts, skipped)) => mcp_ok(
+                        name,
+                        json!({
+                            "type": ctype,
+                            "code": code,
+                            "relative_path": rel,
+                            "file": full.to_string_lossy(),
+                            "dry_run": args.dry_run,
+                            "pushed": true,
+                            "receipts": receipts,
+                            "skipped_extensions": skipped,
+                            "bytes": xml.len()
+                        }),
+                        &format!("Component {}:{} created and pushed ({})", ctype, code, rel),
+                    ),
+                    Err(e) => mcp_err(name, &format!("ln_create_component push failed: {e}")),
+                };
+            }
+
+            mcp_ok(
+                name,
+                json!({
+                    "type": ctype,
+                    "code": code,
+                    "relative_path": rel,
+                    "file": full.to_string_lossy(),
+                    "dry_run": args.dry_run,
+                    "pushed": false,
+                    "bytes": xml.len()
+                }),
+                &format!("Component {}:{} created ({})", ctype, code, rel),
+            )
         }
 
         "ln_clone_component" => {

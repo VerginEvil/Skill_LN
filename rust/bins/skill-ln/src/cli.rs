@@ -471,6 +471,8 @@ pub enum Commands {
         output_dir: Option<String>,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Domain XML independently")]
@@ -481,6 +483,8 @@ pub enum Commands {
         output_dir: Option<String>,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Session XML")]
@@ -491,6 +495,8 @@ pub enum Commands {
         output_dir: Option<String>,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Library XML (Standard DLL)")]
@@ -501,6 +507,8 @@ pub enum Commands {
         output_dir: Option<String>,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Menu XML and Labels")]
@@ -511,6 +519,8 @@ pub enum Commands {
         output_dir: Option<String>,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Label (.lbl) XML")]
@@ -531,6 +541,8 @@ pub enum Commands {
         keyword: Option<String>,
         #[arg(long)]
         activity: String,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Message (.msg) XML")]
@@ -547,6 +559,8 @@ pub enum Commands {
         description: Option<String>,
         #[arg(long)]
         activity: String,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Question (.qst) XML")]
@@ -567,6 +581,8 @@ pub enum Commands {
         description: Option<String>,
         #[arg(long)]
         activity: String,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Include Function (.fnc) XML")]
@@ -579,6 +595,8 @@ pub enum Commands {
         script_file: Option<String>,
         #[arg(long)]
         activity: String,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate Additional File (.add) XML")]
@@ -597,9 +615,11 @@ pub enum Commands {
         content_file: Option<String>,
         #[arg(long)]
         activity: String,
+        #[arg(long)]
+        push: bool,
     },
 
-    #[command(about = "Generate Report (.rpt) XML")]
+    #[command(about = "Generate Report (.rpt) XML or invoke server DR_Report.Generate")]
     Report {
         #[arg(long)]
         code: String,
@@ -611,6 +631,18 @@ pub enum Commands {
         script_file: Option<String>,
         #[arg(long)]
         activity: String,
+        #[arg(long)]
+        from_server: bool,
+        #[arg(long)]
+        table: Option<String>,
+        #[arg(long, default_value = "1")]
+        report_type: String,
+        #[arg(long, default_value = "1")]
+        used_index: String,
+        #[arg(long = "input-fields", value_delimiter = ',')]
+        input_fields: Vec<String>,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Generate all components declared in schema in one pass")]
@@ -621,6 +653,8 @@ pub enum Commands {
         output_dir: Option<String>,
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        push: bool,
     },
 
     #[command(about = "Full autonomous pipeline (Gen -> Sync -> Validate -> Build)")]

@@ -921,3 +921,132 @@ async fn test_ln_checkout_component_does_not_pass_comment_as_base_vrc() {
         "CheckOut must NEVER pass comment into <versionID>, got: {req_xml}"
     );
 }
+
+#[tokio::test]
+async fn test_mcp_create_component_push_and_put_component_batch_flags() {
+    let (endpoint, state) = start_mcp_mock_jca().await;
+    let dir = tempfile::tempdir().unwrap();
+    let act_dir = dir.path().join("act_batch [LIVE_PROJ_88]");
+    std::fs::create_dir_all(&act_dir).unwrap();
+    std::fs::write(
+        act_dir.join(".project"),
+        "<projectDescription><name>act_batch [LIVE_PROJ_88]</name></projectDescription>",
+    )
+    .unwrap();
+    AdminFile::new().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    // 1. ln_create_component with push: true validates and pushes (DR_Create -> CheckOut -> Put)
+    let res_create = execute_tool(
+        "ln_create_component",
+        &json!({
+            "type": "label",
+            "code": "txcmg.mcp1",
+            "description": "MCP Push Label",
+            "activity": act_dir.to_string_lossy(),
+            "push": true,
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": dir.path().to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_create["isError"], false, "ln_create_component(push=true) failed: {:?}", res_create);
+    {
+        let calls = &state.lock().unwrap().bde_calls;
+        assert!(calls.contains(&"DR_Label.DR_Create".to_string()), "Expected DR_Label.DR_Create, got: {calls:?}");
+        assert!(calls.contains(&"DR_Label.CheckOut".to_string()), "Expected DR_Label.CheckOut, got: {calls:?}");
+        assert!(calls.contains(&"DR_Label.Put".to_string()), "Expected DR_Label.Put, got: {calls:?}");
+    }
+
+    // 2. ln_put_component with all_created: true pushes all created items in dependency order
+    for (ctype, code, spec) in [
+        ("menu", "txcmg0000m001", json!({})),
+        ("session", "txcmg0100m000", json!({"table": "txcmg010"})),
+        ("table", "txcmg010", json!({"fields": [{"name": "txcmg010.idno", "domain": "txcmg.dmn1", "is_primary_key": true}], "indices": [{"number": 1, "columns": ["txcmg010.idno"]}]})),
+        ("domain", "txcmg.dmn1", json!({"datatype": "string", "length": 10})),
+    ] {
+        let r = execute_tool(
+            "ln_create_component",
+            &json!({
+                "type": ctype,
+                "code": code,
+                "description": code,
+                "activity": act_dir.to_string_lossy(),
+                "spec": spec
+            }),
+        )
+        .await;
+        assert_eq!(r["isError"], false, "setup ln_create_component {ctype} failed: {:?}", r);
+    }
+
+    state.lock().unwrap().bde_calls.clear();
+    let res_created = execute_tool(
+        "ln_put_component",
+        &json!({
+            "activity": act_dir.to_string_lossy(),
+            "all_created": true,
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": dir.path().to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_created["isError"], false, "ln_put_component(all_created=true) failed: {:?}", res_created);
+    let created_puts: Vec<String> = state
+        .lock()
+        .unwrap()
+        .bde_calls
+        .iter()
+        .filter(|c| c.ends_with(".Put"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        created_puts,
+        vec![
+            "DR_Label.Put",
+            "DR_Domain.Put",
+            "DR_Table.Put",
+            "DR_Controller.Put",
+            "DR_Menu.Put",
+        ]
+    );
+
+    // 3. ln_put_component with all_dirty: true pushes dirty components in dependency order
+    for (ct, cn, ext) in [
+        ("menu", "txcmg0000m001", "mnu"),
+        ("table", "txcmg010", "tbl"),
+        ("domain", "txcmg.dmn1", "dmn"),
+    ] {
+        let p = act_dir.join(resolve_tde_relative_path(ct, cn, ext).unwrap());
+        ln_scm::scm_engine::set_file_readonly(&p, true).unwrap();
+    }
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/session/cmg/txcmg0100m000.ses");
+    admin.get_mut("tx/session/cmg/txcmg0100m000.ses").unwrap().is_dirty = true;
+    admin.after_checkout("tx/label/txcmg.mcp1.lbl");
+    admin.get_mut("tx/label/txcmg.mcp1.lbl").unwrap().is_dirty = true;
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    state.lock().unwrap().bde_calls.clear();
+    let res_dirty = execute_tool(
+        "ln_put_component",
+        &json!({
+            "activity": act_dir.to_string_lossy(),
+            "all_dirty": true,
+            "endpoint": endpoint,
+            "access_token": "tok-mcp",
+            "workspace": dir.path().to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(res_dirty["isError"], false, "ln_put_component(all_dirty=true) failed: {:?}", res_dirty);
+    let dirty_puts: Vec<String> = state
+        .lock()
+        .unwrap()
+        .bde_calls
+        .iter()
+        .filter(|c| c.ends_with(".Put"))
+        .cloned()
+        .collect();
+    assert_eq!(dirty_puts, vec!["DR_Label.Put", "DR_Controller.Put"]);
+}

@@ -41,8 +41,9 @@ use ln_scm::revision_diff::{
 };
 use ln_scm::scm_engine::{
     checkin_activity, checkin_component, checkout_activity, checkout_component,
-    discover_dirty_components, is_extension_component, put_component,
-    sort_components_by_dependency_order, uncheckout_component,
+    discover_dirty_components, find_component_file, is_extension_component, put_component,
+    sort_components_by_dependency_order, sort_discovered_components, sync_admin_with_options,
+    uncheckout_component, DiscoveredComponent, VerificationReceipt,
 };
 
 use crate::cli::{Commands, ReportPersAction};
@@ -1808,55 +1809,17 @@ async fn exec_project_scm(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
                 "Could not infer activity directory; pass --activity <path_or_name>".to_string()
             })?;
 
-            let mut targets: Vec<(String, String)> = Vec::new();
-            if all_created || all_dirty {
-                if all_created {
-                    let admin_path = dir.join(".admin");
-                    if admin_path.exists() {
-                        let admin = ln_eclipse_compat::admin::AdminFile::load_from_path(&admin_path)?;
-                        for (rel, entry) in &admin.entries {
-                            if entry.is_created {
-                                if let Some((ct, cn)) = comp_type_and_name_from_path(&dir.join(rel)) {
-                                    targets.push((ct, cn));
-                                }
-                            }
-                        }
-                    }
-                }
-                if all_dirty {
-                    for dc in discover_dirty_components(&dir) {
-                        if !targets.iter().any(|(ct, cn)| ct == &dc.comp_type && cn.eq_ignore_ascii_case(&dc.name)) {
-                            targets.push((dc.comp_type, dc.name));
-                        }
-                    }
-                }
-                sort_components_by_dependency_order(&mut targets);
+            let targets = if all_created || all_dirty {
+                collect_batch_put_targets(&dir, all_created, all_dirty)?
             } else {
                 let ct = comp_type.ok_or("Missing --type (or pass --all-created / --all-dirty)")?;
                 let cn = name.ok_or("Missing --name (or pass --all-created / --all-dirty)")?;
-                targets.push((ct, cn));
-            }
+                vec![(ct, cn)]
+            };
 
-            let mut receipts = Vec::new();
-            let mut skipped_extensions = Vec::new();
-            let mut res_err: Option<DynErr> = None;
-            for (ct, cn) in &targets {
-                if ct.eq_ignore_ascii_case("extension") || is_extension_component(cn) {
-                    skipped_extensions.push(json!({ "type": ct, "name": cn }));
-                    continue;
-                }
-                match put_component(&client, ct, cn, &dir, &proj_name, None, Some(&dev_cp)).await {
-                    Ok(r) => receipts.push(r),
-                    Err(e) => {
-                        res_err = Some(e.into());
-                        break;
-                    }
-                }
-            }
+            let batch_res = execute_batch_put(&client, &dir, &proj_name, &dev_cp, &targets).await;
             let _ = client.disconnect_all().await;
-            if let Some(e) = res_err {
-                return Err(e);
-            }
+            let (receipts, skipped_extensions) = batch_res?;
             if is_json {
                 println!(
                     "{}",
@@ -2268,53 +2231,109 @@ async fn exec_code_intel(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<
 #[inline(never)]
 async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result<(), DynErr> {
     match cmd {
-        Commands::Table { spec, output_dir, dry_run } => {
-            let yaml_content = std::fs::read_to_string(&spec)?;
-            let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
-            println!("[SUCCESS] Table component generation complete for: {}", spec);
+        Commands::Table { spec, output_dir, dry_run, push } => {
+            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Table component generation").await?;
         }
 
-        Commands::Domain { spec, output_dir, dry_run } => {
-            let yaml_content = std::fs::read_to_string(&spec)?;
-            let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
-            println!("[SUCCESS] Domain component generation complete for: {}", spec);
+        Commands::Domain { spec, output_dir, dry_run, push } => {
+            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Domain component generation").await?;
         }
 
-        Commands::Session { spec, output_dir, dry_run } => {
-            let yaml_content = std::fs::read_to_string(&spec)?;
-            let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
-            println!("[SUCCESS] Session component generation complete for: {}", spec);
+        Commands::Session { spec, output_dir, dry_run, push } => {
+            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Session component generation").await?;
         }
 
-        Commands::Library { spec, output_dir, dry_run } => {
-            let yaml_content = std::fs::read_to_string(&spec)?;
-            let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
-            println!("[SUCCESS] Library component generation complete for: {}", spec);
+        Commands::Library { spec, output_dir, dry_run, push } => {
+            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Library component generation").await?;
         }
 
-        Commands::Menu { spec, output_dir, dry_run } => {
-            let yaml_content = std::fs::read_to_string(&spec)?;
-            let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
-            println!("[SUCCESS] Menu component generation complete for: {}", spec);
+        Commands::Menu { spec, output_dir, dry_run, push } => {
+            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Menu component generation").await?;
         }
 
-        Commands::Component { spec, output_dir, dry_run } => {
-            let yaml_content = std::fs::read_to_string(&spec)?;
-            let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
-            println!("[SUCCESS] Full schema component generation complete for: {}", spec);
+        Commands::Component { spec, output_dir, dry_run, push } => {
+            run_yaml_generator_command(ws_global_ref, &spec, output_dir, dry_run, push, "Full schema component generation").await?;
         }
 
-        Commands::Pipeline { spec, output_dir, auto_fix: _, skip_build: _ } => {
+        Commands::Pipeline { spec, output_dir, auto_fix, skip_build } => {
             let yaml_content = std::fs::read_to_string(&spec)?;
             let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
-            let _res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, true, None)?;
-            println!("[SUCCESS] Pipeline completed for '{}'.", spec);
+
+            // 1. Generate
+            let gen_res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, true, None)?;
+            // 2. SyncAdmin
+            let sync_res = sync_admin_with_options(&out_path, false)?;
+            // 3. Validate [--fix]
+            let mut targets = collect_batch_put_targets(&out_path, true, false)?;
+            for gf in &gen_res.generated_files {
+                if !targets.iter().any(|(ct, cn)| ct.eq_ignore_ascii_case(&gf.component_type) && cn.eq_ignore_ascii_case(&gf.name)) {
+                    targets.push((gf.component_type.clone(), gf.name.clone()));
+                }
+            }
+            sort_components_by_dependency_order(&mut targets);
+            let val_report = run_pre_push_validation(&out_path, &[], &targets, auto_fix)?;
+
+            if skip_build {
+                println!(
+                    "[SUCCESS] Pipeline completed offline (--skip-build) for '{}' (generated={}, synced_admin={}, repaired={}).",
+                    spec,
+                    gen_res.generated_files.len(),
+                    sync_res.total_registered,
+                    val_report.repaired_items.len()
+                );
+                return Ok(());
+            }
+
+            // 4. Put --all-created -> 5. Compile
+            let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&out_path)).await?;
+            let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, out_path.to_str(), None);
+            let dir = act_opt.unwrap_or_else(|| out_path.clone());
+
+            let run_res: Result<(usize, usize), DynErr> = async {
+                let (receipts, _skipped) = execute_batch_put(&client, &dir, &proj_name, &dev_cp, &targets).await?;
+                let mut compiled_count = 0usize;
+                for (ct, cn) in &targets {
+                    if ct.eq_ignore_ascii_case("extension") || is_extension_component(cn) {
+                        continue;
+                    }
+                    let xml = find_component_file(&dir, cn, ct)
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .unwrap_or_default();
+                    if !ln_scm::save::is_compilable_component(ct, &xml) {
+                        continue;
+                    }
+                    let cr = compile_component(&client, ct, cn, &proj_name, Some(&dir), true).await?;
+                    compiled_count += 1;
+                    if !cr.success || !cr.errors.is_empty() {
+                        let first_err = cr
+                            .errors
+                            .first()
+                            .map(format_compile_diagnostic_line)
+                            .unwrap_or_else(|| "Compile failed".to_string());
+                        return Err(format!("Pipeline compile failed on {}:{}: {}", ct, cn, first_err).into());
+                    }
+                    if ct.eq_ignore_ascii_case("report") {
+                        if let (Some(dbg_src), Some(rpt_path)) =
+                            (cr.report_debug_script.as_deref(), find_component_file(&dir, cn, ct))
+                        {
+                            let _ = ln_scm::save::write_report_debug_script(&rpt_path, dbg_src);
+                        }
+                    }
+                }
+                Ok((receipts.len(), compiled_count))
+            }
+            .await;
+            let _ = client.disconnect_all().await;
+            let (put_count, compiled_count) = run_res?;
+            println!(
+                "[SUCCESS] Pipeline completed for '{}' (generated={}, synced_admin={}, repaired={}, put={}, compiled={}).",
+                spec,
+                gen_res.generated_files.len(),
+                sync_res.total_registered,
+                val_report.repaired_items.len(),
+                put_count,
+                compiled_count
+            );
         }
 
         Commands::Label {
@@ -2326,6 +2345,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             length,
             keyword,
             activity,
+            push,
         } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
@@ -2344,9 +2364,20 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             let xml = generate_label_xml_from_spec(&spec, &ver, &app, None);
             let saved = write_generated_tde_file(&act_path, "label", &code, ".lbl", &xml)?;
             println!("[SUCCESS] Generated label Single-XML at: {:?}", saved);
+            if push {
+                let (receipts, _) = validate_and_push_components(
+                    ws_global_ref,
+                    None,
+                    &act_path,
+                    vec![("label".to_string(), code.clone(), saved)],
+                    false,
+                )
+                .await?;
+                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+            }
         }
 
-        Commands::Message { code, severity, language, text, description, activity } => {
+        Commands::Message { code, severity, language, text, description, activity, push } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let spec = MessageSpec {
@@ -2361,9 +2392,20 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             let xml = generate_message_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "message", &code, ".msg", &xml)?;
             println!("[SUCCESS] Generated message Single-XML at: {:?}", saved);
+            if push {
+                let (receipts, _) = validate_and_push_components(
+                    ws_global_ref,
+                    None,
+                    &act_path,
+                    vec![("message".to_string(), code.clone(), saved)],
+                    false,
+                )
+                .await?;
+                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+            }
         }
 
-        Commands::Question { code, domain, severity, default_answer, language, text, description, activity } => {
+        Commands::Question { code, domain, severity, default_answer, language, text, description, activity, push } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let spec = QuestionSpec {
@@ -2380,9 +2422,20 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             let xml = generate_question_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "question", &code, ".qst", &xml)?;
             println!("[SUCCESS] Generated question Single-XML at: {:?}", saved);
+            if push {
+                let (receipts, _) = validate_and_push_components(
+                    ws_global_ref,
+                    None,
+                    &act_path,
+                    vec![("question".to_string(), code.clone(), saved)],
+                    false,
+                )
+                .await?;
+                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+            }
         }
 
-        Commands::Function { code, description, script_file, activity } => {
+        Commands::Function { code, description, script_file, activity, push } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
             let script = match script_file {
@@ -2399,6 +2452,17 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             let xml = generate_function_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "function", &code, ".fnc", &xml)?;
             println!("[SUCCESS] Generated include function Single-XML at: {:?}", saved);
+            if push {
+                let (receipts, _) = validate_and_push_components(
+                    ws_global_ref,
+                    None,
+                    &act_path,
+                    vec![("function".to_string(), code.clone(), saved)],
+                    false,
+                )
+                .await?;
+                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+            }
         }
 
         Commands::Additional {
@@ -2409,6 +2473,7 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             keyword3,
             content_file,
             activity,
+            push,
         } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
@@ -2429,29 +2494,106 @@ async fn exec_model_build(cmd: Commands, ws_global_ref: Option<&Path>) -> Result
             let xml = generate_additional_xml(&spec, &app, &ver);
             let saved = write_generated_tde_file(&act_path, "additional", &code, ".add", &xml)?;
             println!("[SUCCESS] Generated additional file Single-XML at: {:?}", saved);
+            if push {
+                let (receipts, _) = validate_and_push_components(
+                    ws_global_ref,
+                    None,
+                    &act_path,
+                    vec![("additional".to_string(), code.clone(), saved)],
+                    false,
+                )
+                .await?;
+                println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+            }
         }
 
-        Commands::Report { code, paper_width, description, script_file, activity } => {
+        Commands::Report {
+            code,
+            paper_width,
+            description,
+            script_file,
+            activity,
+            from_server,
+            table,
+            report_type,
+            used_index,
+            input_fields,
+            push,
+        } => {
             let act_path = PathBuf::from(&activity);
             let (app, ver) = infer_app_and_version(&act_path);
-            let width = paper_width.parse::<usize>().unwrap_or(132);
-            let script = match script_file {
-                Some(p) => Some(std::fs::read_to_string(&p)?),
-                None => None,
-            };
-            let spec = ReportSpec {
-                code: code.clone(),
-                description: description.or_else(|| Some(code.clone())),
-                version_id: Some(ver.clone()),
-                application: Some(app.clone()),
-                paper_width: width,
-                input_fields: Vec::new(),
-                layouts: Vec::new(),
-                script,
-            };
-            let xml = generate_report_xml(&spec, &app, &ver, None);
-            let saved = write_generated_tde_file(&act_path, "report", &code, ".rpt", &xml)?;
-            println!("[SUCCESS] Generated report Single-XML at: {:?}", saved);
+            if from_server {
+                let tbl = table.ok_or("--table is required when using --from-server")?;
+                let desc = description.unwrap_or_else(|| code.clone());
+                let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(&act_path)).await?;
+                let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(&activity), None);
+                let dir = act_opt.unwrap_or_else(|| act_path.clone());
+                let fields_opt = (!input_fields.is_empty()).then_some(input_fields.as_slice());
+                let res = generate_report_on_server(
+                    &client,
+                    &code,
+                    &tbl,
+                    &ver,
+                    &desc,
+                    &paper_width,
+                    &report_type,
+                    &used_index,
+                    fields_opt,
+                    true,
+                    &proj_name,
+                    Some(&dir),
+                )
+                .await;
+                let _ = client.disconnect_all().await;
+                let gen = res?;
+                if !gen.success {
+                    return Err(format!("DR_Report.Generate failed for '{}': {}", code, gen.raw_response).into());
+                }
+                println!("[SUCCESS] Generated report '{}' from server at {:?} (ok={}).", gen.report_name, gen.output_file, gen.success);
+                if push {
+                    if let Some(out_p) = gen.output_file.map(PathBuf::from) {
+                        let (receipts, _) = validate_and_push_components(
+                            ws_global_ref,
+                            None,
+                            &dir,
+                            vec![("report".to_string(), code.clone(), out_p)],
+                            false,
+                        )
+                        .await?;
+                        println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+                    }
+                }
+            } else {
+                let width = paper_width.parse::<usize>().unwrap_or(132);
+                let script = match script_file {
+                    Some(p) => Some(std::fs::read_to_string(&p)?),
+                    None => None,
+                };
+                let spec = ReportSpec {
+                    code: code.clone(),
+                    description: description.or_else(|| Some(code.clone())),
+                    version_id: Some(ver.clone()),
+                    application: Some(app.clone()),
+                    paper_width: width,
+                    input_fields: Vec::new(),
+                    layouts: Vec::new(),
+                    script,
+                };
+                let xml = generate_report_xml(&spec, &app, &ver, None);
+                let saved = write_generated_tde_file(&act_path, "report", &code, ".rpt", &xml)?;
+                println!("[SUCCESS] Generated report Single-XML at: {:?}", saved);
+                if push {
+                    let (receipts, _) = validate_and_push_components(
+                        ws_global_ref,
+                        None,
+                        &act_path,
+                        vec![("report".to_string(), code.clone(), saved)],
+                        false,
+                    )
+                    .await?;
+                    println!("[SUCCESS] Pushed {} component(s).", receipts.len());
+                }
+            }
         }
 
         Commands::Inject { source, target, force } => {
@@ -3153,6 +3295,175 @@ fn handle_report_pers(action: ReportPersAction) -> Result<(), DynErr> {
                 );
             }
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn collect_batch_put_targets(
+    dir: &Path,
+    all_created: bool,
+    all_dirty: bool,
+) -> Result<Vec<(String, String)>, DynErr> {
+    let mut targets: Vec<(String, String)> = Vec::new();
+    if all_created {
+        let admin_path = dir.join(".admin");
+        if admin_path.exists() {
+            let admin = ln_eclipse_compat::admin::AdminFile::load_from_path(&admin_path)?;
+            for (rel, entry) in &admin.entries {
+                if entry.is_created {
+                    if let Some((ct, cn)) = comp_type_and_name_from_path(&dir.join(rel)) {
+                        if !targets
+                            .iter()
+                            .any(|(ect, ecn)| ect.eq_ignore_ascii_case(&ct) && ecn.eq_ignore_ascii_case(&cn))
+                        {
+                            targets.push((ct, cn));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if all_dirty {
+        for dc in discover_dirty_components(dir) {
+            if !targets
+                .iter()
+                .any(|(ct, cn)| ct.eq_ignore_ascii_case(&dc.comp_type) && cn.eq_ignore_ascii_case(&dc.name))
+            {
+                targets.push((dc.comp_type, dc.name));
+            }
+        }
+    }
+    sort_components_by_dependency_order(&mut targets);
+    Ok(targets)
+}
+
+pub(crate) async fn execute_batch_put(
+    client: &ln_jca::client::HttpClient,
+    dir: &Path,
+    proj_name: &str,
+    dev_cp: &str,
+    targets: &[(String, String)],
+) -> Result<(Vec<VerificationReceipt>, Vec<serde_json::Value>), DynErr> {
+    let mut receipts = Vec::new();
+    let mut skipped_extensions = Vec::new();
+    for (ct, cn) in targets {
+        if ct.eq_ignore_ascii_case("extension") || is_extension_component(cn) {
+            skipped_extensions.push(json!({ "type": ct, "name": cn }));
+            continue;
+        }
+        let receipt = put_component(client, ct, cn, dir, proj_name, None, Some(dev_cp)).await?;
+        receipts.push(receipt);
+    }
+    Ok((receipts, skipped_extensions))
+}
+
+pub(crate) fn run_pre_push_validation(
+    act_dir: &Path,
+    scope_files: &[PathBuf],
+    push_targets: &[(String, String)],
+    auto_fix: bool,
+) -> Result<ln_model::validator::ValidationReport, DynErr> {
+    let mut validator = ln_model::validator::ActivityValidator::new(act_dir.to_path_buf(), false, auto_fix);
+    if !scope_files.is_empty() {
+        validator.set_scope(Vec::new(), scope_files.to_vec());
+    }
+    validator.run();
+    let report = validator.report;
+    let blocking: Vec<&ln_model::validator::ValidationDiagnostic> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == ln_model::validator::ValidationSeverity::Error)
+        .filter(|d| {
+            // Suppress [LOCAL-ONLY / UNPUSHED] only when the referenced object is in the pending dependency-ordered push batch
+            if d.message.contains("[LOCAL-ONLY / UNPUSHED]") {
+                let low = d.message.to_ascii_lowercase();
+                return !push_targets
+                    .iter()
+                    .any(|(_, name)| !name.is_empty() && low.contains(&name.to_ascii_lowercase()));
+            }
+            true
+        })
+        .collect();
+    if !blocking.is_empty() {
+        let details: Vec<String> = blocking
+            .iter()
+            .map(|d| format!("{}:{}: {} (L{})", d.file_path, d.line, d.message, d.layer))
+            .collect();
+        return Err(format!("Pre-push validation failed:\n  {}", details.join("\n  ")).into());
+    }
+    Ok(report)
+}
+
+pub(crate) async fn validate_and_push_components(
+    ws_global_ref: Option<&Path>,
+    client_and_project: Option<(&ln_jca::client::HttpClient, &str, &str)>,
+    act_dir: &Path,
+    items: Vec<(String, String, PathBuf)>,
+    auto_fix: bool,
+) -> Result<(Vec<VerificationReceipt>, Vec<serde_json::Value>), DynErr> {
+    let mut discovered: Vec<DiscoveredComponent> = items
+        .into_iter()
+        .map(|(comp_type, name, path)| {
+            let is_extension = comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name);
+            DiscoveredComponent {
+                name,
+                comp_type,
+                path,
+                is_extension,
+                is_checked_out: true,
+                is_dirty: true,
+            }
+        })
+        .collect();
+    sort_discovered_components(&mut discovered);
+
+    let scope_files: Vec<PathBuf> = discovered.iter().map(|d| d.path.clone()).collect();
+    let targets: Vec<(String, String)> = discovered
+        .iter()
+        .map(|d| (d.comp_type.clone(), d.name.clone()))
+        .collect();
+    let _ = run_pre_push_validation(act_dir, &scope_files, &targets, auto_fix)?;
+
+    if let Some((client, proj_name, dev_cp)) = client_and_project {
+        return execute_batch_put(client, act_dir, proj_name, dev_cp, &targets).await;
+    }
+
+    let (ctx, client) = resolve_ctx_and_client(ws_global_ref, Some(act_dir)).await?;
+    let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, act_dir.to_str(), None);
+    let dir = act_opt.unwrap_or_else(|| act_dir.to_path_buf());
+    let res = execute_batch_put(&client, &dir, &proj_name, &dev_cp, &targets).await;
+    let _ = client.disconnect_all().await;
+    res
+}
+
+async fn run_yaml_generator_command(
+    ws_global_ref: Option<&Path>,
+    spec: &str,
+    output_dir: Option<String>,
+    dry_run: bool,
+    push: bool,
+    label: &str,
+) -> Result<(), DynErr> {
+    let yaml_content = std::fs::read_to_string(spec)?;
+    let out_path = PathBuf::from(output_dir.unwrap_or_else(|| ".".to_string()));
+    let res = ln_model::compile_schema_to_tde(&yaml_content, &out_path, !dry_run, None)?;
+    println!("[SUCCESS] {} complete for: {} ({} file(s))", label, spec, res.generated_files.len());
+    if push {
+        if dry_run {
+            println!("[DRY-RUN] Skipping --push because --dry-run is active.");
+            return Ok(());
+        }
+        let items: Vec<(String, String, PathBuf)> = res
+            .generated_files
+            .into_iter()
+            .map(|gf| (gf.component_type, gf.name, gf.absolute_path))
+            .collect();
+        let (receipts, skipped) = validate_and_push_components(ws_global_ref, None, &out_path, items, false).await?;
+        println!(
+            "[SUCCESS] Pushed {} generated component(s) in dependency order (skipped_extensions={}).",
+            receipts.len(),
+            skipped.len()
+        );
     }
     Ok(())
 }

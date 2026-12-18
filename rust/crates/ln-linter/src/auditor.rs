@@ -313,7 +313,7 @@ impl Auditor4GL {
             return false;
         }
 
-        if self.all_known_sections.contains(&t) {
+        if self.all_known_sections.contains(&t) || t == "main.table.io:" {
             return true;
         }
 
