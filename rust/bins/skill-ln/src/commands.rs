@@ -42,7 +42,8 @@ use ln_scm::revision_diff::{
     diff_component, generate_report_on_server, list_component_revisions,
 };
 use ln_scm::scm_engine::{
-    checkin_activity, checkin_component, checkout_activity, checkout_component,
+    checkin_activity_with_options, checkin_component_with_options, checkout_activity, checkout_component,
+    CheckinOptions,
     discover_dirty_components, find_component_file, is_extension_component, put_component,
     sort_components_by_dependency_order, sort_discovered_components, sync_admin_with_options,
     uncheckout_component, DiscoveredComponent, VerificationReceipt,
@@ -593,33 +594,11 @@ async fn try_silent_refresh_token(
 ) -> Option<ln_auth::TokenData> {
     let cached = tok_mgr.load_token(ws)?;
     let rt = cached.refresh_token?;
-    let cfg = if let Some(ip) = ionapi {
-        ln_auth::IonapiConfig::load_from_path(Path::new(ip)).ok()
-    } else {
-        None
-    }
-    .or_else(|| discovered_ctx.as_ref().and_then(|c| c.find_ionapi_config()))
-    .or_else(|| WorkspaceContext::load_ionapi_from_cloudenv_with_home(ws, None, home_override))
-    .or_else(|| {
-        discovered_ctx
-            .as_ref()
-            .and_then(|c| WorkspaceContext::load_ionapi_from_cloudenv_with_home(&c.env_name, None, home_override))
-    })?;
+    let cfg = resolve_ionapi_for_login(ws, ionapi.as_deref(), discovered_ctx.as_ref(), home_override)?;
 
     let new_tok = tok_mgr.refresh_access_token(&cfg, &rt).await.ok()?;
     let _ = tok_mgr.save_token(ws, new_tok.clone());
-    if let Some(ctx) = discovered_ctx {
-        let prefs_path = ctx
-            .workspace_dir
-            .join(".metadata")
-            .join(".plugins")
-            .join("org.eclipse.core.runtime")
-            .join(".settings")
-            .join("com.infor.erpln.jca.connectivity.prefs");
-        if prefs_path.exists() {
-            let _ = ln_auth::sync_connectivity_prefs(&prefs_path, ws, &cfg, None);
-        }
-    }
+    sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
     Some(new_tok)
 }
 
@@ -1325,6 +1304,7 @@ fn box_save_component<'a>(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 #[inline(never)]
 fn box_checkin_component<'a>(
     ws_global_ref: Option<&'a Path>,
@@ -1334,6 +1314,7 @@ fn box_checkin_component<'a>(
     activity: String,
     project: Option<String>,
     comment: Option<String>,
+    check_vsc: bool,
 ) -> BoxedCmdFuture<'a> {
     Box::pin(exec_checkin_component_cmd(
         ws_global_ref,
@@ -1343,6 +1324,7 @@ fn box_checkin_component<'a>(
         activity,
         project,
         comment,
+        check_vsc,
     ))
 }
 
@@ -1421,7 +1403,8 @@ fn box_project_scm<'a>(
             activity,
             project,
             comment,
-        } => box_checkin_component(ws_global_ref, no_daemon, comp_type, name, activity, project, comment),
+            check_vsc,
+        } => box_checkin_component(ws_global_ref, no_daemon, comp_type, name, activity, project, comment, check_vsc),
 
         Commands::PrepareEndActivity {
             activity,
@@ -2730,13 +2713,13 @@ async fn exec_scm_ops_cmds(
             }
         }
 
-        Commands::CheckinActivity { activity, project, comment } => {
+        Commands::CheckinActivity { activity, project, comment, check_vsc } => {
             let act_path = PathBuf::from(&activity);
             let (ctx, client) = resolve_ctx_and_client_with_options(no_daemon,ws_global_ref, Some(&act_path)).await?;
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
             let dir = act_opt.unwrap_or(act_path);
             let cmt = comment.as_deref().unwrap_or("Batch check-in via skill-ln");
-            let res = checkin_activity(&client, &dir, &proj_name, cmt, None, Some(&dev_cp), None).await;
+            let res = checkin_activity_with_options(&client, &dir, &proj_name, cmt, None, Some(&dev_cp), None, CheckinOptions { check_vsc }).await;
             let _ = client.disconnect_all().await;
             let batch = res?;
             println!("[SUCCESS] Checked in {} component(s) in '{}' (extensions segregated={}).", batch.processed_count, batch.activity, batch.segregated_extensions.len());
@@ -2899,6 +2882,7 @@ async fn exec_save_component_cmd(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 #[inline(never)]
 async fn exec_checkin_component_cmd(
     ws_global_ref: Option<&Path>,
@@ -2908,6 +2892,7 @@ async fn exec_checkin_component_cmd(
     activity: String,
     project: Option<String>,
     comment: Option<String>,
+    check_vsc: bool,
 ) -> Result<(), DynErr> {
     if comp_type.eq_ignore_ascii_case("extension") || is_extension_component(&name) {
         return Err("ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Check-In is blocked.".into());
@@ -2917,7 +2902,18 @@ async fn exec_checkin_component_cmd(
     let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(&activity), project.as_deref());
     let dir = act_opt.unwrap_or(act_path);
     let cmt = comment.as_deref().unwrap_or("Checked in by skill-ln");
-    let res = checkin_component(&client, &comp_type, &name, &dir, &proj_name, cmt, None, Some(&dev_cp)).await;
+    let res = checkin_component_with_options(
+        &client,
+        &comp_type,
+        &name,
+        &dir,
+        &proj_name,
+        cmt,
+        None,
+        Some(&dev_cp),
+        CheckinOptions { check_vsc },
+    )
+    .await;
     let _ = client.disconnect_all().await;
     let receipt = res?;
     println!("[SUCCESS] Checked in {}:{} from '{}' (version={}).", comp_type, name, dir.display(), receipt.version_id);

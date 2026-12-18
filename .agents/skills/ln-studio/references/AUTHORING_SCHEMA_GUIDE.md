@@ -150,7 +150,7 @@ additionals:
   - { code: txcmgcfg, description: Billing Config, keyword1: billing, content: "{\"enabled\":true}" }
 
 business_objects:
-  - { code: txcmgbo1, description: Billing Document BO, type_of_business_object: document, schema_version: "1.0", maintainedInStudio: true }
+  - { code: txcmgbo1, description: Billing Document BO, application: EXTce01107, type_of_business_object: document, schema_version: "1.0", maintainedInStudio: true } # Build 0640 DR_BusinessObject has flat properties only (no child Attribute/Method nodes)
 ```
 
 ---

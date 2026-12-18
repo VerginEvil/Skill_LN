@@ -378,6 +378,9 @@ pub struct CheckinComponentArgs {
     pub workspace: Option<String>,
     /// Check-in comment
     pub comment: Option<String>,
+    /// Run VSC verification before check-in and abort on failures or unaccepted warnings
+    #[serde(default)]
+    pub check_vsc: Option<bool>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -406,6 +409,9 @@ pub struct CheckinActivityArgs {
     pub workspace: Option<String>,
     /// Check-in comment
     pub comment: String,
+    /// Run VSC verification before checking in each component and abort on failures or unaccepted warnings
+    #[serde(default)]
+    pub check_vsc: Option<bool>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -530,6 +536,9 @@ pub struct DeployTestArgs {
     pub workspace: Option<String>,
     /// Check-in comment
     pub comment: Option<String>,
+    /// Run VSC verification before check-in and abort on failures or unaccepted warnings
+    #[serde(default)]
+    pub check_vsc: Option<bool>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,

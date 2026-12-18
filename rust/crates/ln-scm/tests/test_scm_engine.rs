@@ -1007,3 +1007,181 @@ async fn test_checkin_writes_back_server_dr_xml_compacted_and_readonly() {
     assert!(entry.is_ever_checked_in);
     assert!(!entry.is_dirty);
 }
+
+#[tokio::test]
+async fn test_checkin_writeback_preserves_full_xml_with_cdata_and_comments() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>4</conid></ConnectResponse>".to_string()
+            } else if req.contains("bdename=DR_Module") && req.contains("bdemethod=CheckIn") {
+                "<DR_ModuleResponse>\n  <DataArea>\n    <!-- </DR_Library> decoy in comment -->\n    <DR_Library note=\"attr </DR_Library> decoy\">\n      <name>txcmglib01</name>\n      <versionID>B61O_a_ext.9</versionID>\n      <Source><expression><![CDATA[/* </DR_Library> */\nfunction extern void ok() {\n}]]></expression></Source>\n    </DR_Library>\n  </DataArea>\n</DR_ModuleResponse>".to_string()
+            } else {
+                "<Ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_CDATA [PROJ_CD]");
+    let lib_path = act_dir.join("tx/library/cmg/txcmglib01.lib");
+    fs::create_dir_all(lib_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_CDATA [PROJ_CD]</name></projectDescription>").unwrap();
+    fs::write(
+        &lib_path,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Library><name>txcmglib01</name><Source><expression><![CDATA[function extern void old() {}]]></expression></Source></DR_Library>",
+    )
+    .unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/library/cmg/txcmglib01.lib");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let receipt = checkin_component(&client, "library", "txcmglib01", &act_dir, "PROJ_CD", "CDATA writeback", None, None)
+        .await
+        .unwrap();
+    assert_eq!(receipt.version_id, "B61O_a_ext.9");
+
+    let disk_xml = fs::read_to_string(&lib_path).unwrap();
+    assert!(
+        disk_xml.contains("/* </DR_Library> */"),
+        "Write-back must preserve CDATA contents, got: {disk_xml}"
+    );
+    assert!(
+        disk_xml.contains("function extern void ok()"),
+        "Write-back must NOT truncate at CDATA closing tag, got: {disk_xml}"
+    );
+    assert!(
+        disk_xml.trim_end().ends_with("</DR_Library>"),
+        "Write-back must end with closing </DR_Library>, got: {disk_xml}"
+    );
+    assert!(
+        !disk_xml.contains("decoy in comment"),
+        "Outer XML comment before <DR_Library> must not be included, got: {disk_xml}"
+    );
+}
+
+#[tokio::test]
+async fn test_checkin_with_check_vsc_blocks_on_vsc_failure_and_unaccepted_warnings() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let vsc_mode = Arc::new(std::sync::atomic::AtomicU8::new(0));
+    let bde_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let vsc_mode_c = vsc_mode.clone();
+    let bde_calls_c = bde_calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>5</conid></ConnectResponse>".to_string()
+            } else if req.contains("bdename=VSC") && req.contains("bdemethod=executeVSC") {
+                bde_calls_c.lock().await.push("VSC.executeVSC".to_string());
+                match vsc_mode_c.load(std::sync::atomic::Ordering::SeqCst) {
+                    // 0: blocking error
+                    0 => "<VSCShowResponse><DataArea><vscResult verificationCode=\"ERROR\"><warning warningID=\"W1\" accepted=\"false\" blocking=\"true\">Blocking rule</warning></vscResult></DataArea></VSCShowResponse>".to_string(),
+                    // 1: non-blocking but unaccepted warning
+                    1 => "<VSCShowResponse><DataArea><vscResult verificationCode=\"WARNING\"><warning warningID=\"W2\" accepted=\"false\" blocking=\"false\">Unaccepted warning</warning></vscResult></DataArea></VSCShowResponse>".to_string(),
+                    // 2: accepted warning -> passes
+                    _ => "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"><warning warningID=\"W2\" accepted=\"true\" blocking=\"false\">Accepted warning</warning></vscResult></DataArea></VSCShowResponse>".to_string(),
+                }
+            } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=CheckIn") {
+                bde_calls_c.lock().await.push("DR_Table.CheckIn".to_string());
+                "<DR_TableResponse><DataArea><DR_Table><name>txabc300</name><versionID>B61O_a_ext.10</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+            } else {
+                "<Ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_VSC_CKI [PROJ_VC]");
+    let tbl_path = act_dir.join("tx/table/abc/txabc300.tbl");
+    fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_VSC_CKI [PROJ_VC]</name></projectDescription>").unwrap();
+    fs::write(&tbl_path, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc300</name><Version/></DR_Table>").unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/abc/txabc300.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    // 1. Blocking VSC error aborts before DR_Table.CheckIn
+    vsc_mode.store(0, std::sync::atomic::Ordering::SeqCst);
+    let err_blk = checkin_component_with_options(
+        &client, "table", "txabc300", &act_dir, "PROJ_VC", "ci", None, None,
+        CheckinOptions { check_vsc: true },
+    )
+    .await
+    .unwrap_err();
+    assert!(err_blk.to_string().contains("VSC"), "Expected VSC failure message, got: {err_blk}");
+    assert!(!is_file_readonly(&tbl_path), "Failed check-in must keep file writable");
+    assert!(
+        !bde_calls.lock().await.contains(&"DR_Table.CheckIn".to_string()),
+        "DR_Table.CheckIn must NOT run when VSC fails"
+    );
+
+    // 2. Unaccepted warning aborts before DR_Table.CheckIn
+    bde_calls.lock().await.clear();
+    vsc_mode.store(1, std::sync::atomic::Ordering::SeqCst);
+    let err_unacc = checkin_component_with_options(
+        &client, "table", "txabc300", &act_dir, "PROJ_VC", "ci", None, None,
+        CheckinOptions { check_vsc: true },
+    )
+    .await
+    .unwrap_err();
+    assert!(err_unacc.to_string().contains("VSC"), "Expected VSC unaccepted warning error, got: {err_unacc}");
+    assert!(
+        !bde_calls.lock().await.contains(&"DR_Table.CheckIn".to_string()),
+        "DR_Table.CheckIn must NOT run when VSC reports unaccepted warnings"
+    );
+
+    // 3. Accepted warning passes VSC and completes DR_Table.CheckIn
+    bde_calls.lock().await.clear();
+    vsc_mode.store(2, std::sync::atomic::Ordering::SeqCst);
+    let receipt = checkin_component_with_options(
+        &client, "table", "txabc300", &act_dir, "PROJ_VC", "ci", None, None,
+        CheckinOptions { check_vsc: true },
+    )
+    .await
+    .unwrap();
+    assert_eq!(receipt.version_id, "B61O_a_ext.10");
+    assert_eq!(
+        bde_calls.lock().await.as_slice(),
+        &["VSC.executeVSC".to_string(), "DR_Table.CheckIn".to_string()]
+    );
+}

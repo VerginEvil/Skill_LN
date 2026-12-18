@@ -1636,3 +1636,295 @@ async fn test_mcp_vsc_tool_and_tier3_gate() {
     assert!(seen.iter().any(|c| c.contains("VSC.AcceptWarning")));
     assert!(seen.iter().any(|c| c.contains("VSC.DeclineWarning")));
 }
+
+#[tokio::test]
+async fn test_mcp_pooled_explicit_token_recovers_on_401_via_ionapi_refresh() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use skill_ln::mcp::run_stdio_server_with_io;
+
+    // 1. Mock OAuth2 token server (saak/sask client_credentials -> fresh-sa-tok)
+    let oauth_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let oauth_addr = oauth_listener.local_addr().unwrap();
+    let oauth_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let oauth_hits_bg = oauth_hits.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = oauth_listener.accept().await {
+            let hits = oauth_hits_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let _ = stream.read(&mut buf).await;
+                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let json_body = r#"{"access_token":"fresh-sa-tok","token_type":"Bearer","expires_in":3600}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    json_body.len(),
+                    json_body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    // 2. Mock JCA server: rejects stale-explicit-tok with 401, accepts fresh-sa-tok
+    let jca_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let jca_addr = jca_listener.local_addr().unwrap();
+    let jca_endpoint = format!("http://{jca_addr}/TENANT/LN/webservice");
+    let seen_auths = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sa_bg = seen_auths.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = jca_listener.accept().await {
+            let sa = sa_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 16384];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = raw.lines().next().unwrap_or("");
+                let auth_hdr = raw
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                sa.lock().unwrap().push(auth_hdr.clone());
+
+                let (status, body) = if !auth_hdr.contains("Bearer fresh-sa-tok") && !req_line.contains("method=disconnect") {
+                    ("401 Unauthorized", "Unauthorized".to_string())
+                } else if req_line.contains("method=connect") {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string())
+                } else if req_line.contains("method=bdecall") {
+                    ("200 OK", "<SoftwareProjectListResponse><DataArea><SoftwareProject><projectName>P1</projectName><projectDescription>D</projectDescription><projectStatus>active</projectStatus><typeOfProject>standard</typeOfProject></SoftwareProject></DataArea></SoftwareProjectListResponse>".to_string())
+                } else {
+                    ("200 OK", "<DisconnectResponse/>".to_string())
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().join("MCP_401_WS");
+    let sdir = ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&sdir).unwrap();
+    let env_key = format!("MCP_401_POOL_ENV_{}", std::process::id());
+    std::fs::write(
+        sdir.join("com.infor.erpln.jca.connectivity.prefs"),
+        format!(
+            "ConfigurationCount=2\nName1=ProjectServer\nActivationType1=http_oauth2\nCloudEnvironment1={env_key}\nCompany1=0\nHostName1={}\n",
+            jca_endpoint.replace(':', "\\:")
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join(format!("{env_key}.ionapi")),
+        json!({
+            "ti": "TENANT",
+            "cn": "LN",
+            "ci": "client_id",
+            "cs": "client_secret",
+            "iu": format!("http://{jca_addr}"),
+            "pu": format!("http://{oauth_addr}/as/"),
+            "ot": "token.oauth2",
+            "oa": "authorization.oauth2",
+            "saak": "sa_key",
+            "sask": "sa_secret"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let ws_str = ws.to_string_lossy().to_string();
+
+    let (client_in, server_in) = tokio::io::duplex(65536);
+    let (server_out, client_out) = tokio::io::duplex(65536);
+    let server_task = tokio::spawn(async move {
+        run_stdio_server_with_io(server_in, server_out).await
+    });
+    let mut writer = client_in;
+    let mut reader = BufReader::new(client_out);
+
+    async fn call_mcp(
+        writer: &mut tokio::io::DuplexStream,
+        reader: &mut BufReader<tokio::io::DuplexStream>,
+        id: u64,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> serde_json::Value {
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": name, "arguments": arguments }
+        });
+        let mut line = serde_json::to_string(&req).unwrap();
+        line.push('\n');
+        writer.write_all(line.as_bytes()).await.unwrap();
+        writer.flush().await.unwrap();
+        let mut resp = String::new();
+        reader.read_line(&mut resp).await.unwrap();
+        serde_json::from_str(&resp).unwrap()
+    }
+
+    // 1. Explicit stale access_token on initial pooled ln_connect must recover via 401 refresh
+    let r1 = call_mcp(
+        &mut writer,
+        &mut reader,
+        1,
+        "ln_connect",
+        json!({ "workspace": ws_str, "endpoint": jca_endpoint, "access_token": "stale-explicit-tok" }),
+    )
+    .await;
+    assert_eq!(r1["result"]["isError"], false, "Pooled ln_connect with stale explicit token must recover on 401: {r1}");
+
+    // 2. Subsequent pooled call re-passing a stale explicit token must also recover via 401 refresh
+    let r2 = call_mcp(
+        &mut writer,
+        &mut reader,
+        2,
+        "ln_explore_projects",
+        json!({ "workspace": ws_str, "endpoint": jca_endpoint, "access_token": "stale-explicit-tok" }),
+    )
+    .await;
+    assert_eq!(r2["result"]["isError"], false, "Reused pooled call with stale explicit token must recover on 401: {r2}");
+
+    drop(writer);
+    server_task.await.unwrap().unwrap();
+
+    let tok_file = ln_auth::ln_studio_data_dir().join("tokens").join(format!("{env_key}.json"));
+    let _ = std::fs::remove_file(tok_file);
+
+    assert!(oauth_hits.load(std::sync::atomic::Ordering::SeqCst) >= 1, "Expected OAuth2 refresh hit on 401");
+    let auths = seen_auths.lock().unwrap().clone();
+    assert!(
+        auths.iter().any(|a| a.contains("Bearer fresh-sa-tok")),
+        "Expected retry with refreshed token fresh-sa-tok, got: {auths:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_mcp_checkin_component_with_check_vsc_gates_on_vsc() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = format!("http://{addr}");
+
+    let vsc_fail = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let bde_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let vsc_fail_bg = vsc_fail.clone();
+    let bde_bg = bde_calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let vf = vsc_fail_bg.clone();
+            let bc = bde_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 16384];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = raw.lines().next().unwrap_or("");
+                let query = req_line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|u| u.split_once('?').map(|(_, q)| q))
+                    .unwrap_or("");
+                let body_raw = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let mut params = form_decode(query);
+                params.extend(form_decode(body_raw));
+                let method = params.get("method").map(String::as_str).unwrap_or("");
+
+                let resp_xml = match method {
+                    "ping" => "pong".to_string(),
+                    "connect" | "share" => "<ConnectResponse><SessionID>s</SessionID><conid>3</conid></ConnectResponse>".to_string(),
+                    "disconnect" => "<DisconnectResponse/>".to_string(),
+                    "bdecall" => {
+                        let bde = params.get("bdename").map(String::as_str).unwrap_or("");
+                        let bde_m = params.get("bdemethod").map(String::as_str).unwrap_or("");
+                        bc.lock().unwrap().push(format!("{bde}.{bde_m}"));
+                        if bde == "VSC" && bde_m == "executeVSC" {
+                            if vf.load(std::sync::atomic::Ordering::SeqCst) {
+                                "<VSCShowResponse><DataArea><vscResult verificationCode=\"WARNING\"><warning warningID=\"W99\" accepted=\"false\" blocking=\"false\">Unaccepted</warning></vscResult></DataArea></VSCShowResponse>".to_string()
+                            } else {
+                                "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"/></DataArea></VSCShowResponse>".to_string()
+                            }
+                        } else {
+                            "<DR_TableResponse><DataArea><DR_Table><name>txabc500</name><versionID>B61O_a_ext.5</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                        }
+                    }
+                    _ => "<Ok/>".to_string(),
+                };
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp_xml.len(),
+                    resp_xml
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    let td = tempfile::tempdir().unwrap();
+    let ws = td.path();
+    let act = ws.join("TASK_MVSC [PROJ_MVSC]");
+    let tbl = act.join("tx/table/abc/txabc500.tbl");
+    std::fs::create_dir_all(tbl.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(act.join(".settings")).unwrap();
+    std::fs::write(act.join(".project"), "<projectDescription><name>TASK_MVSC [PROJ_MVSC]</name></projectDescription>").unwrap();
+    std::fs::write(act.join(".settings/properties.index"), "TaskName=TASK_MVSC\nDevelopmentTimeRepositoryAddress=PROJ_MVSC_dev\n").unwrap();
+    std::fs::write(&tbl, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc500</name><Version/></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/abc/txabc500.tbl");
+    admin.save_to_path(&act.join(".admin")).unwrap();
+
+    // 1. Fails before CheckIn when check_vsc=true and VSC has unaccepted warning
+    let r_fail = execute_tool(
+        "ln_checkin_component",
+        &json!({
+            "type": "table",
+            "name": "txabc500",
+            "activity": act.to_string_lossy(),
+            "project": "PROJ_MVSC",
+            "comment": "ci",
+            "check_vsc": true,
+            "endpoint": endpoint,
+            "access_token": "tok",
+            "workspace": ws.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(r_fail["isError"], true, "Expected check_vsc failure, got: {r_fail}");
+    assert!(!bde_calls.lock().unwrap().contains(&"DR_Table.CheckIn".to_string()));
+
+    // 2. Passes VSC then calls CheckIn
+    bde_calls.lock().unwrap().clear();
+    vsc_fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    let r_ok = execute_tool(
+        "ln_checkin_component",
+        &json!({
+            "type": "table",
+            "name": "txabc500",
+            "activity": act.to_string_lossy(),
+            "project": "PROJ_MVSC",
+            "comment": "ci",
+            "check_vsc": true,
+            "endpoint": endpoint,
+            "access_token": "tok",
+            "workspace": ws.to_string_lossy()
+        }),
+    )
+    .await;
+    assert_eq!(r_ok["isError"], false, "Expected check_vsc pass + checkin, got: {r_ok}");
+    assert_eq!(
+        bde_calls.lock().unwrap().as_slice(),
+        &["VSC.executeVSC".to_string(), "DR_Table.CheckIn".to_string()]
+    );
+}

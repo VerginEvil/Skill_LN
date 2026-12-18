@@ -25,7 +25,8 @@ use ln_scm::revision_diff::{
     diff_component, generate_report_on_server, get_component_revision, list_component_revisions,
 };
 use ln_scm::scm_engine::{
-    checkin_activity, checkin_component, checkout_activity, checkout_component,
+    checkin_activity_with_options, checkin_component_with_options, checkout_activity, checkout_component,
+    CheckinOptions,
     is_extension_component, put_component, uncheckout_component,
 };
 use ln_scm::vsc::{
@@ -314,6 +315,7 @@ async fn mcp_resolve_ctx_and_client(
                     existing.set_access_token(&fresh_tok);
                 }
             }
+            ctx.attach_reactive_401_if_configured(&existing, None);
             existing.set_default_company(&ctx.company);
             return Ok((ctx, existing, true));
         }
@@ -321,6 +323,7 @@ async fn mcp_resolve_ctx_and_client(
         let fresh = if let Some(tok) = tok_str {
             let c = HttpClient::new(&ctx.endpoint_url, tok);
             c.set_default_company(&ctx.company);
+            ctx.attach_reactive_401_if_configured(&c, None);
             c
         } else {
             ctx.build_authenticated_client()
@@ -336,6 +339,7 @@ async fn mcp_resolve_ctx_and_client(
     let client = if let Some(tok) = tok_str {
         let c = HttpClient::new(&ctx.endpoint_url, tok);
         c.set_default_company(&ctx.company);
+        ctx.attach_reactive_401_if_configured(&c, None);
         c
     } else {
         ctx.build_authenticated_client()
@@ -1285,7 +1289,20 @@ pub async fn execute_tool_with_pool(
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = checkin_component(&client, ctype, cname, &dir, &proj_name, comment, None, Some(&dev_cp)).await;
+            let res = checkin_component_with_options(
+                &client,
+                ctype,
+                cname,
+                &dir,
+                &proj_name,
+                comment,
+                None,
+                Some(&dev_cp),
+                CheckinOptions {
+                    check_vsc: args.check_vsc.unwrap_or(false),
+                },
+            )
+            .await;
             maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "checkin": true, "receipt": receipt }), "Component checked in successfully"),
@@ -1336,7 +1353,19 @@ pub async fn execute_tool_with_pool(
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = checkin_activity(&client, &dir, &proj_name, comment, None, Some(&dev_cp), None).await;
+            let res = checkin_activity_with_options(
+                &client,
+                &dir,
+                &proj_name,
+                comment,
+                None,
+                Some(&dev_cp),
+                None,
+                CheckinOptions {
+                    check_vsc: args.check_vsc.unwrap_or(false),
+                },
+            )
+            .await;
             maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(batch) => mcp_ok(name, json!(batch), "Activity components checked in"),

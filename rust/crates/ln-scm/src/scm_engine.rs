@@ -1237,60 +1237,139 @@ pub async fn put_component(
     Ok(receipt)
 }
 
-fn extract_server_component_xml(resp_xml: &str) -> Option<String> {
-    let search_slice = if let Some(da_start) = resp_xml.find("<DataArea>") {
-        let inner_start = da_start + "<DataArea>".len();
-        if let Some(da_end_rel) = resp_xml[inner_start..].find("</DataArea>") {
-            &resp_xml[inner_start..inner_start + da_end_rel]
+fn find_xml_tag_end(s: &str, tag_start: usize) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = tag_start + 1;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
         } else {
-            resp_xml
-        }
-    } else {
-        resp_xml
-    };
-
-    let open_re = Regex::new(r"<(DR_[A-Za-z0-9_]+|Procedure)[\s>/]").ok()?;
-    for cap in open_re.captures_iter(search_slice) {
-        let m_full = cap.get(0)?;
-        let tag = cap.get(1)?.as_str();
-        if tag.ends_with("Response") {
-            continue;
-        }
-        let start = m_full.start();
-        let rest = &search_slice[start..];
-        let close_tag = format!("</{tag}>");
-        let open_prefix = format!("<{tag}");
-        let mut pos = 0usize;
-        let mut depth = 0usize;
-        while pos < rest.len() {
-            let next_open = rest[pos..].find(&open_prefix).map(|i| pos + i);
-            let next_close = rest[pos..].find(&close_tag).map(|i| pos + i);
-            match (next_open, next_close) {
-                (Some(o), Some(c)) if o < c => {
-                    let after = rest[o + open_prefix.len()..].chars().next();
-                    if after.is_none_or(|ch| ch == '>' || ch.is_whitespace()) {
-                        depth += 1;
-                    }
-                    pos = o + open_prefix.len();
-                }
-                (_, Some(c)) => {
-                    depth = depth.saturating_sub(1);
-                    let end = c + close_tag.len();
-                    if depth == 0 {
-                        return Some(rest[..end].to_string());
-                    }
-                    pos = end;
-                }
-                _ => break,
+            match b {
+                b'"' | b'\'' => quote = Some(b),
+                b'>' => return Some(i),
+                _ => {}
             }
         }
-        if let Some(gt) = rest.find('>') {
-            if rest[..=gt].ends_with("/>") {
-                return Some(rest[..=gt].to_string());
-            }
-        }
+        i += 1;
     }
     None
+}
+
+fn find_balanced_xml_element(
+    s: &str,
+    mut match_open: impl FnMut(&str) -> bool,
+) -> Option<(usize, usize, usize, usize)> {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let mut target_tag: Option<String> = None;
+    let mut outer_start = 0usize;
+    let mut inner_start = 0usize;
+    let mut depth = 0usize;
+
+    while let Some(rel) = bytes[i..].iter().position(|&b| b == b'<') {
+        i += rel;
+        if s[i..].starts_with("<![CDATA[") {
+            if let Some(end_rel) = s[i + 9..].find("]]>") {
+                i += 9 + end_rel + 3;
+                continue;
+            } else {
+                break;
+            }
+        }
+        if s[i..].starts_with("<!--") {
+            if let Some(end_rel) = s[i + 4..].find("-->") {
+                i += 4 + end_rel + 3;
+                continue;
+            } else {
+                break;
+            }
+        }
+        if s[i..].starts_with("<?") {
+            if let Some(end_rel) = s[i + 2..].find("?>") {
+                i += 2 + end_rel + 2;
+                continue;
+            } else {
+                break;
+            }
+        }
+
+        let Some(tag_end) = find_xml_tag_end(s, i) else {
+            break;
+        };
+        let tag_body = s[i + 1..tag_end].trim();
+        if let Some(rest) = tag_body.strip_prefix('/') {
+            let close_name = rest.split(|c: char| c.is_whitespace()).next().unwrap_or("");
+            if let Some(ref tgt) = target_tag {
+                if close_name == tgt {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some((outer_start, inner_start, i, tag_end + 1));
+                    }
+                }
+            }
+        } else if !tag_body.starts_with('!') {
+            let is_self_closing = tag_body.ends_with('/');
+            let name_part = tag_body.trim_end_matches('/').trim();
+            let tag_name = name_part
+                .split(|c: char| c.is_whitespace())
+                .next()
+                .unwrap_or("");
+            if target_tag.is_none() {
+                if !tag_name.is_empty() && match_open(tag_name) {
+                    if is_self_closing {
+                        return Some((i, tag_end + 1, tag_end + 1, tag_end + 1));
+                    }
+                    target_tag = Some(tag_name.to_string());
+                    outer_start = i;
+                    inner_start = tag_end + 1;
+                    depth = 1;
+                }
+            } else if let Some(ref tgt) = target_tag {
+                if tag_name == tgt && !is_self_closing {
+                    depth += 1;
+                }
+            }
+        }
+        i = tag_end + 1;
+    }
+    None
+}
+
+fn is_vsc_warning_accepted(accepted: &str) -> bool {
+    matches!(
+        accepted.trim().to_ascii_lowercase().as_str(),
+        "true" | "yes" | "1"
+    )
+}
+
+fn is_server_component_root_tag(tag: &str) -> bool {
+    !tag.ends_with("Response")
+        && (tag == "Procedure"
+            || tag
+                .strip_prefix("DR_")
+                .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')))
+}
+
+fn extract_server_component_xml(resp_xml: &str) -> Option<String> {
+    let search_slice =
+        if let Some((_, inner_start, inner_end, _)) = find_balanced_xml_element(resp_xml, |t| t == "DataArea") {
+            &resp_xml[inner_start..inner_end]
+        } else {
+            resp_xml
+        };
+
+    let (outer_start, _, _, outer_end) =
+        find_balanced_xml_element(search_slice, is_server_component_root_tag)?;
+    Some(search_slice[outer_start..outer_end].to_string())
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CheckinOptions {
+    pub check_vsc: bool,
 }
 
 /// Checks in a component via `DR_*.CheckIn` with writable/checked-out precondition,
@@ -1306,6 +1385,33 @@ pub async fn checkin_component(
     comment: &str,
     base_vrc: Option<&str>,
     dev_connection: Option<&str>,
+) -> Result<VerificationReceipt, ScmError> {
+    checkin_component_with_options(
+        client,
+        comp_type,
+        comp_name,
+        activity_dir,
+        project_name,
+        comment,
+        base_vrc,
+        dev_connection,
+        CheckinOptions::default(),
+    )
+    .await
+}
+
+/// Checks in a component with configurable options (e.g., `check_vsc`).
+#[allow(clippy::too_many_arguments)]
+pub async fn checkin_component_with_options(
+    client: &HttpClient,
+    comp_type: &str,
+    comp_name: &str,
+    activity_dir: &Path,
+    project_name: &str,
+    comment: &str,
+    base_vrc: Option<&str>,
+    dev_connection: Option<&str>,
+    options: CheckinOptions,
 ) -> Result<VerificationReceipt, ScmError> {
     assert_not_extension_for_scm(comp_name, comp_type)?;
 
@@ -1373,6 +1479,30 @@ pub async fn checkin_component(
             raw_summary: format!("Non-SCM project ({reason}): Embedded check-in documentation into component definition."),
             scm_mode: Some("NON_SCM".to_string()),
         });
+    }
+
+    if options.check_vsc {
+        let vsc_res = crate::build::execute_vsc(
+            client,
+            comp_type,
+            comp_name,
+            project_name,
+            Some(activity_dir),
+        )
+        .await?;
+        let unaccepted_count = vsc_res
+            .warnings
+            .iter()
+            .filter(|w| !is_vsc_warning_accepted(&w.accepted))
+            .count();
+        if !vsc_res.passed || unaccepted_count > 0 {
+            return Err(ScmError::Other(format!(
+                "[VSC_CHECK_FAILED] VSC verification failed for {comp_type}:{comp_name} (verificationCode='{}', {} warning(s), {unaccepted_count} unaccepted); aborted before CheckIn.",
+                vsc_res.verification_code,
+                vsc_res.warnings.len(),
+            )));
+        }
+        admin = AdminFile::load_from_path(&admin_path).unwrap_or(admin);
     }
 
     let doc_opt = (!comment.trim().is_empty()).then_some(comment);
@@ -1664,6 +1794,31 @@ pub async fn checkin_activity(
     dev_connection: Option<&str>,
     filter_components: Option<&[(String, String)]>,
 ) -> Result<BatchScmResult, ScmError> {
+    checkin_activity_with_options(
+        client,
+        activity_dir,
+        project_name,
+        comment,
+        base_vrc,
+        dev_connection,
+        filter_components,
+        CheckinOptions::default(),
+    )
+    .await
+}
+
+/// Batch Check-In with configurable `CheckinOptions` (such as `check_vsc`).
+#[allow(clippy::too_many_arguments)]
+pub async fn checkin_activity_with_options(
+    client: &HttpClient,
+    activity_dir: &Path,
+    project_name: &str,
+    comment: &str,
+    base_vrc: Option<&str>,
+    dev_connection: Option<&str>,
+    filter_components: Option<&[(String, String)]>,
+    options: CheckinOptions,
+) -> Result<BatchScmResult, ScmError> {
     let meta = resolve_activity_scm_metadata(activity_dir);
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
 
@@ -1691,7 +1846,7 @@ pub async fn checkin_activity(
     let mut receipts = Vec::new();
 
     for comp in &standard {
-        let r = checkin_component(
+        let r = checkin_component_with_options(
             client,
             &comp.comp_type,
             &comp.name,
@@ -1700,6 +1855,7 @@ pub async fn checkin_activity(
             comment,
             base_vrc,
             dev_connection,
+            options,
         ).await?;
         receipts.push(r);
     }
