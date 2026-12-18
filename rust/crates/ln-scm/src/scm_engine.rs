@@ -16,18 +16,19 @@ use crate::xml_tree::parse_xml_to_tree;
 
 /// Architectural Dependency Order for SCM and compilation operations.
 pub const DEPENDENCY_ORDER: &[&str] = &[
+    "label",
     "domain",
     "table",
-    "label",
-    "session",
-    "menu",
     "library",
     "function",
-    "report",
     "message",
     "question",
     "additional",
     "businessobject",
+    "chart",
+    "report",
+    "session",
+    "menu",
     "extension",
 ];
 
@@ -263,8 +264,55 @@ pub fn assert_not_extension_for_scm(comp_name: &str, comp_type: &str) -> Result<
 
 /// Resolves SCM metadata for an activity workspace folder.
 pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
+    resolve_activity_scm_metadata_with_source(activity_dir).0
+}
+
+fn apply_scm_property(
+    meta: &mut ScmMetadata,
+    prop_project_name: &mut String,
+    raw_scm_no: &mut bool,
+    key: &str,
+    val: &str,
+    overwrite: bool,
+) {
+    let set_if = |slot: &mut String, v: &str| {
+        if overwrite || slot.is_empty() {
+            *slot = v.to_string();
+        }
+    };
+    match key {
+        "Label" | "activityUUID" => set_if(&mut meta.label_uuid, val),
+        "ApplicationRelease" | "baseVRC" => set_if(&mut meta.base_vrc, val),
+        "TaskName" | "taskName" | "taskId" => set_if(&mut meta.task_name, val),
+        "TaskDescription" => set_if(&mut meta.task_description, val),
+        "TaskDocumentation" => set_if(&mut meta.task_documentation, val),
+        "DevelopmentTimeRepositoryAddress" => {
+            set_if(&mut meta.development_time_repository_address, val);
+            if meta.task_context.is_empty() {
+                meta.task_context = val.to_string();
+            }
+        }
+        "TaskContext" | "connectionPoint" => {
+            if overwrite || meta.task_context.is_empty() {
+                meta.task_context = val.to_string();
+            }
+        }
+        "DevelopmentEnvironment" => set_if(&mut meta.development_environment, val),
+        "ProjectName" | "softwareProject" => set_if(prop_project_name, val),
+        "ApplicationUsesSCM" | "ApplicationUseSCM" => {
+            let v_low = val.trim().to_ascii_lowercase();
+            if v_low == "no" || v_low == "false" || v_low == "0" {
+                *raw_scm_no = true;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Resolves SCM metadata along with a flag indicating whether explicit activity metadata
+/// (`PropertyBucket`, `.settings/properties.index`, `.project`, or `<task> [<project>]`) was found.
+pub(crate) fn resolve_activity_scm_metadata_with_source(activity_dir: &Path) -> (ScmMetadata, bool) {
     let mut meta = ScmMetadata {
-        base_vrc: "B61O_a_ext".to_string(),
         scm_enabled: true,
         ..Default::default()
     };
@@ -272,6 +320,9 @@ pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
     // 1. Try reading binary PropertyBucket from .metadata or workspace root
     let folder_name = activity_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let mut raw_scm_no = false;
+    let mut prop_project_name = String::new();
+    let mut has_explicit_source = activity_dir.join(".project").is_file();
+
     let mut parent = activity_dir.parent();
     while let Some(p) = parent {
         let proj_dir = p
@@ -289,34 +340,17 @@ pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
         };
         if meta_idx.exists() {
             if let Ok(bucket) = PropertyBucket::load_from_path(&meta_idx) {
+                has_explicit_source = true;
                 for map in bucket.entries.values() {
                     for ((_qual, name), val) in map {
-                        match name.as_str() {
-                            "Label" | "activityUUID" => meta.label_uuid = val.clone(),
-                            "ApplicationRelease" | "baseVRC" => meta.base_vrc = val.clone(),
-                            "TaskName" | "taskName" => meta.task_name = val.clone(),
-                            "TaskDescription" => meta.task_description = val.clone(),
-                            "TaskDocumentation" => meta.task_documentation = val.clone(),
-                            "DevelopmentTimeRepositoryAddress" => {
-                                meta.development_time_repository_address = val.clone();
-                                if meta.task_context.is_empty() {
-                                    meta.task_context = val.clone();
-                                }
-                            }
-                            "TaskContext" => {
-                                if meta.task_context.is_empty() {
-                                    meta.task_context = val.clone();
-                                }
-                            }
-                            "DevelopmentEnvironment" => meta.development_environment = val.clone(),
-                            "ApplicationUsesSCM" | "ApplicationUseSCM" => {
-                                let v_low = val.trim().to_ascii_lowercase();
-                                if v_low == "no" || v_low == "false" || v_low == "0" {
-                                    raw_scm_no = true;
-                                }
-                            }
-                            _ => {}
-                        }
+                        apply_scm_property(
+                            &mut meta,
+                            &mut prop_project_name,
+                            &mut raw_scm_no,
+                            name.as_str(),
+                            val.trim(),
+                            true,
+                        );
                     }
                 }
                 break;
@@ -325,33 +359,44 @@ pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
         parent = p.parent();
     }
 
-    // 2. Fallback to reading text properties.index in .settings/
+    // 2. Fallback to reading binary or text properties.index in .settings/
     let settings_idx = activity_dir.join(".settings").join("properties.index");
     if settings_idx.exists() {
-        if let Ok(content) = fs::read_to_string(&settings_idx) {
+        has_explicit_source = true;
+        if let Ok(bucket) = PropertyBucket::load_from_path(&settings_idx) {
+            for map in bucket.entries.values() {
+                for ((_qual, name), val) in map {
+                    apply_scm_property(
+                        &mut meta,
+                        &mut prop_project_name,
+                        &mut raw_scm_no,
+                        name.as_str(),
+                        val.trim(),
+                        false,
+                    );
+                }
+            }
+        } else if let Ok(content) = fs::read_to_string(&settings_idx) {
             for line in content.lines() {
                 if let Some((k, v)) = line.split_once('=') {
-                    let k = k.trim();
-                    let v = v.trim();
-                    match k {
-                        "activityUUID" | "Label" => if meta.label_uuid.is_empty() { meta.label_uuid = v.to_string(); },
-                        "ApplicationRelease" | "baseVRC" => if meta.base_vrc.is_empty() { meta.base_vrc = v.to_string(); },
-                        "TaskName" | "taskName" => if meta.task_name.is_empty() { meta.task_name = v.to_string(); },
-                        "TaskDescription" => if meta.task_description.is_empty() { meta.task_description = v.to_string(); },
-                        "TaskDocumentation" => if meta.task_documentation.is_empty() { meta.task_documentation = v.to_string(); },
-                        "connectionPoint" | "TaskContext" => if meta.task_context.is_empty() { meta.task_context = v.to_string(); },
-                        "DevelopmentTimeRepositoryAddress" => if meta.development_time_repository_address.is_empty() { meta.development_time_repository_address = v.to_string(); },
-                        "ApplicationUsesSCM" | "ApplicationUseSCM" => {
-                            let v_low = v.to_ascii_lowercase();
-                            if v_low == "no" || v_low == "false" || v_low == "0" {
-                                raw_scm_no = true;
-                            }
-                        }
-                        _ => {}
-                    }
+                    apply_scm_property(
+                        &mut meta,
+                        &mut prop_project_name,
+                        &mut raw_scm_no,
+                        k.trim(),
+                        v.trim(),
+                        false,
+                    );
                 }
             }
         }
+    }
+
+    if meta.base_vrc.is_empty() {
+        meta.base_vrc = "B61O_a_ext".to_string();
+    }
+    if meta.task_context.is_empty() && !prop_project_name.is_empty() {
+        meta.task_context = format!("{prop_project_name}_dev");
     }
 
     if raw_scm_no {
@@ -375,13 +420,16 @@ pub fn resolve_activity_scm_metadata(activity_dir: &Path) -> ScmMetadata {
         let start = folder_name.find('[').unwrap();
         let end = folder_name.find(']').unwrap();
         let proj = folder_name[start + 1..end].trim();
-        meta.task_context = format!("{proj}_dev");
+        if !proj.is_empty() {
+            meta.task_context = format!("{proj}_dev");
+            has_explicit_source = true;
+        }
     }
     if meta.development_time_repository_address.is_empty() {
         meta.development_time_repository_address = meta.task_context.clone();
     }
 
-    meta
+    (meta, has_explicit_source)
 }
 
 /// Checks if SCM is enabled for this activity.
@@ -481,6 +529,16 @@ pub fn build_checkin_payload(raw_xml: &str, comment: &str) -> Result<String, Scm
                 out.push_str(&new_v);
                 out.push_str(&raw[v_end..]);
                 return Ok(out);
+            } else if let Some(doc_empty) = Regex::new(r"<documentation\s*/>").unwrap().find(version_block) {
+                let mut new_v = String::with_capacity(version_block.len() + escaped_comment.len() + 32);
+                new_v.push_str(&version_block[..doc_empty.start()]);
+                new_v.push_str(&format!("<documentation>{}</documentation>", escaped_comment));
+                new_v.push_str(&version_block[doc_empty.end()..]);
+                let mut out = String::with_capacity(raw.len() + escaped_comment.len());
+                out.push_str(&raw[..v_start]);
+                out.push_str(&new_v);
+                out.push_str(&raw[v_end..]);
+                return Ok(out);
             } else {
                 // Insert <documentation> into existing <Version>
                 let insert_pos = v_start + "<Version>".len();
@@ -491,6 +549,12 @@ pub fn build_checkin_payload(raw_xml: &str, comment: &str) -> Result<String, Scm
                 return Ok(out);
             }
         }
+    } else if let Some(v_empty) = Regex::new(r"<Version\s*/>").unwrap().find(raw) {
+        let mut out = String::with_capacity(raw.len() + escaped_comment.len() + 48);
+        out.push_str(&raw[..v_empty.start()]);
+        out.push_str(&format!("<Version><documentation>{}</documentation></Version>", escaped_comment));
+        out.push_str(&raw[v_empty.end()..]);
+        return Ok(out);
     }
 
     // Insert <Version><documentation>...</documentation></Version> before closing root tag
@@ -546,6 +610,16 @@ pub fn parse_scm_receipt(
                 raw_response: raw.to_string(),
             });
         }
+    }
+
+    // 1b. Check structured XML faults (e.g. HTTP 200 <InformationArea><Message type="error"> or nested <error>/<fault>)
+    if let Some(fault) = crate::xml_tree::extract_xml_fault(raw) {
+        return Err(ScmError::ServerExecution {
+            component_name: comp_name.to_string(),
+            operation: operation.to_string(),
+            message: fault,
+            raw_response: raw.to_string(),
+        });
     }
 
     // 2. Parse XML and check root tag
@@ -638,6 +712,19 @@ pub fn end_activity_gate(project_name: &str, task_id: &str) -> Result<(), ScmErr
     })
 }
 
+fn resolve_dev_cp(dev_connection: Option<&str>, meta_context: &str, project_name: &str) -> String {
+    if let Some(dc) = dev_connection.map(str::trim).filter(|s| !s.is_empty()) {
+        return dc.to_string();
+    }
+    if !meta_context.trim().is_empty() {
+        return meta_context.trim().to_string();
+    }
+    if !project_name.trim().is_empty() {
+        return format!("{}_dev", project_name.trim());
+    }
+    "ProjectServer".to_string()
+}
+
 /// Checks out a component on the Infor LN Server via authentic BDE `DR_*.CheckOut`,
 /// downloads authentic XML, clears OS Read-Only flag, updates `.admin`, and returns `VerificationReceipt`.
 pub async fn checkout_component(
@@ -660,8 +747,8 @@ pub async fn checkout_component(
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
     let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid } else { task_id.clone() };
     let eff_base_vrc = base_vrc.unwrap_or(if !meta.base_vrc.is_empty() { &meta.base_vrc } else { "B61O_a_ext" });
-    let default_dev_cp = format!("{project_name}_dev");
-    let dev_cp = dev_connection.unwrap_or(if !meta.task_context.is_empty() { &meta.task_context } else { &default_dev_cp });
+    let dev_cp_owned = resolve_dev_cp(dev_connection, &meta.task_context, project_name);
+    let dev_cp = dev_cp_owned.as_str();
 
     let (scm_enabled, reason) = is_project_scm_enabled(activity_dir);
     let target_file = get_target_component_path(activity_dir, comp_name, comp_type);
@@ -715,7 +802,7 @@ pub async fn checkout_component(
         None,
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, dev_cp);
     let params = BdeParams {
         bde_name: bde_name.to_string(),
         method_name: "CheckOut".to_string(),
@@ -776,8 +863,8 @@ pub async fn uncheckout_component(
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
     let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid } else { task_id.clone() };
     let eff_base_vrc = base_vrc.unwrap_or(if !meta.base_vrc.is_empty() { &meta.base_vrc } else { "B61O_a_ext" });
-    let default_dev_cp = format!("{project_name}_dev");
-    let dev_cp = dev_connection.unwrap_or(if !meta.task_context.is_empty() { &meta.task_context } else { &default_dev_cp });
+    let dev_cp_owned = resolve_dev_cp(dev_connection, &meta.task_context, project_name);
+    let dev_cp = dev_cp_owned.as_str();
 
     let (scm_enabled, reason) = is_project_scm_enabled(activity_dir);
     let target_file = find_component_file(activity_dir, comp_name, comp_type);
@@ -821,7 +908,7 @@ pub async fn uncheckout_component(
         None,
     );
 
-    let mgr = JcaBdeManager::new(client, "");
+    let mgr = JcaBdeManager::new(client, dev_cp);
     let params = BdeParams {
         bde_name: bde_name.to_string(),
         method_name: "UndoCheckOut".to_string(),
@@ -855,13 +942,31 @@ pub async fn uncheckout_component(
     Ok(receipt)
 }
 
+fn is_missing_on_server_message(msg: &str) -> bool {
+    let lower = msg.to_lowercase();
+    lower.contains("not found")
+        || lower.contains("does not exist")
+        || lower.contains("unknownobject")
+        || lower.contains("unknown object")
+        || lower.contains("has not been checked out")
+        || lower.contains("not checked out")
+        || lower.contains("not checked-out")
+}
+
 fn is_missing_on_server_error(err: &ScmError) -> bool {
-    let msg = err.to_string().to_lowercase();
-    msg.contains("not found")
-        || msg.contains("does not exist")
-        || msg.contains("unknownobject")
-        || msg.contains("has not been checked out")
-        || msg.contains("not checked out")
+    is_missing_on_server_message(&err.to_string())
+}
+
+fn is_safe_already_checked_out_message(msg: &str, task_id: &str) -> bool {
+    let low = msg.to_lowercase();
+    let not_conflict = !low.contains("another")
+        && !low.contains("other")
+        && !low.contains("conflict")
+        && !low.contains("locked");
+    let same_activity = !task_id.trim().is_empty()
+        && low.contains("checked out")
+        && low.contains(&format!("for activity {}", task_id.trim().to_lowercase()));
+    not_conflict && (low.contains("already checked out") || same_activity)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -885,9 +990,33 @@ async fn ensure_dr_create_and_checkout(
         context_xml: Some(context_xml.to_string()),
         ..Default::default()
     };
-    if let Err(e) = mgr.execute(&create_params).await {
-        if !e.to_string().to_lowercase().contains("already exist") {
-            return Err(e.into());
+    match mgr.execute(&create_params).await {
+        Ok(create_resp) => {
+            if let Some(fault) = crate::xml_tree::extract_xml_fault(&create_resp) {
+                if !fault.to_lowercase().contains("already exist") {
+                    return Err(ScmError::ServerExecution {
+                        component_name: comp_name.to_string(),
+                        operation: "DR_Create".to_string(),
+                        message: fault,
+                        raw_response: create_resp,
+                    });
+                }
+            } else {
+                parse_scm_receipt(
+                    &create_resp,
+                    comp_name,
+                    comp_type,
+                    "DR_Create",
+                    task_id,
+                    label_uuid,
+                    eff_base_vrc,
+                )?;
+            }
+        }
+        Err(e) => {
+            if !e.to_string().to_lowercase().contains("already exist") {
+                return Err(e.into());
+            }
         }
     }
 
@@ -907,8 +1036,109 @@ async fn ensure_dr_create_and_checkout(
         context_xml: Some(context_xml.to_string()),
         ..Default::default()
     };
-    let _ = mgr.execute(&cko_params).await?;
+    match mgr.execute(&cko_params).await {
+        Ok(cko_resp) => {
+            if let Some(fault) = crate::xml_tree::extract_xml_fault(&cko_resp) {
+                if !is_safe_already_checked_out_message(&fault, task_id) {
+                    return Err(ScmError::ServerExecution {
+                        component_name: comp_name.to_string(),
+                        operation: "CheckOut".to_string(),
+                        message: fault,
+                        raw_response: cko_resp,
+                    });
+                }
+            } else {
+                parse_scm_receipt(
+                    &cko_resp,
+                    comp_name,
+                    comp_type,
+                    "CheckOut",
+                    task_id,
+                    label_uuid,
+                    eff_base_vrc,
+                )?;
+            }
+        }
+        Err(e) => {
+            if !is_safe_already_checked_out_message(&e.to_string(), task_id) {
+                return Err(e.into());
+            }
+        }
+    }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_with_create_fallback(
+    mgr: &JcaBdeManager<'_>,
+    params: &BdeParams,
+    bde_name: &str,
+    comp_type: &str,
+    comp_name: &str,
+    content_xml: &str,
+    eff_base_vrc: &str,
+    task_id: &str,
+    label_uuid: &str,
+    context_xml: &str,
+    proactive_create: bool,
+) -> Result<String, ScmError> {
+    if proactive_create {
+        ensure_dr_create_and_checkout(
+            mgr,
+            bde_name,
+            comp_type,
+            comp_name,
+            content_xml,
+            eff_base_vrc,
+            task_id,
+            label_uuid,
+            context_xml,
+        )
+        .await?;
+        return Ok(mgr.execute(params).await?);
+    }
+
+    match mgr.execute(params).await {
+        Ok(resp) => {
+            if let Some(fault) = crate::xml_tree::extract_xml_fault(&resp) {
+                if is_missing_on_server_message(&fault) || is_missing_on_server_message(&resp) {
+                    ensure_dr_create_and_checkout(
+                        mgr,
+                        bde_name,
+                        comp_type,
+                        comp_name,
+                        content_xml,
+                        eff_base_vrc,
+                        task_id,
+                        label_uuid,
+                        context_xml,
+                    )
+                    .await?;
+                    return Ok(mgr.execute(params).await?);
+                }
+            }
+            Ok(resp)
+        }
+        Err(e) => {
+            let scm_e: ScmError = e.into();
+            if !is_missing_on_server_error(&scm_e) {
+                return Err(scm_e);
+            }
+            ensure_dr_create_and_checkout(
+                mgr,
+                bde_name,
+                comp_type,
+                comp_name,
+                content_xml,
+                eff_base_vrc,
+                task_id,
+                label_uuid,
+                context_xml,
+            )
+            .await?;
+            Ok(mgr.execute(params).await?)
+        }
+    }
 }
 
 /// Uploads modified component XML to server Activity workarea via `DR_*.Put`
@@ -940,8 +1170,15 @@ pub async fn put_component(
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
     let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid } else { task_id.clone() };
     let eff_base_vrc = base_vrc.unwrap_or(if !meta.base_vrc.is_empty() { &meta.base_vrc } else { "B61O_a_ext" });
-    let default_dev_cp = format!("{project_name}_dev");
-    let dev_cp = dev_connection.unwrap_or(if !meta.task_context.is_empty() { &meta.task_context } else { &default_dev_cp });
+    let dev_cp_owned = resolve_dev_cp(dev_connection, &meta.task_context, project_name);
+    let dev_cp = dev_cp_owned.as_str();
+
+    let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
+    let admin_path = activity_dir.join(".admin");
+    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
+    let proactive_create = admin
+        .get(&rel_path)
+        .is_some_and(|e| e.is_created && !e.is_ever_checked_in);
 
     // Pre-Put Script Merge & Non-Empty Source Guardrail
     let content = ln_model::compact_tde_xml(&pre_put_merge_and_guard(&target_file, comp_name, comp_type, activity_dir)?);
@@ -965,28 +1202,20 @@ pub async fn put_component(
         ..Default::default()
     };
 
-    let resp_xml = match mgr.execute(&params).await {
-        Ok(r) => r,
-        Err(e) => {
-            let scm_e: ScmError = e.into();
-            if !is_missing_on_server_error(&scm_e) {
-                return Err(scm_e);
-            }
-            ensure_dr_create_and_checkout(
-                &mgr,
-                bde_name,
-                comp_type,
-                comp_name,
-                &content,
-                eff_base_vrc,
-                &task_id,
-                &label_uuid,
-                &context_xml,
-            )
-            .await?;
-            mgr.execute(&params).await?
-        }
-    };
+    let resp_xml = execute_with_create_fallback(
+        &mgr,
+        &params,
+        bde_name,
+        comp_type,
+        comp_name,
+        &content,
+        eff_base_vrc,
+        &task_id,
+        &label_uuid,
+        &context_xml,
+        proactive_create,
+    )
+    .await?;
 
     let receipt = parse_scm_receipt(
         &resp_xml,
@@ -998,18 +1227,157 @@ pub async fn put_component(
         eff_base_vrc,
     )?;
 
+    // Build 0640 CMStudio.copyToCMStore parity: synchronize <cmSaveBatchNr> from <editorSaveBatchNr>
+    // after Put only for session (DR_Controller) and table (DR_Table).
+    if let Some(synced_xml) = ln_model::sync_cm_save_batch_nr(&content, comp_type) {
+        let _ = fs::write(&target_file, synced_xml);
+    }
+
     // Update .admin after_put
-    let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
-    let admin_path = activity_dir.join(".admin");
-    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
     admin.after_put(&rel_path);
     let _ = admin.save_to_path(&admin_path);
 
     Ok(receipt)
 }
 
-/// Checks in a component via `DR_*.CheckIn` with Pre-Put Script Merge & Non-Empty Source Guardrail,
-/// sets local file to Read-Only, and updates `.admin` via `after_checkin`. Returns `VerificationReceipt`.
+fn find_xml_tag_end(s: &str, tag_start: usize) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = tag_start + 1;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+        } else {
+            match b {
+                b'"' | b'\'' => quote = Some(b),
+                b'>' => return Some(i),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_balanced_xml_element(
+    s: &str,
+    mut match_open: impl FnMut(&str) -> bool,
+) -> Option<(usize, usize, usize, usize)> {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let mut target_tag: Option<String> = None;
+    let mut outer_start = 0usize;
+    let mut inner_start = 0usize;
+    let mut depth = 0usize;
+
+    while let Some(rel) = bytes[i..].iter().position(|&b| b == b'<') {
+        i += rel;
+        if s[i..].starts_with("<![CDATA[") {
+            if let Some(end_rel) = s[i + 9..].find("]]>") {
+                i += 9 + end_rel + 3;
+                continue;
+            } else {
+                break;
+            }
+        }
+        if s[i..].starts_with("<!--") {
+            if let Some(end_rel) = s[i + 4..].find("-->") {
+                i += 4 + end_rel + 3;
+                continue;
+            } else {
+                break;
+            }
+        }
+        if s[i..].starts_with("<?") {
+            if let Some(end_rel) = s[i + 2..].find("?>") {
+                i += 2 + end_rel + 2;
+                continue;
+            } else {
+                break;
+            }
+        }
+
+        let Some(tag_end) = find_xml_tag_end(s, i) else {
+            break;
+        };
+        let tag_body = s[i + 1..tag_end].trim();
+        if let Some(rest) = tag_body.strip_prefix('/') {
+            let close_name = rest.split(|c: char| c.is_whitespace()).next().unwrap_or("");
+            if let Some(ref tgt) = target_tag {
+                if close_name == tgt {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some((outer_start, inner_start, i, tag_end + 1));
+                    }
+                }
+            }
+        } else if !tag_body.starts_with('!') {
+            let is_self_closing = tag_body.ends_with('/');
+            let name_part = tag_body.trim_end_matches('/').trim();
+            let tag_name = name_part
+                .split(|c: char| c.is_whitespace())
+                .next()
+                .unwrap_or("");
+            if target_tag.is_none() {
+                if !tag_name.is_empty() && match_open(tag_name) {
+                    if is_self_closing {
+                        return Some((i, tag_end + 1, tag_end + 1, tag_end + 1));
+                    }
+                    target_tag = Some(tag_name.to_string());
+                    outer_start = i;
+                    inner_start = tag_end + 1;
+                    depth = 1;
+                }
+            } else if let Some(ref tgt) = target_tag {
+                if tag_name == tgt && !is_self_closing {
+                    depth += 1;
+                }
+            }
+        }
+        i = tag_end + 1;
+    }
+    None
+}
+
+fn is_vsc_warning_accepted(accepted: &str) -> bool {
+    matches!(
+        accepted.trim().to_ascii_lowercase().as_str(),
+        "true" | "yes" | "1"
+    )
+}
+
+fn is_server_component_root_tag(tag: &str) -> bool {
+    !tag.ends_with("Response")
+        && (tag == "Procedure"
+            || tag
+                .strip_prefix("DR_")
+                .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')))
+}
+
+fn extract_server_component_xml(resp_xml: &str) -> Option<String> {
+    let search_slice =
+        if let Some((_, inner_start, inner_end, _)) = find_balanced_xml_element(resp_xml, |t| t == "DataArea") {
+            &resp_xml[inner_start..inner_end]
+        } else {
+            resp_xml
+        };
+
+    let (outer_start, _, _, outer_end) =
+        find_balanced_xml_element(search_slice, is_server_component_root_tag)?;
+    Some(search_slice[outer_start..outer_end].to_string())
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CheckinOptions {
+    pub check_vsc: bool,
+}
+
+/// Checks in a component via `DR_*.CheckIn` with writable/checked-out precondition,
+/// Pre-Put Script Merge & Non-Empty Source Guardrail (`ln-model`), server `<DR_*>` XML write-back
+/// compacted to Single-Line TDE XML with OS Read-Only set, and `.admin` update via `after_checkin`.
 #[allow(clippy::too_many_arguments)]
 pub async fn checkin_component(
     client: &HttpClient,
@@ -1021,6 +1389,33 @@ pub async fn checkin_component(
     base_vrc: Option<&str>,
     dev_connection: Option<&str>,
 ) -> Result<VerificationReceipt, ScmError> {
+    checkin_component_with_options(
+        client,
+        comp_type,
+        comp_name,
+        activity_dir,
+        project_name,
+        comment,
+        base_vrc,
+        dev_connection,
+        CheckinOptions::default(),
+    )
+    .await
+}
+
+/// Checks in a component with configurable options (e.g., `check_vsc`).
+#[allow(clippy::too_many_arguments)]
+pub async fn checkin_component_with_options(
+    client: &HttpClient,
+    comp_type: &str,
+    comp_name: &str,
+    activity_dir: &Path,
+    project_name: &str,
+    comment: &str,
+    base_vrc: Option<&str>,
+    dev_connection: Option<&str>,
+    options: CheckinOptions,
+) -> Result<VerificationReceipt, ScmError> {
     assert_not_extension_for_scm(comp_name, comp_type)?;
 
     let info = get_bde_type_info(comp_type)
@@ -1030,24 +1425,43 @@ pub async fn checkin_component(
     let target_file = find_component_file(activity_dir, comp_name, comp_type)
         .ok_or_else(|| ScmError::FileNotFound(format!("Component file not found for '{comp_name}' in {:?}", activity_dir)))?;
 
+    // Writable / checked-out precondition before check-in
+    if is_file_readonly(&target_file) {
+        return Err(ScmError::ReadOnlyComponent(comp_name.to_string()));
+    }
+    let rel_path = target_file
+        .strip_prefix(activity_dir)
+        .unwrap_or(&target_file)
+        .to_string_lossy()
+        .to_string();
+    let admin_path = activity_dir.join(".admin");
+    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
+    if let Some(entry) = admin.get(&rel_path) {
+        if !entry.is_checked_out && !entry.is_created {
+            return Err(ScmError::ReadOnlyComponent(comp_name.to_string()));
+        }
+    }
+
     let meta = resolve_activity_scm_metadata(activity_dir);
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
     let label_uuid = if !meta.label_uuid.is_empty() { meta.label_uuid } else { task_id.clone() };
     let eff_base_vrc = base_vrc.unwrap_or(if !meta.base_vrc.is_empty() { &meta.base_vrc } else { "B61O_a_ext" });
-    let default_dev_cp = format!("{project_name}_dev");
-    let dev_cp = dev_connection.unwrap_or(if !meta.task_context.is_empty() { &meta.task_context } else { &default_dev_cp });
+    let dev_cp_owned = resolve_dev_cp(dev_connection, &meta.task_context, project_name);
+    let dev_cp = dev_cp_owned.as_str();
 
     // Pre-Put Script Merge & Non-Empty Source Guardrail
     let content = pre_put_merge_and_guard(&target_file, comp_name, comp_type, activity_dir)?;
-    let req_xml = ln_model::compact_tde_xml(&build_checkin_payload(&content, comment)?);
+    let payload_xml = if comment.trim().is_empty() {
+        content.clone()
+    } else {
+        build_checkin_payload(&content, comment)?
+    };
+    let req_xml = ln_model::compact_tde_xml(&payload_xml);
 
     let (scm_enabled, reason) = is_project_scm_enabled(activity_dir);
     if !scm_enabled {
         fs::write(&target_file, &req_xml)?;
         let _ = set_file_readonly(&target_file, true);
-        let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
-        let admin_path = activity_dir.join(".admin");
-        let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
         admin.after_checkin(&rel_path);
         let _ = admin.save_to_path(&admin_path);
 
@@ -1070,13 +1484,38 @@ pub async fn checkin_component(
         });
     }
 
+    if options.check_vsc {
+        let vsc_res = crate::build::execute_vsc(
+            client,
+            comp_type,
+            comp_name,
+            project_name,
+            Some(activity_dir),
+        )
+        .await?;
+        let unaccepted_count = vsc_res
+            .warnings
+            .iter()
+            .filter(|w| !is_vsc_warning_accepted(&w.accepted))
+            .count();
+        if !vsc_res.passed || unaccepted_count > 0 {
+            return Err(ScmError::Other(format!(
+                "[VSC_CHECK_FAILED] VSC verification failed for {comp_type}:{comp_name} (verificationCode='{}', {} warning(s), {unaccepted_count} unaccepted); aborted before CheckIn.",
+                vsc_res.verification_code,
+                vsc_res.warnings.len(),
+            )));
+        }
+        admin = AdminFile::load_from_path(&admin_path).unwrap_or(admin);
+    }
+
+    let doc_opt = (!comment.trim().is_empty()).then_some(comment);
     let context_xml = build_activity_context_xml(
         &task_id,
         eff_base_vrc,
         dev_cp,
         Some(&label_uuid),
         &meta.task_description,
-        Some(comment),
+        doc_opt,
     );
 
     let mgr = JcaBdeManager::new(client, dev_cp);
@@ -1089,28 +1528,20 @@ pub async fn checkin_component(
         ..Default::default()
     };
 
-    let resp_xml = match mgr.execute(&params).await {
-        Ok(r) => r,
-        Err(e) => {
-            let scm_e: ScmError = e.into();
-            if !is_missing_on_server_error(&scm_e) {
-                return Err(scm_e);
-            }
-            ensure_dr_create_and_checkout(
-                &mgr,
-                bde_name,
-                comp_type,
-                comp_name,
-                &content,
-                eff_base_vrc,
-                &task_id,
-                &label_uuid,
-                &context_xml,
-            )
-            .await?;
-            mgr.execute(&params).await?
-        }
-    };
+    let resp_xml = execute_with_create_fallback(
+        &mgr,
+        &params,
+        bde_name,
+        comp_type,
+        comp_name,
+        &content,
+        eff_base_vrc,
+        &task_id,
+        &label_uuid,
+        &context_xml,
+        false,
+    )
+    .await?;
 
     let receipt = parse_scm_receipt(
         &resp_xml,
@@ -1122,12 +1553,16 @@ pub async fn checkin_component(
         eff_base_vrc,
     )?;
 
+    // Write server-returned <DR_*> element back to disk compacted to Single-Line TDE XML
+    if let Some(dr_xml) = extract_server_component_xml(&resp_xml) {
+        let compacted = ln_model::compact_tde_xml(&dr_xml);
+        let _ = set_file_readonly(&target_file, false);
+        fs::write(&target_file, &compacted)?;
+    }
+
     // Set OS Read-Only upon verified server success
     let _ = set_file_readonly(&target_file, true);
 
-    let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
-    let admin_path = activity_dir.join(".admin");
-    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
     admin.after_checkin(&rel_path);
     let _ = admin.save_to_path(&admin_path);
 
@@ -1157,13 +1592,14 @@ pub fn get_component_type_from_extension(ext: &str) -> Option<String> {
         ".fnc" | ".fun" => Some("function".to_string()),
         ".add" => Some("additional".to_string()),
         ".bus" => Some("businessobject".to_string()),
+        ".cha" => Some("chart".to_string()),
         _ => None,
     }
 }
 
 /// Scans the activity workspace directory and returns modified / dirty components.
 pub fn discover_dirty_components(activity_dir: &Path) -> Vec<DiscoveredComponent> {
-    let mut map: HashMap<String, DiscoveredComponent> = HashMap::new();
+    let mut map: HashMap<(String, String), DiscoveredComponent> = HashMap::new();
 
     // 1. Inspect .admin cache
     let admin_path = activity_dir.join(".admin");
@@ -1175,7 +1611,8 @@ pub fn discover_dirty_components(activity_dir: &Path) -> Vec<DiscoveredComponent
                 if let Some(c_type) = get_component_type_from_extension(&ext) {
                     let stem = full.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
                     let is_ext = is_extension_component(&stem) || c_type == "extension";
-                    map.insert(stem.clone(), DiscoveredComponent {
+                    let key = (c_type.to_ascii_lowercase(), stem.to_ascii_lowercase());
+                    map.insert(key, DiscoveredComponent {
                         name: stem,
                         comp_type: c_type,
                         path: full,
@@ -1192,15 +1629,16 @@ pub fn discover_dirty_components(activity_dir: &Path) -> Vec<DiscoveredComponent
     scan_writable_components(activity_dir, activity_dir, &mut map);
 
     let mut result: Vec<DiscoveredComponent> = map.into_values().collect();
-    result.sort_by_key(|c| {
-        let ct = c.comp_type.to_lowercase();
-        DEPENDENCY_ORDER.iter().position(|&d| d == ct).unwrap_or(99)
-    });
+    sort_discovered_components(&mut result);
 
     result
 }
 
-fn scan_writable_components(_root: &Path, current: &Path, map: &mut HashMap<String, DiscoveredComponent>) {
+fn scan_writable_components(
+    _root: &Path,
+    current: &Path,
+    map: &mut HashMap<(String, String), DiscoveredComponent>,
+) {
     if let Ok(entries) = fs::read_dir(current) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -1214,15 +1652,18 @@ fn scan_writable_components(_root: &Path, current: &Path, map: &mut HashMap<Stri
                 let ext = p.extension().and_then(|e| e.to_str()).map(|e| format!(".{}", e)).unwrap_or_default();
                 if let Some(c_type) = get_component_type_from_extension(&ext) {
                     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-                    if !map.contains_key(&stem) && !is_file_readonly(&p) {
-                        let is_ext = is_extension_component(&stem) || c_type == "extension";
-                        map.insert(stem.clone(), DiscoveredComponent {
-                            name: stem,
-                            comp_type: c_type,
-                            path: p,
-                            is_extension: is_ext,
-                            is_checked_out: true,
-                            is_dirty: true,
+                    let key = (c_type.to_ascii_lowercase(), stem.to_ascii_lowercase());
+                    if !is_file_readonly(&p) {
+                        map.entry(key).or_insert_with(|| {
+                            let is_ext = is_extension_component(&stem) || c_type == "extension";
+                            DiscoveredComponent {
+                                name: stem,
+                                comp_type: c_type,
+                                path: p,
+                                is_extension: is_ext,
+                                is_checked_out: true,
+                                is_dirty: true,
+                            }
                         });
                     }
                 }
@@ -1300,6 +1741,7 @@ pub async fn checkout_activity(
                 is_dirty: false,
             });
         }
+        sort_discovered_components(&mut list);
         list
     } else {
         let dirty = discover_dirty_components(activity_dir);
@@ -1308,10 +1750,7 @@ pub async fn checkout_activity(
             let mut all_map = HashMap::new();
             scan_all_managed_components(activity_dir, activity_dir, &mut all_map);
             let mut all: Vec<_> = all_map.into_values().collect();
-            all.sort_by_key(|c| {
-                let ct = c.comp_type.to_lowercase();
-                DEPENDENCY_ORDER.iter().position(|&d| d == ct).unwrap_or(99)
-            });
+            sort_discovered_components(&mut all);
             all
         } else {
             dirty
@@ -1358,6 +1797,31 @@ pub async fn checkin_activity(
     dev_connection: Option<&str>,
     filter_components: Option<&[(String, String)]>,
 ) -> Result<BatchScmResult, ScmError> {
+    checkin_activity_with_options(
+        client,
+        activity_dir,
+        project_name,
+        comment,
+        base_vrc,
+        dev_connection,
+        filter_components,
+        CheckinOptions::default(),
+    )
+    .await
+}
+
+/// Batch Check-In with configurable `CheckinOptions` (such as `check_vsc`).
+#[allow(clippy::too_many_arguments)]
+pub async fn checkin_activity_with_options(
+    client: &HttpClient,
+    activity_dir: &Path,
+    project_name: &str,
+    comment: &str,
+    base_vrc: Option<&str>,
+    dev_connection: Option<&str>,
+    filter_components: Option<&[(String, String)]>,
+    options: CheckinOptions,
+) -> Result<BatchScmResult, ScmError> {
     let meta = resolve_activity_scm_metadata(activity_dir);
     let task_id = if !meta.task_name.is_empty() { meta.task_name } else { "Activity".to_string() };
 
@@ -1375,6 +1839,7 @@ pub async fn checkin_activity(
                 is_dirty: true,
             });
         }
+        sort_discovered_components(&mut list);
         list
     } else {
         discover_dirty_components(activity_dir)
@@ -1384,7 +1849,7 @@ pub async fn checkin_activity(
     let mut receipts = Vec::new();
 
     for comp in &standard {
-        let r = checkin_component(
+        let r = checkin_component_with_options(
             client,
             &comp.comp_type,
             &comp.name,
@@ -1393,6 +1858,7 @@ pub async fn checkin_activity(
             comment,
             base_vrc,
             dev_connection,
+            options,
         ).await?;
         receipts.push(r);
     }
@@ -1409,7 +1875,11 @@ pub async fn checkin_activity(
     })
 }
 
-fn scan_all_managed_components(_root: &Path, current: &Path, map: &mut HashMap<String, DiscoveredComponent>) {
+fn scan_all_managed_components(
+    _root: &Path,
+    current: &Path,
+    map: &mut HashMap<(String, String), DiscoveredComponent>,
+) {
     if let Ok(entries) = fs::read_dir(current) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -1423,17 +1893,18 @@ fn scan_all_managed_components(_root: &Path, current: &Path, map: &mut HashMap<S
                 let ext = p.extension().and_then(|e| e.to_str()).map(|e| format!(".{}", e)).unwrap_or_default();
                 if let Some(c_type) = get_component_type_from_extension(&ext) {
                     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-                    if !map.contains_key(&stem) {
+                    let key = (c_type.to_ascii_lowercase(), stem.to_ascii_lowercase());
+                    map.entry(key).or_insert_with(|| {
                         let is_ext = is_extension_component(&stem) || c_type == "extension";
-                        map.insert(stem.clone(), DiscoveredComponent {
+                        DiscoveredComponent {
                             name: stem,
                             comp_type: c_type,
                             path: p,
                             is_extension: is_ext,
                             is_checked_out: false,
                             is_dirty: false,
-                        });
-                    }
+                        }
+                    });
                 }
             }
         }
@@ -1471,7 +1942,7 @@ pub fn sync_admin_with_options(activity_dir: &Path, prune: bool) -> Result<SyncA
                     dname.to_ascii_lowercase().as_str(),
                     "tables" | "sessions" | "domains" | "reports" | "labels" | "menus"
                     | "libraries" | "functions" | "messages" | "questions" | "additionals"
-                    | "businessobjects" | "additional_files"
+                    | "businessobjects" | "charts" | "additional_files"
                 ) {
                     return Err(ScmError::Other(format!(
                         "Single-XML TDE layout violation in activity '{}': legacy plural directory '{}' detected",
@@ -1587,19 +2058,31 @@ pub fn sync_admin_with_options(activity_dir: &Path, prune: bool) -> Result<SyncA
     })
 }
 
-/// Returns dependency rank for pushing/creating components on the LN server (`label` -> `domain` -> `table` -> ... -> `session` -> `menu`).
+/// Returns dependency rank for pushing/creating components on the LN server
+/// (`label` -> `domain` -> `table` -> `library/function` -> `message/question/additional/businessobject/chart` -> `report` -> `session` -> `menu` -> `extension`).
 pub fn component_dependency_rank(comp_type: &str) -> u8 {
     match comp_type.to_ascii_lowercase().as_str() {
         "label" => 0,
         "domain" => 1,
         "table" => 2,
         "library" | "function" => 3,
-        "message" | "question" | "additional" | "businessobject" => 4,
+        "message" | "question" | "additional" | "businessobject" | "chart" => 4,
         "report" => 5,
         "session" => 6,
         "menu" => 7,
-        _ => 8,
+        "extension" => 8,
+        _ => 9,
     }
+}
+
+/// Sorts discovered components into strict LN Data Dictionary dependency order.
+pub fn sort_discovered_components(items: &mut [DiscoveredComponent]) {
+    items.sort_by(|a, b| {
+        component_dependency_rank(&a.comp_type)
+            .cmp(&component_dependency_rank(&b.comp_type))
+            .then_with(|| a.comp_type.to_ascii_lowercase().cmp(&b.comp_type.to_ascii_lowercase()))
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
 }
 
 /// Sorts `(comp_type, comp_name)` pairs into strict LN Data Dictionary dependency order.

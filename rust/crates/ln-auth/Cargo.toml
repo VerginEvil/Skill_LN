@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ln-eclipse-compat = { path = "../ln-eclipse-compat" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -12,6 +13,8 @@ reqwest = { workspace = true }
 url = { workspace = true }
 tokio = { workspace = true }
 dirs = { workspace = true }
+getrandom = "0.2"
+base64 = "0.22"
 
 [dev-dependencies]
 tempfile = { workspace = true }

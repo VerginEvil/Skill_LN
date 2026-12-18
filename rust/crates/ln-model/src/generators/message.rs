@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::common::{escape_xml_text, render_version_xml};
+use super::label::XML_DECL_STANDARD;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageSpec {
     pub code: String,
@@ -31,30 +34,17 @@ pub fn generate_message_xml(
     application: &str,
     default_version_id: &str,
 ) -> String {
-    let desc = spec.description.as_deref().unwrap_or(&spec.code);
-    let ver = spec.version_id.as_deref().unwrap_or(default_version_id);
-    let app = spec.application.as_deref().unwrap_or(application);
-    let text = spec.text.as_deref().unwrap_or(desc);
-    let code = &spec.code;
-    let severity = &spec.severity;
+    let raw_desc = spec.description.as_deref().unwrap_or(&spec.code);
+    let desc = escape_xml_text(raw_desc);
+    let ver = escape_xml_text(spec.version_id.as_deref().unwrap_or(default_version_id));
+    let app = escape_xml_text(spec.application.as_deref().unwrap_or(application));
+    let text = escape_xml_text(spec.text.as_deref().unwrap_or(raw_desc));
+    let code = escape_xml_text(&spec.code);
+    let severity = escape_xml_text(&spec.severity);
     let lang = spec.language;
+    let version_xml = render_version_xml(None, "", "");
 
-    let lines = [
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#,
-        r#"<DR_Message xmlns="http://www.infor.com/businessline/application/dr" version="1.0">"#,
-        &format!("  <description>{desc}</description>"),
-        &format!("  <versionID>{ver}</versionID>"),
-        "  <type>message</type>",
-        &format!("  <name>{code}</name>"),
-        &format!("  <severity>{severity}</severity>"),
-        "  <hasHelp>false</hasHelp>",
-        "  <MessageTranslation>",
-        &format!("    <language>{lang}</language>"),
-        &format!("    <text>{text}</text>"),
-        "  </MessageTranslation>",
-        &format!("  <application>{app}</application>"),
-        "</DR_Message>",
-    ];
-
-    crate::generators::label::compact_tde_xml(&lines.join("\n"))
+    format!(
+        r#"{XML_DECL_STANDARD}<DR_Message><description>{desc}</description><versionID>{ver}</versionID><type>message</type><name>{code}</name>{version_xml}<severity>{severity}</severity><hasHelp>false</hasHelp><MessageTranslation><language>{lang}</language><description>{text}</description></MessageTranslation><application>{app}</application></DR_Message>"#
+    )
 }

@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::common::{escape_xml_text, render_version_xml};
+use super::label::XML_DECL_STANDARD;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuestionSpec {
     pub code: String,
@@ -43,34 +46,19 @@ pub fn generate_question_xml(
     application: &str,
     default_version_id: &str,
 ) -> String {
-    let desc = spec.description.as_deref().unwrap_or(&spec.code);
-    let ver = spec.version_id.as_deref().unwrap_or(default_version_id);
-    let app = spec.application.as_deref().unwrap_or(application);
-    let text = spec.text.as_deref().unwrap_or(desc);
-    let code = &spec.code;
-    let severity = &spec.severity;
-    let dom = &spec.domain;
-    let def_ans = &spec.default_answer;
+    let raw_desc = spec.description.as_deref().unwrap_or(&spec.code);
+    let desc = escape_xml_text(raw_desc);
+    let ver = escape_xml_text(spec.version_id.as_deref().unwrap_or(default_version_id));
+    let app = escape_xml_text(spec.application.as_deref().unwrap_or(application));
+    let text = escape_xml_text(spec.text.as_deref().unwrap_or(raw_desc));
+    let code = escape_xml_text(&spec.code);
+    let severity = escape_xml_text(&spec.severity);
+    let dom = escape_xml_text(&spec.domain);
+    let def_ans = escape_xml_text(&spec.default_answer);
     let lang = spec.language;
+    let version_xml = render_version_xml(None, "", "");
 
-    let lines = [
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#,
-        r#"<DR_Question xmlns="http://www.infor.com/businessline/application/dr" version="1.0">"#,
-        &format!("  <description>{desc}</description>"),
-        &format!("  <versionID>{ver}</versionID>"),
-        "  <type>question</type>",
-        &format!("  <name>{code}</name>"),
-        &format!("  <severity>{severity}</severity>"),
-        &format!("  <domain>{dom}</domain>"),
-        &format!("  <defaultAnswer>{def_ans}</defaultAnswer>"),
-        "  <hasHelp>false</hasHelp>",
-        "  <QuestionTranslation>",
-        &format!("    <language>{lang}</language>"),
-        &format!("    <text>{text}</text>"),
-        "  </QuestionTranslation>",
-        &format!("  <application>{app}</application>"),
-        "</DR_Question>",
-    ];
-
-    crate::generators::label::compact_tde_xml(&lines.join("\n"))
+    format!(
+        r#"{XML_DECL_STANDARD}<DR_Question><description>{desc}</description><versionID>{ver}</versionID><type>question</type><name>{code}</name>{version_xml}<severity>{severity}</severity><domain>{dom}</domain><defaultAnswer>{def_ans}</defaultAnswer><hasHelp>false</hasHelp><QuestionTranslation><language>{lang}</language><description>{text}</description></QuestionTranslation><application>{app}</application></DR_Question>"#
+    )
 }

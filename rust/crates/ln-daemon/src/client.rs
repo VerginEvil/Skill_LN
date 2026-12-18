@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use ln_jca::bde_manager::BdeExecutionMode;
+use ln_jca::client::{DaemonBdeRequest, DaemonTransport, TransportFuture};
+use ln_jca::error::{BdeExecutionError, JcaError};
 use serde_json::{json, Value};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -64,10 +67,26 @@ impl DaemonClient {
     }
 
     pub async fn send_rpc(&self, method: &str, params: Value, timeout_dur: Duration) -> Result<Value, DaemonClientError> {
-        let port = self.get_port()?;
+        match self.send_rpc_with_error_data(method, params, timeout_dur).await {
+            Ok(v) => Ok(v),
+            Err(RpcSendError::Client(e)) => Err(e),
+            Err(RpcSendError::Rpc { code, message, .. }) => {
+                Err(DaemonClientError::Rpc { code, message })
+            }
+        }
+    }
+
+    async fn send_rpc_with_error_data(
+        &self,
+        method: &str,
+        params: Value,
+        timeout_dur: Duration,
+    ) -> Result<Value, RpcSendError> {
+        let port = self.get_port().map_err(RpcSendError::Client)?;
         let stream = timeout(timeout_dur, TcpStream::connect(("127.0.0.1", port)))
             .await
-            .map_err(|_| DaemonClientError::Timeout("Connect timeout".into()))??;
+            .map_err(|_| RpcSendError::Client(DaemonClientError::Timeout("Connect timeout".into())))?
+            .map_err(|e| RpcSendError::Client(DaemonClientError::Io(e)))?;
 
         let (reader, mut writer) = stream.into_split();
         let mut reader = BufReader::new(reader);
@@ -79,32 +98,45 @@ impl DaemonClient {
             "params": params,
         });
 
-        let mut line = serde_json::to_string(&req)?;
+        let mut line = serde_json::to_string(&req)
+            .map_err(|e| RpcSendError::Client(DaemonClientError::Json(e)))?;
         line.push('\n');
 
         timeout(timeout_dur, writer.write_all(line.as_bytes()))
             .await
-            .map_err(|_| DaemonClientError::Timeout("Write timeout".into()))??;
+            .map_err(|_| RpcSendError::Client(DaemonClientError::Timeout("Write timeout".into())))?
+            .map_err(|e| RpcSendError::Client(DaemonClientError::Io(e)))?;
         timeout(timeout_dur, writer.flush())
             .await
-            .map_err(|_| DaemonClientError::Timeout("Flush timeout".into()))??;
+            .map_err(|_| RpcSendError::Client(DaemonClientError::Timeout("Flush timeout".into())))?
+            .map_err(|e| RpcSendError::Client(DaemonClientError::Io(e)))?;
 
         let mut resp_line = String::new();
         timeout(timeout_dur, reader.read_line(&mut resp_line))
             .await
-            .map_err(|_| DaemonClientError::Timeout("Read timeout".into()))??;
+            .map_err(|_| RpcSendError::Client(DaemonClientError::Timeout("Read timeout".into())))?
+            .map_err(|e| RpcSendError::Client(DaemonClientError::Io(e)))?;
 
         if resp_line.trim().is_empty() {
-            return Err(DaemonClientError::NotRunning("Empty response from daemon".into()));
+            return Err(RpcSendError::Client(DaemonClientError::NotRunning(
+                "Empty response from daemon".into(),
+            )));
         }
 
-        let resp: Value = serde_json::from_str(&resp_line)?;
+        let resp: Value = serde_json::from_str(&resp_line)
+            .map_err(|e| RpcSendError::Client(DaemonClientError::Json(e)))?;
         if let Some(err_val) = resp.get("error") {
             let code = err_val.get("code").and_then(|c| c.as_i64()).unwrap_or(-32000);
-            let msg = err_val.get("message").and_then(|m| m.as_str()).unwrap_or("Unknown error");
-            return Err(DaemonClientError::Rpc {
+            let message = err_val
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("Unknown error")
+                .to_string();
+            let data = err_val.get("data").cloned();
+            return Err(RpcSendError::Rpc {
                 code,
-                message: msg.to_string(),
+                message,
+                data,
             });
         }
 
@@ -128,5 +160,151 @@ impl DaemonClient {
     pub async fn shutdown(&self) -> Result<bool, DaemonClientError> {
         let res = self.send_rpc("shutdown", json!({}), Duration::from_secs(5)).await?;
         Ok(res.get("status").and_then(|s| s.as_str()) == Some("shutting_down"))
+    }
+}
+
+enum RpcSendError {
+    Client(DaemonClientError),
+    Rpc {
+        code: i64,
+        message: String,
+        data: Option<Value>,
+    },
+}
+
+/// Transparent `ln-jca` transport that executes BDE calls through a persistent `ln-daemon`.
+pub struct LnDaemonTransport {
+    client: DaemonClient,
+    timeout: Duration,
+}
+
+impl LnDaemonTransport {
+    pub fn new(client: DaemonClient) -> Self {
+        Self {
+            client,
+            timeout: Duration::from_secs(120),
+        }
+    }
+
+    pub fn with_timeout(client: DaemonClient, timeout: Duration) -> Self {
+        Self { client, timeout }
+    }
+}
+
+impl DaemonTransport for LnDaemonTransport {
+    fn execute_bde<'a>(
+        &'a self,
+        req: DaemonBdeRequest,
+    ) -> TransportFuture<'a, Result<String, JcaError>> {
+        Box::pin(async move {
+            let p = &req.bde_params;
+            let mode_str = p.mode.unwrap_or(BdeExecutionMode::Bde).as_str();
+            let mut rpc_params = json!({
+                "backend": req.backend,
+                "token": req.token,
+                "company": req.company,
+                "connectionPoint": req.connection_point,
+                "bde": p.bde_name,
+                "method": p.method_name,
+                "mode": mode_str,
+                "requestXml": p.request_xml.as_deref().unwrap_or(""),
+                "controllingAttributes": p.controlling_attributes,
+            });
+            if let Some(obj) = rpc_params.as_object_mut() {
+                if let Some(ctx) = &p.context_xml {
+                    obj.insert("contextXml".to_string(), json!(ctx));
+                }
+                if let Some(max) = p.max_objects {
+                    obj.insert("maxObjects".to_string(), json!(max));
+                }
+                if let Some(sel) = &p.selection {
+                    obj.insert("selectionJson".to_string(), serde_json::to_value(sel).unwrap_or(Value::Null));
+                }
+                if let Some(filt) = &p.filter {
+                    obj.insert("filterJson".to_string(), serde_json::to_value(filt).unwrap_or(Value::Null));
+                }
+            }
+
+            match self
+                .client
+                .send_rpc_with_error_data("execute_bde", rpc_params, self.timeout)
+                .await
+            {
+                Ok(res) => {
+                    let xml = res
+                        .get("xml")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    Ok(xml)
+                }
+                Err(RpcSendError::Client(e)) => Err(map_daemon_client_error(e)),
+                Err(RpcSendError::Rpc { code, message, data }) => {
+                    Err(reconstruct_jca_error(code, message, data))
+                }
+            }
+        })
+    }
+
+    fn update_token<'a>(
+        &'a self,
+        new_token: &'a str,
+    ) -> TransportFuture<'a, Result<(), JcaError>> {
+        Box::pin(async move {
+            self.client
+                .update_token(new_token)
+                .await
+                .map(|_| ())
+                .map_err(map_daemon_client_error)
+        })
+    }
+}
+
+fn map_daemon_client_error(e: DaemonClientError) -> JcaError {
+    match e {
+        DaemonClientError::Io(io_e) => JcaError::Io(io_e),
+        DaemonClientError::NotRunning(msg) => {
+            JcaError::Io(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, msg))
+        }
+        DaemonClientError::Timeout(msg) => {
+            JcaError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, msg))
+        }
+        DaemonClientError::Json(je) => JcaError::Protocol(je.to_string()),
+        DaemonClientError::Rpc { message, .. } => JcaError::Protocol(message),
+    }
+}
+
+fn reconstruct_jca_error(code: i64, message: String, data: Option<Value>) -> JcaError {
+    if let Some(d) = data {
+        match d.get("kind").and_then(|v| v.as_str()) {
+            Some("bde") => {
+                return JcaError::Bde(BdeExecutionError {
+                    message: d.get("message").and_then(|v| v.as_str()).unwrap_or(&message).to_string(),
+                    bde: d.get("bde").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                    method: d.get("method").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                    status_code: d.get("status_code").and_then(|v| v.as_u64()).map(|n| n as u16),
+                    exception_code: d.get("exception_code").and_then(|v| v.as_i64()).map(|n| n as i32),
+                    raw_response: d.get("raw_response").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                });
+            }
+            Some("auth") => {
+                let msg = d.get("message").and_then(|v| v.as_str()).unwrap_or(&message).to_string();
+                return JcaError::Auth(msg);
+            }
+            Some("prohibited") => {
+                let msg = d.get("message").and_then(|v| v.as_str()).unwrap_or(&message).to_string();
+                return JcaError::Prohibited(msg);
+            }
+            Some("protocol") => {
+                let msg = d.get("message").and_then(|v| v.as_str()).unwrap_or(&message).to_string();
+                return JcaError::Protocol(msg);
+            }
+            _ => {}
+        }
+    }
+    if code == -32003 {
+        JcaError::Prohibited(message)
+    } else {
+        JcaError::Protocol(message)
     }
 }

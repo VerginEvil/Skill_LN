@@ -254,3 +254,312 @@ async fn test_conid_multiplexing_logical_to_numeric() {
     assert_eq!(share_count, 1);
     assert!(disconnect_count >= 2);
 }
+
+#[tokio::test]
+async fn test_http_client_via_daemon_transport_and_fallback() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use ln_jca::client::{DaemonBdeRequest, DaemonTransport, TransportFuture, TransportMode};
+    use ln_jca::error::JcaError;
+
+    struct MockDaemonTransport {
+        calls: AtomicUsize,
+        fail_io: bool,
+    }
+
+    impl DaemonTransport for MockDaemonTransport {
+        fn execute_bde<'a>(&'a self, req: DaemonBdeRequest) -> TransportFuture<'a, Result<String, JcaError>> {
+            Box::pin(async move {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                if self.fail_io {
+                    return Err(JcaError::Io(std::io::Error::new(
+                        std::io::ErrorKind::ConnectionRefused,
+                        "daemon unavailable",
+                    )));
+                }
+                assert_eq!(req.bde_params.bde_name, "Application");
+                assert_eq!(req.bde_params.method_name, "List");
+                assert_eq!(req.connection_point, "ProjectServer");
+                Ok("<DataArea><Application><name>DAEMON_APP</name></Application></DataArea>".to_string())
+            })
+        }
+    }
+
+    // Direct HTTP mock server for fallback verification
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let direct_hits = Arc::new(AtomicUsize::new(0));
+    let direct_hits_bg = direct_hits.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+            direct_hits_bg.fetch_add(1, Ordering::SeqCst);
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>7</conid><version>1</version></ConnectResponse>"
+            } else if req_line.contains("method=bdecall") {
+                "<ApplicationListResponse><DataArea><Application><name>DIRECT_APP</name></Application></DataArea></ApplicationListResponse>"
+            } else {
+                "<DisconnectResponse/>"
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    // 1. ViaDaemon routes BDE without touching HTTP and skips disconnect_all
+    let client = HttpClient::new(&base_url, "tok-1");
+    assert_eq!(client.transport_mode(), TransportMode::Direct);
+    let ok_transport = Arc::new(MockDaemonTransport {
+        calls: AtomicUsize::new(0),
+        fail_io: false,
+    });
+    client.set_daemon_transport(ok_transport.clone());
+    assert_eq!(client.transport_mode(), TransportMode::ViaDaemon);
+
+    let mgr = JcaBdeManager::new(&client, "ProjectServer");
+    let params = BdeParams {
+        bde_name: "Application".into(),
+        method_name: "List".into(),
+        mode: Some(BdeExecutionMode::List),
+        ..Default::default()
+    };
+    let out = mgr.execute(&params).await.unwrap();
+    assert!(out.contains("DAEMON_APP"));
+    assert_eq!(ok_transport.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(direct_hits.load(Ordering::SeqCst), 0);
+
+    // disconnect_all in ViaDaemon mode must NOT disconnect the daemon's shared session
+    client.disconnect_all().await.unwrap();
+    assert_eq!(direct_hits.load(Ordering::SeqCst), 0);
+
+    // 2. When daemon transport fails with IO error, client falls back cleanly to Direct mode
+    let dead_transport = Arc::new(MockDaemonTransport {
+        calls: AtomicUsize::new(0),
+        fail_io: true,
+    });
+    client.set_daemon_transport(dead_transport.clone());
+    let fallback_out = mgr.execute(&params).await.unwrap();
+    assert!(fallback_out.contains("DIRECT_APP"));
+    assert_eq!(client.transport_mode(), TransportMode::Direct);
+    assert!(direct_hits.load(Ordering::SeqCst) >= 2);
+}
+
+#[tokio::test]
+async fn test_bde_manager_auto_reconnect_on_expired_session() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let connect_calls = Arc::new(AtomicUsize::new(0));
+    let bde_calls = Arc::new(AtomicUsize::new(0));
+    let connect_bg = connect_calls.clone();
+    let bde_bg = bde_calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let (status, body) = if req_line.contains("method=connect") {
+                let c = connect_bg.fetch_add(1, Ordering::SeqCst) + 1;
+                (
+                    "HTTP/1.1 200 OK",
+                    format!("<ConnectResponse><SessionID>s{c}</SessionID><conid>{c}</conid><version>1</version></ConnectResponse>"),
+                )
+            } else if req_line.contains("method=bdecall") {
+                let b = bde_bg.fetch_add(1, Ordering::SeqCst) + 1;
+                if b == 2 {
+                    // Simulate expired session on the 2nd BDE call (conid=1)
+                    (
+                        "HTTP/1.1 500 Internal Server Error",
+                        "<error><message>Session expired for conid 1</message></error>".to_string(),
+                    )
+                } else {
+                    (
+                        "HTTP/1.1 200 OK",
+                        format!("<ShowResponse><DataArea><Ok call=\"{b}\"/></DataArea></ShowResponse>"),
+                    )
+                }
+            } else {
+                ("HTTP/1.1 200 OK", "<Ok/>".to_string())
+            };
+
+            let resp = format!(
+                "{}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                status,
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let mgr = JcaBdeManager::new(&client, "ProjectServer");
+    let show = BdeParams {
+        bde_name: "SoftwareProject_V2".into(),
+        method_name: "Show".into(),
+        mode: Some(BdeExecutionMode::Show),
+        ..Default::default()
+    };
+
+    // Call 1 succeeds with initial connect (conid=1)
+    let r1 = mgr.execute(&show).await.unwrap();
+    assert!(r1.contains("call=\"1\""));
+    assert_eq!(connect_calls.load(Ordering::SeqCst), 1);
+
+    // Call 2 hits expired session on server, auto-reconnects (conid=2), and succeeds on retry
+    let r2 = mgr.execute(&show).await.unwrap();
+    assert!(r2.contains("call=\"3\""));
+    assert_eq!(connect_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn test_http_client_reactive_401_refresh_and_retry_once_on_connect_share_bde_call() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use ln_jca::client::TokenRefreshCallback;
+    use ln_jca::error::JcaError;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let accepted_token = Arc::new(Mutex::new("fresh_1".to_string()));
+    let accepted_bg = accepted_token.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let acc = accepted_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let auth_hdr = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("");
+                let expected = format!("Bearer {}", *acc.lock().unwrap());
+
+                let (status, headers, body) = if !auth_hdr.contains(&expected) {
+                    (
+                        "HTTP/1.1 401 Unauthorized",
+                        "Content-Type: text/plain\r\n",
+                        "Token expired or invalid",
+                    )
+                } else if req_line.contains("method=connect") {
+                    (
+                        "HTTP/1.1 200 OK",
+                        "Set-Cookie: JSESSIONID=s_401; Path=/\r\nContent-Type: application/xml\r\n",
+                        "<ConnectResponse><company>0</company><conid>10</conid><version>1</version></ConnectResponse>",
+                    )
+                } else if req_line.contains("method=share") {
+                    (
+                        "HTTP/1.1 200 OK",
+                        "Content-Type: application/xml\r\n",
+                        "<ConnectResponse><company>0</company><conid>11</conid><version>1</version></ConnectResponse>",
+                    )
+                } else if req_line.contains("method=bdecall") {
+                    (
+                        "HTTP/1.1 200 OK",
+                        "Content-Type: application/xml\r\n",
+                        "<ShowResponse><DataArea><Ok/></DataArea></ShowResponse>",
+                    )
+                } else {
+                    ("HTTP/1.1 200 OK", "Content-Type: text/plain\r\n", "ok")
+                };
+
+                let resp = format!(
+                    "{status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let refresh_count = Arc::new(AtomicUsize::new(0));
+    let rc_bg = refresh_count.clone();
+    let tokens = Arc::new(Mutex::new(vec!["fresh_3".to_string(), "fresh_2".to_string(), "fresh_1".to_string()]));
+    let toks_bg = tokens.clone();
+
+    let cb: TokenRefreshCallback = Arc::new(move |_failed_tok| {
+        let rc = rc_bg.clone();
+        let t = toks_bg.clone();
+        Box::pin(async move {
+            rc.fetch_add(1, Ordering::SeqCst);
+            let next = t.lock().unwrap().pop().unwrap_or_else(|| "never_valid".to_string());
+            Ok(next)
+        })
+    });
+
+    let client = HttpClient::new(&base_url, "stale_0");
+    client.set_token_refresh_callback(cb);
+
+    // 1. connect gets 401 with stale_0 -> refreshes to fresh_1 -> retries once -> succeeds
+    let conn = client.connect(&ConnectOptions::default()).await.unwrap();
+    assert_eq!(conn.conid, "10");
+    assert_eq!(client.get_access_token(), "fresh_1");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 1);
+
+    // 2. share gets 401 when server rotates expected token to fresh_2 -> refreshes -> retries once -> succeeds
+    *accepted_token.lock().unwrap() = "fresh_2".to_string();
+    let sh = client.share(Some("0")).await.unwrap();
+    assert_eq!(sh.conid, "11");
+    assert_eq!(client.get_access_token(), "fresh_2");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 2);
+
+    // 3. bde_call gets 401 when server rotates expected token to fresh_3 -> refreshes -> retries once -> succeeds
+    *accepted_token.lock().unwrap() = "fresh_3".to_string();
+    let bde_res = client
+        .bde_call("DR_Table", "Get", "11", "<GetRequest/>")
+        .await
+        .unwrap();
+    assert!(bde_res.contains("<Ok/>"));
+    assert_eq!(client.get_access_token(), "fresh_3");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 3);
+
+    // 4. Infinite-loop prevention: if refreshed token ALSO gets 401, retry only once and return JcaError::Auth
+    *accepted_token.lock().unwrap() = "server_only_secret".to_string();
+    let err = client
+        .bde_call("DR_Table", "Get", "11", "<GetRequest/>")
+        .await
+        .expect_err("Repeated 401 after single retry must return JcaError::Auth");
+    assert!(matches!(err, JcaError::Auth(_)), "Expected JcaError::Auth, got: {err:?}");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 4, "Must refresh only once per failing call");
+}
+
+#[test]
+fn test_build_request_envelope_for_dr_create_matches_jca_bde_request() {
+    let client = HttpClient::new("http://127.0.0.1:0", "tok");
+    let mgr = JcaBdeManager::new(&client, "EXT_dev");
+    let ctrl = mgr.build_control_area(
+        "DR_Create",
+        None,
+        None,
+        Some("<ActivityID><activityName>a1</activityName></ActivityID>"),
+        None,
+        None,
+        None,
+        &std::collections::HashMap::new(),
+    );
+    let env = mgr.build_request_envelope("DR_Create", &ctrl, Some("<DR_Label><name>txcmg.smk9</name></DR_Label>"));
+    assert!(env.starts_with("<DR_CreateRequest><ControlArea>"));
+    assert!(env.contains("<ActivityID><activityName>a1</activityName></ActivityID>"));
+    assert!(env.contains("<DataArea><DR_Label><name>txcmg.smk9</name></DR_Label></DataArea></DR_CreateRequest>"));
+}

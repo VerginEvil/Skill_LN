@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::common::{base64_encode, escape_xml_text, opt_text_tag, render_version_xml};
+use super::label::XML_DECL_STANDARD;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdditionalFileSpec {
     pub code: String,
@@ -25,33 +28,18 @@ pub fn generate_additional_xml(
     application: &str,
     default_version_id: &str,
 ) -> String {
-    let desc = spec.description.as_deref().unwrap_or(&spec.code);
-    let ver = spec.version_id.as_deref().unwrap_or(default_version_id);
-    let app = spec.application.as_deref().unwrap_or(application);
-    let code = &spec.code;
+    let desc = escape_xml_text(spec.description.as_deref().unwrap_or(&spec.code));
+    let ver = escape_xml_text(spec.version_id.as_deref().unwrap_or(default_version_id));
+    let app = escape_xml_text(spec.application.as_deref().unwrap_or(application));
+    let code = escape_xml_text(&spec.code);
     let content = spec.content.as_deref().unwrap_or("");
-    let kw1 = spec.keyword1.as_deref().unwrap_or("");
-    let kw2 = spec.keyword2.as_deref().unwrap_or("");
-    let kw3 = spec.keyword3.as_deref().unwrap_or("");
+    let b64_content = base64_encode(content.as_bytes());
+    let kw1 = opt_text_tag("keyword1", spec.keyword1.as_deref());
+    let kw2 = opt_text_tag("keyword2", spec.keyword2.as_deref());
+    let kw3 = opt_text_tag("keyword3", spec.keyword3.as_deref());
+    let version_xml = render_version_xml(None, "", "");
 
-    let lines = [
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#,
-        r#"<DR_AdditionalFile xmlns="http://www.infor.com/businessline/application/dr" version="1.0">"#,
-        &format!("  <description>{desc}</description>"),
-        &format!("  <versionID>{ver}</versionID>"),
-        "  <type>additional</type>",
-        &format!("  <name>{code}</name>"),
-        "  <isEditable>true</isEditable>",
-        &format!("  <keyword1>{kw1}</keyword1>"),
-        &format!("  <keyword2>{kw2}</keyword2>"),
-        &format!("  <keyword3>{kw3}</keyword3>"),
-        "  <includeContent>true</includeContent>",
-        "  <FileContent>",
-        &format!("    <content><![CDATA[{content}]]></content>"),
-        "  </FileContent>",
-        &format!("  <application>{app}</application>"),
-        "</DR_AdditionalFile>",
-    ];
-
-    crate::generators::label::compact_tde_xml(&lines.join("\n"))
+    format!(
+        r#"{XML_DECL_STANDARD}<DR_AdditionalFile><description>{desc}</description><versionID>{ver}</versionID><type>additional</type><name>{code}</name>{version_xml}<isEditable>true</isEditable>{kw1}{kw2}{kw3}<includeContent>true</includeContent><FileContent><FileString><position>1</position><base64EncodedString>{b64_content}</base64EncodedString></FileString></FileContent><application>{app}</application></DR_AdditionalFile>"#
+    )
 }

@@ -55,6 +55,12 @@ pub struct LoginArgs {
     /// Exchange pending captured oob:// code without reopening browser
     #[serde(default)]
     pub exchange_pending: bool,
+    /// Direct OAuth2 access token (JWT) handoff from user
+    pub access_token: Option<String>,
+    /// Optional OAuth2 refresh token to store alongside access_token
+    pub refresh_token: Option<String>,
+    /// Optional token lifetime in seconds (decoded from JWT exp claim when omitted)
+    pub expires_in: Option<f64>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -155,6 +161,12 @@ pub struct GetComponentArgs {
     /// If true, inspect in memory without writing
     #[serde(default)]
     pub inspect_only: bool,
+    /// When inspect_only=true on a table, include Customer Defined Fields via FglStudio.GetCDFFields
+    #[serde(default)]
+    pub with_cdf: bool,
+    /// When inspect_only=true on a session, include Extension Modeler form fields & custom commands
+    #[serde(default)]
+    pub with_ext: bool,
     /// If true, save Read-Only into .reference/<type>/ and update .ln_dd_cache.json
     #[serde(default)]
     pub reference_only: bool,
@@ -256,17 +268,24 @@ pub struct UncheckoutComponentArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PutComponentArgs {
-    /// Component type
-    #[serde(rename = "type")]
-    pub comp_type: String,
-    /// Component name
-    pub name: String,
+    /// Component type (required unless all_created or all_dirty is true)
+    #[serde(rename = "type", default)]
+    pub comp_type: Option<String>,
+    /// Component name (required unless all_created or all_dirty is true)
+    #[serde(default)]
+    pub name: Option<String>,
     /// Target activity directory
     pub activity: String,
     /// Software Project name
     pub project: Option<String>,
     /// Workspace name
     pub workspace: Option<String>,
+    /// Batch-put all newly created (.admin is_created) components in dependency order
+    #[serde(default)]
+    pub all_created: bool,
+    /// Batch-put all locally dirty components in dependency order
+    #[serde(default)]
+    pub all_dirty: bool,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -324,6 +343,15 @@ pub struct SaveComponentArgs {
     /// Run online TDE cross-reference check prior to Put
     #[serde(default)]
     pub online_precheck: bool,
+    /// Bypass 5-minute TTL online lookup cache during online_precheck
+    #[serde(default)]
+    pub no_cache: bool,
+    /// Verify package/type maximum TIV level during online_precheck
+    #[serde(default)]
+    pub check_tiv: bool,
+    /// Verify edit permissions via FglStudio.hasPermissionForComponent during online_precheck
+    #[serde(default)]
+    pub check_permissions: bool,
     /// Skip automatic recompilation of dependent components when saving a .fnc include function
     #[serde(default)]
     pub no_dependents: bool,
@@ -350,6 +378,9 @@ pub struct CheckinComponentArgs {
     pub workspace: Option<String>,
     /// Check-in comment
     pub comment: Option<String>,
+    /// Run VSC verification before check-in and abort on failures or unaccepted warnings
+    #[serde(default)]
+    pub check_vsc: Option<bool>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -378,6 +409,9 @@ pub struct CheckinActivityArgs {
     pub workspace: Option<String>,
     /// Check-in comment
     pub comment: String,
+    /// Run VSC verification before checking in each component and abort on failures or unaccepted warnings
+    #[serde(default)]
+    pub check_vsc: Option<bool>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -401,6 +435,9 @@ pub struct CreateComponentArgs {
     /// Preview without writing to disk
     #[serde(default)]
     pub dry_run: bool,
+    /// Validate and push generated component to server (DR_Create -> CheckOut -> Put)
+    #[serde(default)]
+    pub push: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -439,9 +476,18 @@ pub struct ValidateActivityArgs {
     /// Alias for fix
     #[serde(default)]
     pub auto_fix: bool,
-    /// Probe server label catalog via StudioComponent.GetBrowseList
+    /// Probe server references via batched FglStudio.GetComponentDetails with 5-min TTL cache
     #[serde(default)]
     pub online: bool,
+    /// Bypass 5-minute TTL online lookup cache when online=true
+    #[serde(default)]
+    pub no_cache: bool,
+    /// Check package/type maximum TIV level when online=true
+    #[serde(default)]
+    pub check_tiv: bool,
+    /// Check edit permissions via FglStudio.hasPermissionForComponent when online=true
+    #[serde(default)]
+    pub check_permissions: bool,
     /// Optional filename/path glob filters (e.g. txinr*)
     #[serde(default)]
     pub filter: Vec<String>,
@@ -490,6 +536,9 @@ pub struct DeployTestArgs {
     pub workspace: Option<String>,
     /// Check-in comment
     pub comment: Option<String>,
+    /// Run VSC verification before check-in and abort on failures or unaccepted warnings
+    #[serde(default)]
+    pub check_vsc: Option<bool>,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -839,4 +888,55 @@ pub struct Audit4glArgs {
     pub dd_cache: Option<String>,
     /// Optional path to Table Definitions directory
     pub dd_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VscAction {
+    Check,
+    List,
+    Help,
+    Accept,
+    Decline,
+}
+
+impl VscAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::List => "list",
+            Self::Help => "help",
+            Self::Accept => "accept",
+            Self::Decline => "decline",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct VscArgs {
+    /// VSC lifecycle action: check (isVSCEnabled), list (VSC.List), help (getVSCMessageHelp), accept (AcceptWarning, Tier 3), decline (DeclineWarning, Tier 3)
+    pub action: VscAction,
+    /// Component name filter for list (VSC.componentName)
+    pub name: Option<String>,
+    /// Component type filter for list (VSC.componentType)
+    #[serde(rename = "type")]
+    pub comp_type: Option<String>,
+    /// VSC message ID for help (e.g. VSC0001)
+    pub message_id: Option<String>,
+    /// VSC warning ID for accept/decline
+    pub warning_id: Option<String>,
+    /// Acceptance/decline reason (emitted as <acceptionReason> for AcceptWarning)
+    pub reason: Option<String>,
+    /// Explicit Tier 3 confirmation required for accept and decline
+    #[serde(default)]
+    pub confirm: bool,
+    /// Target activity directory or name
+    pub activity: Option<String>,
+    /// Software Project name
+    pub project: Option<String>,
+    /// Workspace name
+    pub workspace: Option<String>,
+    /// Use mock transport for testing
+    #[serde(default)]
+    pub mock: bool,
 }

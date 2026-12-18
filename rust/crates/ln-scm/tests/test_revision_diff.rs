@@ -206,3 +206,182 @@ async fn test_fglstudio_revisions_and_diff_mock_suite() {
     assert!(rpt_entry.is_created);
     assert!(rpt_entry.is_checked_out);
 }
+
+#[tokio::test]
+async fn test_revision_diff_and_report_generate_route_through_project_dev() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let bde_conids: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_clone = share_targets.clone();
+    let conids_clone = bde_conids.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                share_clone.lock().await.push(req_line.to_string());
+                "<ConnectResponse><SessionID>s</SessionID><conid>4</conid></ConnectResponse>"
+            } else if req_line.contains("method=bdecall") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                let bde_m = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                conids_clone.lock().await.push((bde_m, conid));
+                "<DR_ReportResponse><DataArea><DR_Report name=\"txabc010011000\"/></DataArea></DR_ReportResponse>"
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let _ = list_component_revisions(&client, "table", "tcibd001", "B61O_a_ext", "REV_PROJ", None).await.unwrap();
+    let _ = get_component_revision(&client, "table", "tcibd001", "B61O_a_ext", 1, "REV_PROJ", None).await.unwrap();
+    let _ = generate_report_on_server(&client, "txabc010011000", "tcibd001", "B61O_a_ext", "Desc", "80", "tabular", "1", None, true, "REV_PROJ", None).await.unwrap();
+
+    let shares = share_targets.lock().await.clone();
+    assert!(!shares.is_empty(), "Expected method=share for REV_PROJ_dev");
+    assert_eq!(client.resolve_conid("REV_PROJ_dev").await.unwrap(), "4");
+    let conids = bde_conids.lock().await.clone();
+    assert!(
+        conids.iter().all(|(_, cid)| cid == "4"),
+        "All revision_diff/report_generate calls must route through REV_PROJ_dev conid=4, got: {conids:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_diff_component_propagates_remote_fetch_errors_and_diffs_nested_elements() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let fail_remote = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let fail_bg = fail_remote.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let fail_flag = fail_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 16384];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let (status, body) = if req_line.contains("method=connect") {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
+                } else if req_line.contains("method=share") {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>3</conid></ConnectResponse>".to_string())
+                } else if fail_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    ("500 Internal Server Error", "<error><message>Remote server unreachable</message></error>".to_string())
+                } else if req.contains("DR_Controller") || req.contains("txcmg1101m000") {
+                    (
+                        "200 OK",
+                        "<StudioComponentResponse><DataArea><DR_Controller name=\"txcmg1101m000\">\
+                            <Form>\
+                                <FormField><fieldName>txcmg101.item</fieldName><sequence>10</sequence></FormField>\
+                                <FormCommand><name>cmd_save</name><activationName>old.save</activationName></FormCommand>\
+                            </Form>\
+                        </DR_Controller></DataArea></StudioComponentResponse>".to_string(),
+                    )
+                } else {
+                    ("200 OK", "<Ok/>".to_string())
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "tok");
+    let td = tempdir().unwrap();
+    let act_dir = td.path();
+    fs::create_dir_all(act_dir.join("tx/session/cmg")).unwrap();
+    fs::write(
+        act_dir.join("tx/session/cmg/txcmg1101m000.ses"),
+        "<DR_Controller name=\"txcmg1101m000\"><Form>\
+            <FormField><fieldName>txcmg101.item</fieldName><sequence>20</sequence></FormField>\
+            <FormField><fieldName>txcmg101.dsca</fieldName><sequence>30</sequence></FormField>\
+            <FormCommand><name>cmd_save</name><activationName>new.save</activationName></FormCommand>\
+        </Form></DR_Controller>",
+    )
+    .unwrap();
+
+    // 1. Remote error must propagate explicitly (never hidden behind empty string)
+    let err = diff_component(
+        &client,
+        "session",
+        "txcmg1101m000",
+        act_dir,
+        Some("10.8_PRD"),
+        None,
+        "REV_PROJ",
+    )
+    .await
+    .unwrap_err();
+    let err_msg = format!("{err}");
+    assert!(
+        err_msg.contains("Remote") || err_msg.contains("500") || err_msg.contains("unreachable") || err_msg.contains("failed"),
+        "Expected explicit remote fetch error, got: {err_msg}"
+    );
+
+    // 2. Nested FormField and FormCommand diffs detected accurately
+    fail_remote.store(false, std::sync::atomic::Ordering::SeqCst);
+    let diff = diff_component(
+        &client,
+        "session",
+        "txcmg1101m000",
+        act_dir,
+        Some("10.8_PRD"),
+        None,
+        "REV_PROJ",
+    )
+    .await
+    .unwrap();
+    assert!(diff.has_structural_changes);
+    assert_eq!(diff.structural_diff.added_elements.len(), 1);
+    assert_eq!(diff.structural_diff.added_elements[0].name, "txcmg101.dsca");
+    assert_eq!(diff.structural_diff.modified_elements.len(), 2);
+
+    // 3. Nested LabelVariant, Enumeration, Layout extraction
+    let lbl_elems = extract_structural_elements(
+        "<DR_Label name=\"tx.l1\"><LabelVariant><context>1</context><language>2</language><description>A</description></LabelVariant></DR_Label>",
+    );
+    assert!(lbl_elems.keys().any(|k| k.starts_with("LabelVariant::")));
+    let dmn_elems = extract_structural_elements(
+        "<DR_Domain name=\"tx.d1\"><datatype><Enumeration><name>yes</name><position>1</position></Enumeration></datatype></DR_Domain>",
+    );
+    assert!(dmn_elems.contains_key("Enumeration::yes"));
+    let rpt_elems = extract_structural_elements(
+        "<DR_Report name=\"r1\"><Layout><layoutType>4</layoutType><sequence>1</sequence><PhysicalReportLayout><ReportOutputField><printExpression>x</printExpression></ReportOutputField></PhysicalReportLayout></Layout></DR_Report>",
+    );
+    assert!(rpt_elems.keys().any(|k| k.starts_with("Layout::")));
+}

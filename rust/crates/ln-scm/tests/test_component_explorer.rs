@@ -96,8 +96,9 @@ async fn test_component_explorer_and_clone_mock() {
                 </DR_Table></DataArea></StudioComponentResponse>";
                 ("HTTP/1.1 200 OK", "Content-Type: application/xml\r\n", body)
             } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=DR_Create") {
-                // Invariant: Verify raw <DR_Table> root XML document directly without <DR_CreateRequest> wrapper
-                assert!(!req.contains("<DR_CreateRequest>"));
+                // Invariant: Verify Build 0640 BdeRequest.createRequestElement envelope (<DR_CreateRequest><ControlArea>...<DataArea><DR_Table...>)
+                assert!(req.contains("<DR_CreateRequest>"));
+                assert!(req.contains("<DataArea>"));
                 assert!(req.contains("<DR_Table"));
                 assert!(req.contains("name=\"txibd001\""));
                 assert!(req.contains("package=\"tx\""));
@@ -318,4 +319,113 @@ async fn test_sync_reference_comma_list_and_with_domains() {
     assert!(tmp.path().join(".reference/table/whwmd530.tbl").is_file());
     assert!(tmp.path().join(".reference/domain/whwmd.huid.dmn").is_file());
     assert!(tmp.path().join(".reference/domain/whhust.dmn").is_file());
+}
+
+#[test]
+fn test_chart_type_lookup_in_ln_scm() {
+    let info = get_bde_type_info("chart").expect("chart type must be registered in get_bde_type_info");
+    assert_eq!(info.bde, "DR_Chart");
+    assert_eq!(info.ext, ".cha");
+    assert_eq!(
+        get_bde_type_info("cha").map(|i| i.bde),
+        Some("DR_Chart")
+    );
+    assert_eq!(
+        ln_scm::scm_engine::get_component_type_from_extension(".cha").as_deref(),
+        Some("chart")
+    );
+}
+
+#[tokio::test]
+async fn test_fetch_component_xml_uses_build0640_cm_get_protocol_for_tde_and_activity_source_for_extensions() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let captured_requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let req_log = captured_requests.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let req_log = req_log.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                req_log.lock().await.push(req.clone());
+                let req_line = req.lines().next().unwrap_or("");
+
+                let (status_line, body) = if req_line.contains("method=connect") {
+                    ("HTTP/1.1 200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
+                } else if req_line.contains("method=share") {
+                    ("HTTP/1.1 200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string())
+                } else if req.contains("bdename=StudioComponent") && req.contains("bdemethod=Get") && !req.contains("GetActivitySource") && !req.contains("GetProjectSource") && !req.contains("GetBrowseList") {
+                    assert_eq!(req.matches("<GetRequest>").count(), 1, "StudioComponent.Get must not nest an inner <GetRequest>");
+                    if req.contains("<type>table</type>") {
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<StudioComponentResponse><DataArea><DR_Table name=\"tcibd001\" package=\"tc\" module=\"ibd\"><description>Items - General</description><Column name=\"item\" isMandatory=\"true\"><datatype><DatatypeReference><name>tcitem</name></DatatypeReference><nativeDatatype>7</nativeDatatype></datatype></Column><Index name=\"1\"><IndexColumn column=\"item\"/></Index></DR_Table></DataArea></StudioComponentResponse>".to_string(),
+                        )
+                    } else if req.contains("<type>session</type>") {
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<StudioComponentResponse><DataArea><DR_Controller><name>txcmg0110m100</name><description>Select Invoices</description><windowType>dialog</windowType><ControllerMainTableRelationship><toTable>txcmg010</toTable></ControllerMainTableRelationship></DR_Controller></DataArea></StudioComponentResponse>".to_string(),
+                        )
+                    } else {
+                        ("HTTP/1.1 404 Not Found", "Not Found".to_string())
+                    }
+                } else if req.contains("bdename=StudioComponent")
+                    && (req.contains("bdemethod=GetActivitySource") || req.contains("bdemethod=GetProjectSource"))
+                {
+                    if req.contains("txesttcibd001") {
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<StudioComponentResponse><DataArea><DR_Module><name>txesttcibd001</name><Source><expression><![CDATA[| ext]]></expression></Source></DR_Module></DataArea></StudioComponentResponse>".to_string(),
+                        )
+                    } else {
+                        // Simulate real LN server returning script <DR_Module> instead of <DR_Table>/<DR_Controller>
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<StudioComponentResponse><DataArea><DR_Module><name>tcibd001</name><description>DAL for Items</description><type>library</type></DR_Module></DataArea></StudioComponentResponse>".to_string(),
+                        )
+                    }
+                } else {
+                    ("HTTP/1.1 404 Not Found", "Not Found".to_string())
+                };
+
+                let resp = format!(
+                    "{status_line}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let client = HttpClient::new(&base_url, "mock_token");
+    let ctx = "<ActivityID><activityUUID>uuid-act-1111</activityUUID></ActivityID>";
+
+    // 1. Table inspection must return <DR_Table> fields & indices (not <DR_Module>)
+    let tbl = inspect_component(&client, "table", "tcibd001", "EXT_dev", None, Some(ctx), None).await.unwrap();
+    assert_eq!(tbl.fields.len(), 1, "expected DR_Table columns to be populated, raw_xml={}", tbl.raw_xml);
+    assert_eq!(tbl.indices.get("1").unwrap(), &vec!["item".to_string()]);
+    assert!(tbl.raw_xml.contains("<DR_Table"));
+
+    // 2. Session inspection must return <DR_Controller> session_meta (not <DR_Module>)
+    let ses = inspect_component(&client, "session", "txcmg0110m100", "EXT_dev", None, Some(ctx), None).await.unwrap();
+    assert_eq!(ses.session_meta.as_ref().map(|m| m.main_table.as_str()), Some("txcmg010"));
+    assert!(ses.raw_xml.contains("<DR_Controller"));
+
+    // 3. Extension inspection continues to route through StudioComponent.GetActivitySource
+    let ext = inspect_component(&client, "extension", "txesttcibd001", "EXT_dev", None, Some(ctx), None).await.unwrap();
+    assert!(ext.raw_xml.contains("<DR_Module"));
+    assert!(ext.script.contains("ext"));
+
+    let log = captured_requests.lock().await;
+    assert!(log.iter().any(|r| r.contains("bdename=StudioComponent") && r.contains("bdemethod=Get") && r.contains("<type>table</type>")));
+    assert!(log.iter().any(|r| r.contains("bdename=StudioComponent") && r.contains("bdemethod=Get") && r.contains("<type>session</type>")));
+    assert!(log.iter().any(|r| r.contains("bdename=StudioComponent") && r.contains("txesttcibd001")));
 }

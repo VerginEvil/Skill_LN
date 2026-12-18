@@ -548,3 +548,574 @@ fn test_parse_compile_response_basename_root_file_not_marked_as_include() {
     assert_eq!(res.warnings.len(), 1);
     assert!(!res.warnings[0].is_include);
 }
+
+#[tokio::test]
+async fn test_crdd_create_tables_prepare_end_activity_route_dev_and_reject_xml_faults() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let bde_conids: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_clone = share_targets.clone();
+    let conids_clone = bde_conids.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>"
+            } else if req_line.contains("method=share") {
+                share_clone.lock().await.push(req_line.to_string());
+                "<ConnectResponse><SessionID>s</SessionID><conid>9</conid></ConnectResponse>"
+            } else if req_line.contains("method=bdecall") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                let bde_m = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                conids_clone.lock().await.push((bde_m.clone(), conid));
+                if bde_m == "ConvertToRuntime" {
+                    // Contains "ok" in "Token"
+                    "<DR_TableResponse><DataArea><error><message>Token error in CRDD</message></error></DataArea></DR_TableResponse>"
+                } else if bde_m == "CreateTables" {
+                    // Contains "ok" in "bookkeeper"
+                    "<Fault><faultstring>Locked by bookkeeper</faultstring></Fault>"
+                } else if bde_m == "GetModifiedComponents" {
+                    "<CMLabelResponse><DataArea/></CMLabelResponse>"
+                } else if bde_m == "ValidateDevelopmentActivity" {
+                    "<DR_SolutionShowResponse><DataArea><result>VALID</result></DataArea></DR_SolutionShowResponse>"
+                } else {
+                    "<ok/>"
+                }
+            } else {
+                "<ok/>"
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_DEV [DEV_P]");
+    fs::create_dir_all(&act_dir).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_DEV [DEV_P]</name></projectDescription>").unwrap();
+    AdminFile::new().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    let crdd_ok = convert_to_runtime(&client, "table", "txabc001", "DEV_P", Some(&act_dir))
+        .await
+        .unwrap();
+    assert!(!crdd_ok, "convert_to_runtime must reject <error> XML fault containing 'ok'");
+
+    let ct_ok = create_tables(&client, "txabc001", "DEV_P", Some(&act_dir))
+        .await
+        .unwrap();
+    assert!(!ct_ok, "create_tables must reject <Fault> XML fault containing 'ok'");
+
+    let prep = prepare_end_activity(&client, &act_dir, "DEV_P", true)
+        .await
+        .unwrap();
+    assert!(prep.server_valid);
+
+    let shares = share_targets.lock().await.clone();
+    assert!(
+        !shares.is_empty(),
+        "Expected method=share for DEV_P_dev, got: {shares:?}"
+    );
+    assert_eq!(
+        client.resolve_conid("DEV_P_dev").await.unwrap(),
+        "9",
+        "DEV_P_dev must be cached in shared conids"
+    );
+    let recorded = bde_conids.lock().await.clone();
+    assert!(
+        recorded.iter().all(|(_, cid)| cid == "9"),
+        "ConvertToRuntime, CreateTables, and prepare_end_activity must route through DEV_P_dev conid=9, got: {recorded:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_deploy_test_skips_compile_on_metadata_and_dal_less_table() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let calls_c = calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+            let bde = req_line.split("bdename=").nth(1).and_then(|s| s.split('&').next()).unwrap_or("");
+            let method = req_line.split("bdemethod=").nth(1).and_then(|s| s.split(['&', ' ']).next()).unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>2</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=bdecall") {
+                calls_c.lock().await.push(format!("{bde}.{method}"));
+                match method {
+                    "Put" | "CheckIn" => format!("<{bde}Response><DataArea><{bde}><versionID>B61O_a_ext.2</versionID></{bde}></DataArea></{bde}Response>"),
+                    "executeVSC" => "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"/></DataArea></VSCShowResponse>".to_string(),
+                    _ => "<Ok/>".to_string(),
+                }
+            } else {
+                "<Ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_DT [PROJ_DT]");
+    fs::create_dir_all(act_dir.join("tx/domain")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/table/abc")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_DT [PROJ_DT]</name></projectDescription>").unwrap();
+    fs::write(act_dir.join("tx/domain/txabc.dmn1.dmn"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Domain><name>txabc.dmn1</name><nativeDatatype>6</nativeDatatype></DR_Domain>").unwrap();
+    fs::write(act_dir.join("tx/table/abc/txabc001.tbl"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc001</name></DR_Table>").unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/domain/txabc.dmn1.dmn");
+    admin.after_checkout("tx/table/abc/txabc001.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    // 1. Dry-run for domain must NOT include Compile
+    let dry_dmn = deploy_test(&client, "domain", "txabc.dmn1", &act_dir, "PROJ_DT", "ci", "compile-only", true, false)
+        .await
+        .unwrap();
+    assert!(!dry_dmn.planned_steps.contains(&"Compile".to_string()), "Domain dry_run must omit Compile: {:?}", dry_dmn.planned_steps);
+
+    // 2. Live deploy_test for domain skips Compile
+    let res_dmn = deploy_test(&client, "domain", "txabc.dmn1", &act_dir, "PROJ_DT", "ci", "compile-only", false, false)
+        .await
+        .unwrap();
+    assert!(res_dmn.success);
+    assert!(!res_dmn.compiled);
+    assert!(res_dmn.checked_in);
+    assert!(!calls.lock().await.iter().any(|c| c.ends_with(".Compile")));
+
+    // 3. Live deploy_test for DAL-less table skips Compile
+    calls.lock().await.clear();
+    let res_tbl = deploy_test(&client, "table", "txabc001", &act_dir, "PROJ_DT", "ci", "compile-only", false, false)
+        .await
+        .unwrap();
+    assert!(res_tbl.success);
+    assert!(!res_tbl.compiled);
+    assert!(res_tbl.checked_in);
+    assert!(!calls.lock().await.iter().any(|c| c.ends_with(".Compile")));
+}
+
+#[tokio::test]
+async fn test_deploy_test_aborts_before_checkin_on_crdd_create_tables_or_vsc_failure() {
+    async fn run_case(fail_stage: &'static str) -> (DeployTestResult, Vec<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+        let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let calls_c = calls.clone();
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 16384];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let bde = req_line.split("bdename=").nth(1).and_then(|s| s.split('&').next()).unwrap_or("");
+                let method = req_line.split("bdemethod=").nth(1).and_then(|s| s.split(['&', ' ']).next()).unwrap_or("");
+
+                let body = if req_line.contains("method=connect") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=share") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>2</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=bdecall") {
+                    calls_c.lock().await.push(format!("{bde}.{method}"));
+                    match method {
+                        "Put" | "CheckIn" => format!("<{bde}Response><DataArea><{bde}><versionID>B61O_a_ext.2</versionID></{bde}></DataArea></{bde}Response>"),
+                        "Compile" => format!("<{bde}ShowResponse><DataArea><compileResult><summary numberOfErrors=\"0\" numberOfWarnings=\"0\"/></compileResult></DataArea></{bde}ShowResponse>"),
+                        "ConvertToRuntime" if fail_stage == "crdd" => "<DR_TableResponse><DataArea><error><message>Token lock in CRDD</message></error></DataArea></DR_TableResponse>".to_string(),
+                        "CreateTables" if fail_stage == "create_tables" => "<DR_TableResponse><DataArea><Fault><faultstring>Reconfigure failed (bookkeeper)</faultstring></Fault></DataArea></DR_TableResponse>".to_string(),
+                        "executeVSC" if fail_stage == "vsc" => "<VSCShowResponse><DataArea><vscResult verificationCode=\"ERROR\"><warning accepted=\"false\" blocking=\"true\" messageID=\"VSC0099\" warningID=\"W99\" priority=\"high\" location=\"line 1\" element=\"tbl\">Blocking VSC error</warning></vscResult></DataArea></VSCShowResponse>".to_string(),
+                        "executeVSC" => "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"/></DataArea></VSCShowResponse>".to_string(),
+                        _ => "<Ok/>".to_string(),
+                    }
+                } else {
+                    "<Ok/>".to_string()
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let td = tempdir().unwrap();
+        let act_dir = td.path().join("TASK_F [PROJ_F]");
+        fs::create_dir_all(act_dir.join("tx/table/abc")).unwrap();
+        fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_F [PROJ_F]</name></projectDescription>").unwrap();
+        fs::write(act_dir.join("tx/table/abc/txabc001.tbl"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc001</name><DR_Module><Source><expression><![CDATA[| dal]]></expression></Source></DR_Module></DR_Table>").unwrap();
+        let mut admin = AdminFile::new();
+        admin.after_checkout("tx/table/abc/txabc001.tbl");
+        admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+        let client = HttpClient::new(&base_url, "tok");
+        let res = deploy_test(&client, "table", "txabc001", &act_dir, "PROJ_F", "ci", "schema-crdd", false, false)
+            .await
+            .unwrap();
+        let recorded = calls.lock().await.clone();
+        (res, recorded)
+    }
+
+    let (crdd_fail, crdd_calls) = run_case("crdd").await;
+    assert!(!crdd_fail.success, "CRDD fault must fail deploy_test");
+    assert!(!crdd_fail.crdd);
+    assert!(!crdd_fail.checked_in);
+    assert!(!crdd_calls.iter().any(|c| c.ends_with(".CheckIn")), "Must abort before CheckIn on CRDD fail: {crdd_calls:?}");
+
+    let (ct_fail, ct_calls) = run_case("create_tables").await;
+    assert!(!ct_fail.success, "CreateTables fault must fail deploy_test");
+    assert!(!ct_fail.create_tables);
+    assert!(!ct_fail.checked_in);
+    assert!(!ct_calls.iter().any(|c| c.ends_with(".CheckIn")), "Must abort before CheckIn on CreateTables fail: {ct_calls:?}");
+
+    let (vsc_fail, vsc_calls) = run_case("vsc").await;
+    assert!(!vsc_fail.success, "VSC blocking error must fail deploy_test");
+    assert!(!vsc_fail.vsc_passed);
+    assert!(!vsc_fail.checked_in);
+    assert!(!vsc_calls.iter().any(|c| c.ends_with(".CheckIn")), "Must abort before CheckIn on VSC fail: {vsc_calls:?}");
+}
+
+#[tokio::test]
+async fn test_prepare_end_activity_single_cmlabel_admin_cp_validation_results_and_filtered_vsc() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let shares: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let share_seq = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let val_reqs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let vsc_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let shares_c = shares.clone();
+    let share_seq_c = share_seq.clone();
+    let val_c = val_reqs.clone();
+    let vsc_c = vsc_targets.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                shares_c.lock().await.push(req_line.to_string());
+                let idx = share_seq_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if idx == 0 {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>9</conid></ConnectResponse>".to_string()
+                } else {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>11</conid></ConnectResponse>".to_string()
+                }
+            } else if req.contains("bdename=CMLabel") && req.contains("bdemethod=GetModifiedComponents") {
+                "<CMLabelResponse><DataArea><ModifiedComponent><name>txabc002</name><type>table</type></ModifiedComponent></DataArea></CMLabelResponse>".to_string()
+            } else if req.contains("bdename=DR_Solution") && req.contains("bdemethod=ValidateDevelopmentActivity") {
+                val_c.lock().await.push(req.clone());
+                "<DR_SolutionShowResponse><DataArea>\
+                    <ValidationResult><SoftwareProject>PROJ_A</SoftwareProject><ComponentType>table</ComponentType><ComponentCode>txabc002</ComponentCode><MessageType>error</MessageType><Message>Missing reference label</Message></ValidationResult>\
+                    <ValidationResult><SoftwareProject>PROJ_A</SoftwareProject><ComponentType>session</ComponentType><ComponentCode>txabc0100m000</ComponentCode><MessageType>warning</MessageType><Message>Minor layout warning</Message></ValidationResult>\
+                </DataArea></DR_SolutionShowResponse>".to_string()
+            } else if req.contains("bdename=VSC") && req.contains("bdemethod=executeVSC") {
+                let comp = req.split("<componentName>").nth(1).and_then(|s| s.split("</componentName>").next()).unwrap_or("").to_string();
+                vsc_c.lock().await.push(comp);
+                "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"/></DataArea></VSCShowResponse>".to_string()
+            } else {
+                "<Ok/>".to_string()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_P [PROJ_A]");
+    fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/table/abc")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_P [PROJ_A]</name></projectDescription>").unwrap();
+    fs::write(
+        act_dir.join(".settings/properties.index"),
+        "activityUUID=uuid-prep-1\nTaskName=TASK_P\nDevelopmentEnvironment=LN_TST\nDevelopmentTimeRepositoryAddress=PROJ_A_dev\n",
+    )
+    .unwrap();
+
+    // Untouched read-only file (after_get) -> must NEVER have VSC run on it
+    let ro_tbl = act_dir.join("tx/table/abc/txabc001.tbl");
+    fs::write(&ro_tbl, "<DR_Table><name>txabc001</name></DR_Table>").unwrap();
+    ln_scm::scm_engine::set_file_readonly(&ro_tbl, true).unwrap();
+
+    // Created / modified writable file -> MUST have VSC run on it
+    let mod_tbl = act_dir.join("tx/table/abc/txabc002.tbl");
+    fs::write(&mod_tbl, "<DR_Table><name>txabc002</name></DR_Table>").unwrap();
+
+    let mut admin = AdminFile::new();
+    admin.after_get("tx/table/abc/txabc001.tbl");
+    admin.after_create("tx/table/abc/txabc002.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+    let prep = prepare_end_activity(&client, &act_dir, "PROJ_A", false)
+        .await
+        .unwrap();
+
+    // 1. Single <CMLabel> wrapper (no double-wrapping)
+    let sent_reqs = val_reqs.lock().await.clone();
+    assert_eq!(sent_reqs.len(), 1);
+    assert!(sent_reqs[0].contains("<CMLabel><ModifiedComponent>"), "Expected single <CMLabel> wrapper, got: {}", sent_reqs[0]);
+    assert!(!sent_reqs[0].contains("<CMLabel><CMLabel>"), "Double-wrapped <CMLabel> forbidden: {}", sent_reqs[0]);
+
+    // 2. Routed ValidateDevelopmentActivity over LN_TST_admin (separate share conid=11 vs PROJ_A_dev conid=9)
+    assert_eq!(shares.lock().await.len(), 2, "Expected two share calls (PROJ_A_dev and LN_TST_admin)");
+    assert_eq!(client.resolve_conid("PROJ_A_dev").await.unwrap(), "9");
+    assert_eq!(client.resolve_conid("LN_TST_admin").await.unwrap(), "11");
+    assert!(sent_reqs[0].contains("conid=11"), "ValidateDevelopmentActivity must use LN_TST_admin conid=11");
+
+    // 3. Structural <ValidationResult> parsing and error detection
+    assert!(!prep.server_valid, "Error ValidationResult must mark server_valid=false");
+    assert_eq!(prep.validation_results.len(), 2);
+    assert_eq!(prep.validation_results[0].software_project, "PROJ_A");
+    assert_eq!(prep.validation_results[0].component_type, "table");
+    assert_eq!(prep.validation_results[0].component_code, "txabc002");
+    assert_eq!(prep.validation_results[0].message_type, "error");
+    assert_eq!(prep.validation_results[0].message, "Missing reference label");
+
+    // 4. VSC ran ONLY on modified/created/checked-out txabc002, NEVER on untouched read-only txabc001
+    let vsc_ran = vsc_targets.lock().await.clone();
+    assert_eq!(vsc_ran, vec!["txabc002".to_string()]);
+}
+
+#[tokio::test]
+async fn test_prepare_end_activity_falls_back_to_dev_when_admin_returns_bde_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_seq = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let val_conids: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let admin_status = Arc::new(std::sync::atomic::AtomicU16::new(500));
+    let share_seq_c = share_seq.clone();
+    let val_conids_c = val_conids.clone();
+    let admin_status_c = admin_status.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let (status, body) = if req_line.contains("method=connect") {
+                ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
+            } else if req_line.contains("method=share") {
+                let idx = share_seq_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if idx == 0 {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>9</conid></ConnectResponse>".to_string())
+                } else {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>11</conid></ConnectResponse>".to_string())
+                }
+            } else if req.contains("bdename=CMLabel") && req.contains("bdemethod=GetModifiedComponents") {
+                ("200 OK", "<CMLabelResponse><DataArea><ModifiedComponent><name>txabc002</name><type>table</type></ModifiedComponent></DataArea></CMLabelResponse>".to_string())
+            } else if req.contains("bdename=DR_Solution") && req.contains("bdemethod=ValidateDevelopmentActivity") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                val_conids_c.lock().await.push(conid.clone());
+                if conid == "11" {
+                    let st = admin_status_c.load(std::sync::atomic::Ordering::SeqCst);
+                    if st == 401 {
+                        ("401 Unauthorized", "Unauthorized".to_string())
+                    } else {
+                        ("500 Internal Server Error", "<error><message>Unknown connection point LN_TST_admin</message></error>".to_string())
+                    }
+                } else {
+                    ("200 OK", "<DR_SolutionShowResponse><DataArea><Ok/></DataArea></DR_SolutionShowResponse>".to_string())
+                }
+            } else {
+                ("200 OK", "<Ok/>".to_string())
+            };
+
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_FB [PROJ_A]");
+    fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_FB [PROJ_A]</name></projectDescription>").unwrap();
+    fs::write(
+        act_dir.join(".settings/properties.index"),
+        "activityUUID=uuid-fb-1\nTaskName=TASK_FB\nDevelopmentEnvironment=LN_TST\nDevelopmentTimeRepositoryAddress=PROJ_A_dev\n",
+    )
+    .unwrap();
+    AdminFile::new().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    // 1. JcaError::Bde on _admin must fall back to PROJ_A_dev (conid=9)
+    let client = HttpClient::new(&base_url, "tok");
+    let prep = prepare_end_activity(&client, &act_dir, "PROJ_A", true)
+        .await
+        .unwrap();
+    assert!(
+        prep.server_valid,
+        "ValidateDevelopmentActivity must succeed via _dev fallback after _admin BDE error"
+    );
+    assert_eq!(
+        val_conids.lock().await.as_slice(),
+        &["11".to_string(), "9".to_string()],
+        "Must attempt _admin (11) then fall back to _dev (9)"
+    );
+
+    // 2. JcaError::Auth (401) on _admin must NOT fall back to _dev
+    val_conids.lock().await.clear();
+    admin_status.store(401, std::sync::atomic::Ordering::SeqCst);
+    let prep_auth = prepare_end_activity(&client, &act_dir, "PROJ_A", true)
+        .await
+        .unwrap();
+    assert!(!prep_auth.server_valid, "Auth error must not fall back to _dev");
+    let auth_conids = val_conids.lock().await.clone();
+    assert!(!auth_conids.is_empty());
+    assert!(
+        auth_conids.iter().all(|c| c == "11"),
+        "401 Auth error must propagate immediately without _dev fallback, got: {auth_conids:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_execute_vsc_payload_and_prepare_end_activity_skips_when_vsc_disabled() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let seen_calls: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_c = seen_calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+            let bde = req_line.split("bdename=").nth(1).and_then(|s| s.split('&').next()).unwrap_or("").to_string();
+            let method = req_line.split("bdemethod=").nth(1).and_then(|s| s.split(['&', ' ']).next()).unwrap_or("").to_string();
+
+            let (extra_hdr, body) = if req_line.contains("method=connect") {
+                ("", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
+            } else if req_line.contains("method=share") {
+                ("", "<ConnectResponse><SessionID>s</SessionID><conid>5</conid></ConnectResponse>".to_string())
+            } else if req_line.contains("method=bdecall") {
+                seen_c.lock().await.push((format!("{bde}.{method}"), req.clone()));
+                match (bde.as_str(), method.as_str()) {
+                    ("CMLabel", "GetModifiedComponents") => ("", "<CMLabelResponse><DataArea><ModifiedComponent><name>txabc002</name><type>table</type></ModifiedComponent></DataArea></CMLabelResponse>".to_string()),
+                    ("DR_Solution", "ValidateDevelopmentActivity") => ("", "<DR_SolutionShowResponse><DataArea/></DR_SolutionShowResponse>".to_string()),
+                    ("VSC", "isVSCEnabled") => ("", "<VSC><isEnabled></isEnabled></VSC>".to_string()),
+                    ("VSC", "executeVSC") => ("X-Infor-BDEException: -12\r\n", "<VSCShowResponse><InformationArea><Message><messageCode>tlvscs3400.17</messageCode><messageType>Error</messageType><messageText>Verification Code not found for package combination.</messageText></Message></InformationArea></VSCShowResponse>".to_string()),
+                    _ => ("", "<Ok/>".to_string()),
+                }
+            } else {
+                ("", "<Ok/>".to_string())
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\n{}Content-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                extra_hdr,
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_VSC_OFF [PROJ_A]");
+    fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    fs::create_dir_all(act_dir.join("tx/table/abc")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_VSC_OFF [PROJ_A]</name></projectDescription>").unwrap();
+    fs::write(
+        act_dir.join(".settings/properties.index"),
+        "activityUUID=uuid-voff\nTaskName=TASK_VSC_OFF\nDevelopmentEnvironment=LN_TST\nDevelopmentTimeRepositoryAddress=PROJ_A_dev\n",
+    )
+    .unwrap();
+    fs::write(act_dir.join("tx/table/abc/txabc002.tbl"), "<DR_Table><name>txabc002</name></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/table/abc/txabc002.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let client = HttpClient::new(&base_url, "tok");
+
+    // 1. Direct execute_vsc must omit <packageCombination> and surface VSC.executeVSC errors directly without DR_* fallback
+    let vsc_err = execute_vsc(&client, "table", "txabc002", "PROJ_A", Some(&act_dir))
+        .await
+        .unwrap_err();
+    assert!(vsc_err.to_string().contains("tlvscs3400.17"), "Expected real VSC error, got: {vsc_err}");
+    let calls = seen_calls.lock().await.clone();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "VSC.executeVSC");
+    assert!(
+        !calls[0].1.contains("<packageCombination>"),
+        "executeVSC must match Build 0640 ExecuteVSC.class without <packageCombination>: {}",
+        calls[0].1
+    );
+
+    // 2. prepare_end_activity must skip executeVSC when VSC.isVSCEnabled returns false
+    seen_calls.lock().await.clear();
+    let prep = prepare_end_activity(&client, &act_dir, "PROJ_A", false)
+        .await
+        .unwrap();
+    assert!(prep.vsc_passed, "Disabled VSC should not fail prepare_end_activity");
+    assert!(prep.vsc_results.is_empty());
+    let prep_calls = seen_calls.lock().await.clone();
+    assert!(prep_calls.iter().any(|(m, _)| m == "VSC.isVSCEnabled"));
+    assert!(!prep_calls.iter().any(|(m, _)| m == "VSC.executeVSC"));
+}

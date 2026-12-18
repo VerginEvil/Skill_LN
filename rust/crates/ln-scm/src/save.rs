@@ -13,7 +13,8 @@ use ln_model::validator::{ActivityValidator, ValidationSeverity};
 use crate::build::{
     compile_component, execute_vsc, CompileDiagnostic, CompileResult, VscResult,
 };
-use crate::explorer::{browse_components, get_bde_type_info};
+use crate::explorer::get_bde_type_info;
+use crate::introspection::{resolve_online_references, OnlineValidationOptions};
 use crate::scm_engine::{
     assert_not_extension_for_scm, build_activity_context_xml, checkout_component,
     component_dependency_rank, find_component_file, get_component_type_from_extension,
@@ -32,6 +33,9 @@ pub struct SaveComponentOptions {
     pub vsc: bool,
     pub audit: bool,
     pub online_precheck: bool,
+    pub no_cache: bool,
+    pub check_tiv: bool,
+    pub check_permissions: bool,
     pub no_dependents: bool,
     pub force: bool,
 }
@@ -180,7 +184,7 @@ fn fast_local_pre_validate(
     let ctype_lower = comp_type.trim().to_ascii_lowercase();
     if matches!(
         ctype_lower.as_str(),
-        "session" | "library" | "function" | "report"
+        "session" | "library" | "function"
     ) {
         let empty = ln_model::extract_script(xml)
             .is_none_or(|s| s.trim().is_empty());
@@ -189,6 +193,12 @@ fn fast_local_pre_validate(
                 "[PRE-VALIDATE] Aborted save for '{comp_name}' ({comp_type}): script <expression> is empty."
             )));
         }
+    } else if ctype_lower == "report"
+        && ln_model::extract_script(xml).is_none_or(|s| s.trim().is_empty())
+    {
+        warnings.push(format!(
+            "[PRE-VALIDATE] Report '{comp_name}' has empty script <expression>; saving layout-only report."
+        ));
     }
 
     if ctype_lower == "label" {
@@ -227,17 +237,46 @@ fn fast_local_pre_validate(
     }
 
     if ctype_lower == "domain" {
+        let mut is_enum_domain = false;
         if let Some(dt_str) = tree.find_text("nativeDataType") {
             let dt = dt_str.trim();
             if !dt.is_empty() {
-                let valid = dt
-                    .parse::<i64>()
-                    .is_ok_and(|n| ln_model::VALID_DATATYPES.contains(&n));
+                let parsed_dt = dt.parse::<i64>().ok();
+                let valid = parsed_dt.is_some_and(|n| ln_model::VALID_DATATYPES.contains(&n));
                 if !valid {
                     return Err(ScmError::Other(format!(
                         "[PRE-VALIDATE] Domain '{comp_name}' has invalid <nativeDataType> '{dt}'."
                     )));
                 }
+                is_enum_domain = parsed_dt == Some(7);
+            }
+        }
+        let mut has_total_digits_facet = false;
+        let mut has_max_length_facet = false;
+        for facet in tree.find_all("Facet") {
+            let ftype = facet.child_text("type").unwrap_or("").trim();
+            if ftype.eq_ignore_ascii_case("totalDigits") {
+                has_total_digits_facet = true;
+                let val_t = facet.child_text("value").unwrap_or("").trim();
+                if val_t.is_empty() || !val_t.parse::<usize>().is_ok_and(|n| n > 0) {
+                    return Err(ScmError::Other(format!(
+                        "[PRE-VALIDATE] Domain '{comp_name}' has invalid <Facet><type>totalDigits</type> value '{val_t}'."
+                    )));
+                }
+            } else if ftype.eq_ignore_ascii_case("maxLength") {
+                has_max_length_facet = true;
+            }
+        }
+        if is_enum_domain {
+            if has_max_length_facet {
+                return Err(ScmError::Other(format!(
+                    "[PRE-VALIDATE] Enum domain '{comp_name}' (nativeDatatype=7) must use <Facet><type>totalDigits</type>, not maxLength."
+                )));
+            }
+            if !has_total_digits_facet && tree.find_text("totalDigits").is_none() {
+                return Err(ScmError::Other(format!(
+                    "[PRE-VALIDATE] Enum domain '{comp_name}' (nativeDatatype=7) missing required <Facet><type>totalDigits</type>."
+                )));
             }
         }
         if let Some(td) = tree.find_text("totalDigits") {
@@ -261,52 +300,42 @@ async fn run_online_precheck(
     client: &HttpClient,
     activity_dir: &Path,
     target_file: &Path,
-    dev_cp: &str,
     strict: bool,
+    no_cache: bool,
+    check_tiv: bool,
+    check_permissions: bool,
 ) -> Result<Vec<String>, ScmError> {
-    let (act_ctx, _) = crate::activity::resolve_activity_context(activity_dir);
-    let mut probed_labels = std::collections::HashSet::new();
-    let mut probed_domains = std::collections::HashSet::new();
-    let mut pkgs = Vec::new();
-    if let Ok(entries) = fs::read_dir(activity_dir) {
-        for e in entries.flatten() {
-            if e.path().is_dir() {
-                if let Some(name) = e.file_name().to_str() {
-                    if !name.starts_with('.') {
-                        pkgs.push(name.to_ascii_lowercase());
-                    }
-                }
-            }
-        }
-    }
-    if !pkgs.iter().any(|p| p == "tc") {
-        pkgs.push("tc".to_string());
-    }
-    for pkg in &pkgs {
-        if let Ok(rows) = browse_components(client, pkg, "label", "%", dev_cp, act_ctx.as_deref()).await {
-            for r in rows {
-                if !r.name.is_empty() {
-                    probed_labels.insert(r.name.to_ascii_lowercase());
-                }
-            }
-        }
-        if let Ok(rows) = browse_components(client, pkg, "domain", "%", dev_cp, act_ctx.as_deref()).await {
-            for r in rows {
-                if !r.name.is_empty() {
-                    probed_domains.insert(r.name.to_ascii_lowercase());
-                }
-            }
-        }
-    }
+    let resolved = resolve_online_references(
+        client,
+        activity_dir,
+        &OnlineValidationOptions {
+            no_cache,
+            check_tiv,
+            check_permissions,
+            target_files: vec![target_file.to_path_buf()],
+            ..Default::default()
+        },
+    )
+    .await?;
 
     let mut validator = ActivityValidator::new(activity_dir.to_path_buf(), strict, false);
     validator.set_scope(Vec::new(), vec![target_file.to_path_buf()]);
-    validator.set_online_labels(probed_labels);
-    validator.set_online_domains(probed_domains);
+    validator.set_online_labels(resolved.labels);
+    validator.set_online_domains(resolved.domains);
+    if !resolved.components.is_empty() {
+        validator.set_online_components(resolved.components);
+    }
     validator.run();
 
     let mut warns = Vec::new();
     let mut errs = Vec::new();
+    for msg in resolved.diagnostics {
+        if strict || msg.starts_with("[PERMISSION]") {
+            errs.push(msg);
+        } else {
+            warns.push(msg);
+        }
+    }
     for d in &validator.report.diagnostics {
         let line = format!("{}:{}: {}", d.file_path, d.line, d.message);
         match d.severity {
@@ -552,8 +581,16 @@ pub async fn save_component(
 
     // Optional --online-precheck
     if opts.online_precheck {
-        let online_warns =
-            run_online_precheck(client, activity_dir, &target_file, &dev_cp, opts.strict).await?;
+        let online_warns = run_online_precheck(
+            client,
+            activity_dir,
+            &target_file,
+            opts.strict,
+            opts.no_cache,
+            opts.check_tiv,
+            opts.check_permissions,
+        )
+        .await?;
         pre_validate_warnings.extend(online_warns);
     }
 

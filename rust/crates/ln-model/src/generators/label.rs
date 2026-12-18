@@ -2,13 +2,9 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-pub const XML_DECL_STANDARD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#;
+use super::common::{escape_xml_text, render_version_xml};
 
-fn escape_xml_text(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
+pub const XML_DECL_STANDARD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#;
 
 fn unescape_xml_text(s: &str) -> String {
     s.replace("&lt;", "<")
@@ -143,7 +139,41 @@ pub fn ensure_label_context_variant(
     (compact_tde_xml(&updated), true)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LabelVariantSpec {
+    #[serde(alias = "text", default)]
+    pub description: String,
+    #[serde(default = "default_label_context")]
+    pub context: u8,
+    #[serde(default = "default_label_language")]
+    pub language: usize,
+    #[serde(default = "default_label_height")]
+    pub height: usize,
+    #[serde(default)]
+    pub length: Option<usize>,
+    #[serde(default)]
+    pub keyword: Option<String>,
+    #[serde(alias = "isActive", default = "default_label_is_active")]
+    pub is_active: usize,
+}
+
+fn default_label_context() -> u8 {
+    1
+}
+
+fn default_label_language() -> usize {
+    2
+}
+
+fn default_label_height() -> usize {
+    1
+}
+
+fn default_label_is_active() -> usize {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct LabelSpec {
     #[serde(alias = "code")]
     pub name: String,
@@ -152,9 +182,87 @@ pub struct LabelSpec {
     #[serde(default)]
     pub length: Option<usize>,
     #[serde(default)]
+    pub context: Option<u8>,
+    #[serde(default)]
+    pub language: Option<usize>,
+    #[serde(default)]
+    pub height: Option<usize>,
+    #[serde(default)]
+    pub keyword: Option<String>,
+    #[serde(default)]
+    pub variants: Vec<LabelVariantSpec>,
+    #[serde(default)]
     pub version_id: Option<String>,
     #[serde(default)]
     pub application: Option<String>,
+}
+
+fn default_label_keyword(description: &str) -> String {
+    let kw_take: String = description.chars().take(10).collect();
+    kw_take.to_uppercase().trim().to_string()
+}
+
+fn render_label_variant(v: &LabelVariantSpec, fallback_desc: &str, fallback_len: Option<usize>) -> String {
+    let raw_desc = if v.description.is_empty() { fallback_desc } else { &v.description };
+    let lbl_len = v.length.or(fallback_len).unwrap_or_else(|| raw_desc.chars().count().max(1));
+    let raw_kw = v
+        .keyword
+        .as_deref()
+        .filter(|k| !k.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| default_label_keyword(raw_desc));
+    format!(
+        "<LabelVariant><keyword>{}</keyword><isActive>{}</isActive><description>{}</description><height>{}</height><length>{}</length><context>{}</context><language>{}</language></LabelVariant>",
+        escape_xml_text(&raw_kw),
+        v.is_active,
+        escape_xml_text(raw_desc),
+        v.height.max(1),
+        lbl_len,
+        v.context,
+        v.language
+    )
+}
+
+/// Generates `<DR_Label>` XML from a full `LabelSpec`, supporting multi-variant `variants[]`, `context`, `language`, `height`, and `keyword`.
+pub fn generate_label_xml_from_spec(
+    spec: &LabelSpec,
+    default_ver: &str,
+    default_app: &str,
+    created_time: Option<&str>,
+) -> String {
+    let c_time = created_time.unwrap_or("1970-01-01T00:00:00Z");
+    let ver = escape_xml_text(spec.version_id.as_deref().unwrap_or(default_ver));
+    let app = escape_xml_text(spec.application.as_deref().unwrap_or(default_app));
+    let esc_name = escape_xml_text(&spec.name);
+    let root_raw_desc = if !spec.description.is_empty() {
+        spec.description.as_str()
+    } else {
+        spec.variants.first().map(|v| v.description.as_str()).unwrap_or(&spec.name)
+    };
+    let esc_desc = escape_xml_text(root_raw_desc);
+    let version_xml = render_version_xml(Some(c_time), "", "");
+
+    let mut variants_xml = String::new();
+    if spec.variants.is_empty() {
+        let single = LabelVariantSpec {
+            description: root_raw_desc.to_string(),
+            context: spec.context.unwrap_or(1),
+            language: spec.language.unwrap_or(2),
+            height: spec.height.unwrap_or(1),
+            length: spec.length,
+            keyword: spec.keyword.clone(),
+            is_active: 1,
+        };
+        variants_xml.push_str(&render_label_variant(&single, root_raw_desc, spec.length));
+    } else {
+        for v in &spec.variants {
+            variants_xml.push_str(&render_label_variant(v, root_raw_desc, spec.length));
+        }
+    }
+
+    format!(
+        r#"{XML_DECL_STANDARD}<DR_Label><description>{esc_desc}</description><versionID>{ver}</versionID><type>label</type><name>{esc_name}</name>{version_xml}<Attachment><type>techdoc</type><name>{esc_name}</name></Attachment>{variants_xml}<application>{app}</application></DR_Label>"#
+    )
 }
 
 /// Generates standard `<DR_Label>` XML with explicit `<context>` (`1`=field/general, `2`=session/table/index/menu, `3`=enum constant, `10`=FormCommand).
@@ -167,20 +275,19 @@ pub fn generate_label_xml_with_context(
     created_time: Option<&str>,
     context: u8,
 ) -> String {
-    let c_time = created_time.unwrap_or("1970-01-01T00:00:00Z");
-    let lbl_len = length.unwrap_or_else(|| description.chars().count().max(1));
-    let kw_take: String = description.chars().take(10).collect();
-    let keyword = kw_take.to_uppercase().trim().to_string();
-    let esc_desc = escape_xml_text(description);
-    let esc_ver = escape_xml_text(version_id);
-    let esc_name = escape_xml_text(name);
-    let esc_kw = escape_xml_text(&keyword);
-    let esc_app = escape_xml_text(application);
-
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?><DR_Label><description>{}</description><versionID>{}</versionID><type>label</type><name>{}</name><Version><ObjectID/><classID/><checkInLabel/><documentation/><isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut><modificationDateTime>{}</modificationDateTime><modifiedBy/><creationDateTime>{}</creationDateTime><createdBy/></Version><Attachment><type>techdoc</type><name>{}</name></Attachment><LabelVariant><keyword>{}</keyword><isActive>1</isActive><description>{}</description><height>1</height><length>{}</length><context>{}</context><language>2</language></LabelVariant><application>{}</application></DR_Label>"#,
-        esc_desc, esc_ver, esc_name, c_time, c_time, esc_name, esc_kw, esc_desc, lbl_len, context, esc_app
-    )
+    let spec = LabelSpec {
+        name: name.to_string(),
+        description: description.to_string(),
+        length,
+        context: Some(context),
+        language: Some(2),
+        height: Some(1),
+        keyword: None,
+        variants: Vec::new(),
+        version_id: Some(version_id.to_string()),
+        application: Some(application.to_string()),
+    };
+    generate_label_xml_from_spec(&spec, version_id, application, created_time)
 }
 
 /// Generates standard `<DR_Label>` XML (default `<context>1</context>`).

@@ -16,21 +16,30 @@ use ln_scm::code_intel::{
     search_server_pattern,
 };
 use ln_scm::context::{ActivityDotProject, WorkspaceContext};
-use ln_scm::explorer::{browse_components, clone_component, get_component, inspect_component, sync_reference, sync_reference_with_options};
+use ln_scm::explorer::{
+    browse_components, clone_component, get_component, inspect_component_with_options,
+    sync_reference, sync_reference_with_options, InspectOptions,
+};
 use ln_scm::project::{get_software_project_details, list_software_projects};
 use ln_scm::revision_diff::{
     diff_component, generate_report_on_server, get_component_revision, list_component_revisions,
 };
 use ln_scm::scm_engine::{
-    checkin_activity, checkin_component, checkout_activity, checkout_component,
+    checkin_activity_with_options, checkin_component_with_options, checkout_activity, checkout_component,
+    CheckinOptions,
     is_extension_component, put_component, uncheckout_component,
+};
+use ln_scm::vsc::{
+    vsc_accept_warning, vsc_decline_warning, vsc_get_message_help, vsc_is_enabled, vsc_list,
 };
 
 use crate::commands::{
-    create_single_xml_component, resolve_activity_path, write_generated_tde_file,
+    collect_batch_put_targets, create_single_xml_component, execute_batch_put,
+    resolve_activity_path, validate_and_push_components, write_generated_tde_file,
 };
 use crate::mcp::envelope::{format_mcp_response, make_envelope};
 use crate::mcp::schemas::*;
+use crate::mcp::server::JcaSessionPool;
 
 fn tool_entry<T: schemars::JsonSchema>(name: &str, description: &str) -> Value {
     json!({
@@ -142,6 +151,10 @@ pub fn list_registered_tools() -> Vec<Value> {
             "ln_end_activity",
             "Hard-blocked pre-commit boundary gate. Infor LN Studio human review is required before activity finalization.",
         ),
+        tool_entry::<VscArgs>(
+            "ln_vsc",
+            "Verification of Source Code (VSC) lifecycle suite: Tier 1 check/list/help and Tier 3 confirmation-gated accept/decline.",
+        ),
         tool_entry::<ProjectActivityArgs>(
             "ln_project_activity",
             "Consolidated tool for Software Projects and Activities (project_info, list_activities, new_activity, open_activity, clean_activity, move_components, clean_components).",
@@ -247,9 +260,16 @@ fn parse_mcp_component_refs(val: Option<&Value>) -> Vec<ComponentRef> {
     Vec::new()
 }
 
+async fn maybe_disconnect(client: &HttpClient, is_pooled: bool) {
+    if !is_pooled {
+        let _ = client.disconnect_all().await;
+    }
+}
+
 async fn mcp_resolve_ctx_and_client(
     arguments: &Value,
-) -> Result<(WorkspaceContext, HttpClient), String> {
+    pool: Option<&JcaSessionPool>,
+) -> Result<(WorkspaceContext, HttpClient, bool), String> {
     let ws_str = arg_str(arguments, "workspace").or_else(|| arg_str(arguments, "workspace_dir"));
     let act_str = arg_str(arguments, "activity").or_else(|| arg_str(arguments, "source_activity"));
     let ep_str = arg_str(arguments, "endpoint");
@@ -283,9 +303,43 @@ async fn mcp_resolve_ctx_and_client(
         ctx.endpoint_url = ep.to_string();
     }
 
+    if let Some(p) = pool {
+        if let Some(existing) = p.get_existing(&ctx.workspace_dir, &ctx.endpoint_url).await {
+            if let Some(tok) = tok_str {
+                if !tok.is_empty() && existing.get_access_token() != tok {
+                    existing.set_access_token(tok);
+                }
+            } else if let Ok(fresh) = ctx.build_authenticated_client().await {
+                let fresh_tok = fresh.get_access_token();
+                if !fresh_tok.is_empty() && existing.get_access_token() != fresh_tok {
+                    existing.set_access_token(&fresh_tok);
+                }
+            }
+            ctx.attach_reactive_401_if_configured(&existing, None);
+            existing.set_default_company(&ctx.company);
+            return Ok((ctx, existing, true));
+        }
+
+        let fresh = if let Some(tok) = tok_str {
+            let c = HttpClient::new(&ctx.endpoint_url, tok);
+            c.set_default_company(&ctx.company);
+            ctx.attach_reactive_401_if_configured(&c, None);
+            c
+        } else {
+            ctx.build_authenticated_client()
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        let pooled = p
+            .get_or_insert_with_client(&ctx.workspace_dir, &fresh, &ctx.company)
+            .await;
+        return Ok((ctx, pooled, true));
+    }
+
     let client = if let Some(tok) = tok_str {
         let c = HttpClient::new(&ctx.endpoint_url, tok);
         c.set_default_company(&ctx.company);
+        ctx.attach_reactive_401_if_configured(&c, None);
         c
     } else {
         ctx.build_authenticated_client()
@@ -293,10 +347,18 @@ async fn mcp_resolve_ctx_and_client(
             .map_err(|e| e.to_string())?
     };
 
-    Ok((ctx, client))
+    Ok((ctx, client, false))
 }
 
 pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
+    Box::pin(execute_tool_with_pool(name, arguments, None)).await
+}
+
+pub async fn execute_tool_with_pool(
+    name: &str,
+    arguments: &Value,
+    pool: Option<&JcaSessionPool>,
+) -> Value {
     match name {
         "ln_list_environments" => {
             let _args = match parse_args::<ListEnvironmentsArgs>(name, arguments) {
@@ -357,20 +419,27 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
 
             let ws_arg = trim_opt(&args.workspace);
             let ionapi_arg = trim_opt(&args.ionapi_file);
-            let ws_owned = match crate::commands::resolve_login_token_key(ws_arg, ionapi_arg) {
-                Ok(k) => k,
+            let (ws_owned, discovered_ctx) = match crate::commands::resolve_login_context_with_home(
+                None,
+                ws_arg,
+                ionapi_arg,
+                None,
+            ) {
+                Ok(v) => v,
                 Err(e) => return mcp_err(name, &e.to_string()),
             };
             let ws = ws_owned.as_str();
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            let tok_dir = home.join(".ln_studio").join("tokens");
+            let tok_dir = ln_auth::ln_studio_data_dir().join("tokens");
             let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
-            let ws_override = crate::commands::resolve_ws_override_path(ws_arg);
-            let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
             let cfg_opt = crate::commands::resolve_ionapi_for_login(ws, ionapi_arg, discovered_ctx.as_ref(), None);
-            if ionapi_arg.is_some() {
+            let daemon_ws_dir: Option<PathBuf> = discovered_ctx
+                .as_ref()
+                .map(|c| c.workspace_dir.clone())
+                .or_else(|| crate::commands::resolve_ws_override_path(ws_arg).filter(|p| p.is_dir()));
+            if let Some(ip) = ionapi_arg {
                 if let Some(ref c) = cfg_opt {
                     crate::commands::persist_ionapi_to_home_cloudenv(ws, c, None);
+                    let _ = crate::commands::persist_ionapi_copy(ws, Path::new(ip), None);
                 }
             }
 
@@ -429,6 +498,42 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
 
+            if let Some(raw_tok) = trim_opt(&args.access_token) {
+                let tok = match tok_mgr.ingest_direct_token(
+                    ws,
+                    raw_tok,
+                    trim_opt(&args.refresh_token),
+                    args.expires_in,
+                    cfg_opt.as_ref(),
+                ) {
+                    Ok(t) => t,
+                    Err(e) => return mcp_err(name, &e.to_string()),
+                };
+                if let Some(ref c) = cfg_opt {
+                    crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
+                }
+                if let Some(ref dws) = daemon_ws_dir {
+                    if let Some(p) = pool {
+                        p.update_token_for_workspace(dws, &tok.access_token).await;
+                    }
+                    let _ = ln_daemon::DaemonClient::new(Some(dws))
+                        .update_token(&tok.access_token)
+                        .await;
+                }
+                return mcp_ok(
+                    name,
+                    json!({
+                        "workspace": ws,
+                        "authenticated": true,
+                        "status": "authenticated",
+                        "source": "direct_token",
+                        "expires_in": tok.expires_in,
+                        "expires_at": tok.expires_at,
+                    }),
+                    "Cached direct access token and hot-swapped active sessions",
+                );
+            }
+
             let code_arg = trim_opt(&args.code);
             let redirect_arg = trim_opt(&args.redirect_url);
             if code_arg.is_some() || redirect_arg.is_some() || args.exchange_pending {
@@ -450,10 +555,19 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     Ok(tok) => {
                         let _ = tok_mgr.save_token(ws, tok.clone());
                         tok_mgr.clear_pending_auth_files(ws);
-                        if ionapi_arg.is_some() {
+                        if let Some(ip) = ionapi_arg {
                             crate::commands::persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                            let _ = crate::commands::persist_ionapi_copy(ws, Path::new(ip), None);
                         }
                         crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                        if let Some(ref dws) = daemon_ws_dir {
+                            if let Some(p) = pool {
+                                p.update_token_for_workspace(dws, &tok.access_token).await;
+                            }
+                            let _ = ln_daemon::DaemonClient::new(Some(dws))
+                                .update_token(&tok.access_token)
+                                .await;
+                        }
                         return mcp_ok(
                             name,
                             json!({ "workspace": ws, "authenticated": true, "status": "authenticated", "expires_in": tok.expires_in }),
@@ -464,25 +578,31 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 }
             }
 
-            if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
-                if let Some(ref c) = cfg_opt {
-                    crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
+            match tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
+                Ok(Some(tok)) => {
+                    if let Some(ref c) = cfg_opt {
+                        crate::commands::sync_prefs_after_token(discovered_ctx.as_ref(), ws, c);
+                    }
+                    if let Some(ref dws) = daemon_ws_dir {
+                        if let Some(p) = pool {
+                            p.update_token_for_workspace(dws, &tok.access_token).await;
+                        }
+                        let _ = ln_daemon::DaemonClient::new(Some(dws))
+                            .update_token(&tok.access_token)
+                            .await;
+                    }
+                    return mcp_ok(
+                        name,
+                        json!({ "workspace": ws, "authenticated": true, "status": "valid", "expires_in": tok.expires_in }),
+                        "Authentication valid",
+                    );
                 }
-                return mcp_ok(
-                    name,
-                    json!({ "workspace": ws, "authenticated": true, "status": "valid", "expires_in": tok.expires_in }),
-                    "Authentication valid",
-                );
+                Ok(None) => {}
+                Err(e) => return mcp_err(name, &format!("OAuth2 authentication failed: {e}")),
             }
 
             if let Some(cfg) = cfg_opt {
-                let state = format!(
-                    "ln_{}",
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0)
-                );
+                let state = ln_auth::generate_oauth_state();
                 let auth_url = tok_mgr.build_authorization_url(&cfg, None, Some(&state));
                 let _ = tok_mgr.save_pending_auth_session(ws, &state, ionapi_arg);
                 return mcp_err(
@@ -503,12 +623,17 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            let ws_owned = match trim_opt(&args.workspace) {
-                Some(w) => w.to_string(),
-                None => match WorkspaceContext::discover(None, None) {
-                    Ok(ctx) => ctx.env_name,
-                    Err(e) => return mcp_err(name, &e.to_string()),
-                },
+            let ws_arg = trim_opt(&args.workspace);
+            let discovered_ctx = ws_arg
+                .and_then(|w| crate::commands::resolve_ws_override_path(Some(w)))
+                .and_then(|p| WorkspaceContext::discover(Some(&p), None).ok())
+                .or_else(|| WorkspaceContext::discover(None, None).ok());
+            let ws_owned = if let Some(ref ctx) = discovered_ctx {
+                ctx.env_name.clone()
+            } else if let Some(w) = ws_arg {
+                w.to_string()
+            } else {
+                return mcp_err(name, "Workspace could not be discovered");
             };
             let ws = ws_owned.as_str();
             let ionapi = trim_opt(&args.ionapi_file).unwrap_or("");
@@ -529,28 +654,29 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     Ok(c) => c,
                     Err(e) => return mcp_err(name, &format!("Invalid .ionapi: {e}")),
                 };
-                let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-                let prefs_path = home.join(".ln_studio").join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
-                if let Err(e) = ln_auth::sync_cloudenv_prefs(&prefs_path, ws, &cfg) {
-                    return mcp_err(name, &format!("Failed to sync global prefs: {e}"));
+                crate::commands::persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                if let Err(e) = crate::commands::persist_ionapi_copy(ws, path, None) {
+                    return mcp_err(name, &format!("Failed to persist .ionapi copy: {e}"));
                 }
-                if let Ok(ctx) = WorkspaceContext::discover(Some(Path::new(ws)), None) {
+                if let Some(ref ctx) = discovered_ctx {
                     let conn_prefs = ctx.workspace_dir.join(".metadata/.plugins/org.eclipse.core.runtime/.settings/com.infor.erpln.jca.connectivity.prefs");
                     if conn_prefs.exists() {
-                        let _ = ln_auth::sync_connectivity_prefs(&conn_prefs, ws, &cfg, None);
+                        if let Err(e) = ln_auth::sync_connectivity_prefs(&conn_prefs, ws, &cfg, None) {
+                            return mcp_err(name, &format!("Failed to sync connectivity.prefs: {e}"));
+                        }
                     }
                 }
             }
 
-            match mcp_resolve_ctx_and_client(arguments).await {
-                Ok((ctx, client)) => {
+            match mcp_resolve_ctx_and_client(arguments, pool).await {
+                Ok((ctx, client, is_pooled)) => {
                     let conn_res = client
                         .connect(&ConnectOptions {
                             company: Some(ctx.company.clone()),
                             ..Default::default()
                         })
                         .await;
-                    let _ = client.disconnect_all().await;
+                    maybe_disconnect(&client, is_pooled).await;
                     match conn_res {
                         Ok(r) => mcp_ok(
                             name,
@@ -592,12 +718,12 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 ];
                 return mcp_ok(name, json!({ "projects": projects }), "Found 2 projects");
             }
-            let (_ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (_ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let res = list_software_projects(&client).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(projs) => {
                     let app_filter = trim_opt(&args.application);
@@ -626,13 +752,13 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 let acts = vec![json!({ "activity_id": "task_mcp_01", "project": proj, "status": "open" })];
                 return mcp_ok(name, json!({ "activities": acts }), "Found 1 activity");
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (_, proj_name, _) = resolve_activity_path(&ctx, None, Some(proj).filter(|s| !s.is_empty()));
             let res = list_remote_activities(&client, &proj_name).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(acts) => {
                     let count = acts.len();
@@ -656,7 +782,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 let comps = vec![json!({ "name": "txcmg010", "type": ctype, "package": "tx" })];
                 return mcp_ok(name, json!({ "components": comps }), "Found 1 component");
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -671,7 +797,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let filt = trim_opt(&args.filter).unwrap_or("");
             let pkg: String = filt.chars().take(2).take_while(|c| c.is_ascii_alphabetic()).collect();
             let res = browse_components(&client, &pkg, ctype, filt, &dev_cp, ctx_xml.as_deref()).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(comps) => {
                     let count = comps.len();
@@ -699,7 +825,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Activity created",
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -712,7 +838,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 ..Default::default()
             };
             let res = create_remote_activity(&client, proj, act_id, opts).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(created) => mcp_ok(name, json!(created), "Activity created"),
                 Err(e) => mcp_err(name, &format!("Activity.Create failed: {e}")),
@@ -733,12 +859,12 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Activity cleaned",
                 );
             }
-            let (_ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (_ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let res = clean_remote_activity(&client, proj, act_id, None, false).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(ok) => mcp_ok(
                     name,
@@ -763,7 +889,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Component fetched",
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -775,9 +901,42 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let dd_cache = ctx.workspace_dir.join(".ln_dd_cache.json");
 
             let res = if args.inspect_only {
-                inspect_component(&client, ctype, cname, &dev_cp, Some(&dd_cache), None, None)
-                    .await
-                    .map(|info| json!({ "mode": "inspect", "project": proj_name, "component": info }))
+                let (act_ctx, _) = act_opt
+                    .as_deref()
+                    .map(ln_scm::activity::resolve_activity_context)
+                    .unwrap_or((None, dev_cp.clone()));
+                let mut base_vrc = act_opt
+                    .as_deref()
+                    .and_then(|d| ActivityDotProject::from_activity_dir(d).ok())
+                    .map(|m| m.application_release)
+                    .filter(|s| !s.is_empty());
+                if base_vrc.is_none() && !proj_name.is_empty() {
+                    if let Ok(proj_details) = get_software_project_details(&client, &proj_name, None).await {
+                        let rel = if !proj_details.application_release.trim().is_empty() {
+                            proj_details.application_release
+                        } else {
+                            proj_details.base_vrc
+                        };
+                        if !rel.trim().is_empty() {
+                            base_vrc = Some(rel);
+                        }
+                    }
+                }
+                inspect_component_with_options(
+                    &client,
+                    ctype,
+                    cname,
+                    &dev_cp,
+                    None,
+                    act_ctx.as_deref(),
+                    base_vrc.as_deref(),
+                    InspectOptions {
+                        with_cdf: args.with_cdf,
+                        with_ext: args.with_ext,
+                    },
+                )
+                .await
+                .map(|info| json!({ "mode": "inspect", "project": proj_name, "component": info }))
             } else if args.reference_only {
                 sync_reference(&client, ctype, cname, &ctx.workspace_dir, Some(&dd_cache), &dev_cp)
                     .await
@@ -791,7 +950,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     .await
                     .map(|saved| json!({ "mode": "get", "type": ctype, "name": cname, "saved_path": saved }))
             };
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, "Component fetched"),
                 Err(e) => mcp_err(name, &format!("ln_get_component failed: {e}")),
@@ -812,7 +971,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Reference component synchronized",
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -822,7 +981,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 .unwrap_or_else(|| ctx.workspace_dir.clone());
             let dd_cache = trim_opt(&args.dd_cache_path).map(PathBuf::from);
             let res = sync_reference_with_options(&client, ctype, cname, &ws_root, dd_cache.as_deref(), &dev_cp, args.with_domains).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(sr) => mcp_ok(name, json!(sr), "Reference component synchronized"),
                 Err(e) => mcp_err(name, &format!("ln_sync_reference failed: {e}")),
@@ -853,14 +1012,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = checkout_component(&client, ctype, cname, &dir, &proj_name, trim_opt(&args.comment), Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            let res = checkout_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(co) => mcp_ok(
                     name,
@@ -886,14 +1045,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = uncheckout_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "uncheckout": true, "receipt": receipt }), "Component check-out reverted"),
                 Err(e) => mcp_err(name, &format!("uncheckout_component failed: {e}")),
@@ -905,8 +1064,60 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            let ctype = args.comp_type.trim();
-            let cname = args.name.trim();
+            let act_str = args.activity.trim();
+            if args.all_created || args.all_dirty {
+                if args.mock {
+                    return mcp_ok(
+                        name,
+                        json!({
+                            "put": true,
+                            "all_created": args.all_created,
+                            "all_dirty": args.all_dirty,
+                            "put_count": 0,
+                            "receipts": [],
+                            "skipped_extensions": []
+                        }),
+                        "Batch components uploaded (mock)",
+                    );
+                }
+                let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
+                    Ok(v) => v,
+                    Err(e) => return mcp_err(name, &e),
+                };
+                let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
+                let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
+                let targets = match collect_batch_put_targets(&dir, args.all_created, args.all_dirty) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        maybe_disconnect(&client, is_pooled).await;
+                        return mcp_err(name, &format!("ln_put_component target discovery failed: {e}"));
+                    }
+                };
+                let res = execute_batch_put(&client, &dir, &proj_name, &dev_cp, &targets).await;
+                maybe_disconnect(&client, is_pooled).await;
+                return match res {
+                    Ok((receipts, skipped_extensions)) => mcp_ok(
+                        name,
+                        json!({
+                            "put": true,
+                            "put_count": receipts.len(),
+                            "receipts": receipts,
+                            "skipped_extensions": skipped_extensions
+                        }),
+                        &format!("Put {} component(s) in dependency order (CheckedOut preserved)", receipts.len()),
+                    ),
+                    Err(e) => mcp_err(name, &format!("ln_put_component batch failed: {e}")),
+                };
+            }
+
+            let ctype = match trim_opt(&args.comp_type) {
+                Some(s) => s,
+                None => return mcp_err(name, "Missing 'type' (or pass all_created / all_dirty)"),
+            };
+            let cname = match trim_opt(&args.name) {
+                Some(s) => s,
+                None => return mcp_err(name, "Missing 'name' (or pass all_created / all_dirty)"),
+            };
             if ctype.eq_ignore_ascii_case("extension") || is_extension_component(cname) {
                 return mcp_err(
                     name,
@@ -920,15 +1131,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     "Component uploaded (CheckedOut preserved)",
                 );
             }
-            let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = put_component(&client, ctype, cname, &dir, &proj_name, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "put": true, "receipt": receipt }), "Component uploaded (CheckedOut preserved)"),
                 Err(e) => mcp_err(name, &format!("put_component failed: {e}")),
@@ -951,14 +1161,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = compile_component(&client, ctype, cname, &proj_name, Some(&dir), is_co).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(cr) => {
                     if cr.success {
@@ -1012,7 +1222,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 args.source_code.clone()
             };
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1027,11 +1237,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 vsc: args.vsc,
                 audit: args.audit,
                 online_precheck: args.online_precheck,
+                no_cache: args.no_cache,
+                check_tiv: args.check_tiv,
+                check_permissions: args.check_permissions,
                 no_dependents: args.no_dependents,
                 force: args.force,
             };
             let res = save_component(&client, &dir, &proj_name, &opts).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(sr) => {
                     let msg = sr.message.clone();
@@ -1070,14 +1283,27 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = checkin_component(&client, ctype, cname, &dir, &proj_name, comment, None, Some(&dev_cp)).await;
-            let _ = client.disconnect_all().await;
+            let res = checkin_component_with_options(
+                &client,
+                ctype,
+                cname,
+                &dir,
+                &proj_name,
+                comment,
+                None,
+                Some(&dev_cp),
+                CheckinOptions {
+                    check_vsc: args.check_vsc.unwrap_or(false),
+                },
+            )
+            .await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(receipt) => mcp_ok(name, json!({ "checkin": true, "receipt": receipt }), "Component checked in successfully"),
                 Err(e) => mcp_err(name, &format!("checkin_component failed: {e}")),
@@ -1093,14 +1319,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 return mcp_ok(name, json!({ "checked_out_count": 1 }), "Activity components checked out");
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = checkout_activity(&client, &dir, &proj_name, None, Some(&dev_cp), None).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(batch) => mcp_ok(name, json!(batch), "Activity components checked out"),
                 Err(e) => mcp_err(name, &format!("checkout_activity failed: {e}")),
@@ -1121,14 +1347,26 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             } else {
                 args.comment.trim()
             };
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
-            let res = checkin_activity(&client, &dir, &proj_name, comment, None, Some(&dev_cp), None).await;
-            let _ = client.disconnect_all().await;
+            let res = checkin_activity_with_options(
+                &client,
+                &dir,
+                &proj_name,
+                comment,
+                None,
+                Some(&dev_cp),
+                None,
+                CheckinOptions {
+                    check_vsc: args.check_vsc.unwrap_or(false),
+                },
+            )
+            .await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(batch) => mcp_ok(name, json!(batch), "Activity components checked in"),
                 Err(e) => mcp_err(name, &format!("checkin_activity failed: {e}")),
@@ -1143,24 +1381,76 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let ctype = args.comp_type.trim();
             let code = args.code.trim();
             let desc = trim_opt(&args.description).unwrap_or(code);
-            let act_path = PathBuf::from(args.activity.trim());
+            let act_str = args.activity.trim();
+            let act_path = PathBuf::from(act_str);
             let spec_val = args.spec.map(Value::Object);
 
-            match create_single_xml_component(&act_path, ctype, code, desc, spec_val.as_ref(), args.dry_run) {
-                Ok((full, rel, xml)) => mcp_ok(
+            if args.push && !args.dry_run && (ctype.eq_ignore_ascii_case("extension") || is_extension_component(code)) {
+                return mcp_err(
                     name,
-                    json!({
-                        "type": ctype,
-                        "code": code,
-                        "relative_path": rel,
-                        "file": full.to_string_lossy(),
-                        "dry_run": args.dry_run,
-                        "bytes": xml.len()
-                    }),
-                    &format!("Component {}:{} created ({})", ctype, code, rel),
-                ),
-                Err(e) => mcp_err(name, &format!("ln_create_component failed: {e}")),
+                    "ReadOnlyComponentError: Extension Modeler component is Read-Only Get per ADR 0006. SCM Put is blocked.",
+                );
             }
+
+            let (full, rel, xml) = match create_single_xml_component(&act_path, ctype, code, desc, spec_val.as_ref(), args.dry_run) {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &format!("ln_create_component failed: {e}")),
+            };
+
+            if args.push && !args.dry_run {
+                let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
+                    Ok(v) => v,
+                    Err(e) => return mcp_err(name, &e),
+                };
+                let (act_opt, proj_name, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
+                let dir = act_opt.unwrap_or_else(|| act_path.clone());
+                let norm_type = match ctype.to_lowercase().as_str() {
+                    "bod" | "bus" => "businessobject".to_string(),
+                    other => other.to_string(),
+                };
+                let push_res = validate_and_push_components(
+                    None,
+                    false,
+                    Some((&client, &proj_name, &dev_cp)),
+                    &dir,
+                    vec![(norm_type, code.to_string(), full.clone())],
+                    false,
+                )
+                .await;
+                maybe_disconnect(&client, is_pooled).await;
+                return match push_res {
+                    Ok((receipts, skipped)) => mcp_ok(
+                        name,
+                        json!({
+                            "type": ctype,
+                            "code": code,
+                            "relative_path": rel,
+                            "file": full.to_string_lossy(),
+                            "dry_run": args.dry_run,
+                            "pushed": true,
+                            "receipts": receipts,
+                            "skipped_extensions": skipped,
+                            "bytes": xml.len()
+                        }),
+                        &format!("Component {}:{} created and pushed ({})", ctype, code, rel),
+                    ),
+                    Err(e) => mcp_err(name, &format!("ln_create_component push failed: {e}")),
+                };
+            }
+
+            mcp_ok(
+                name,
+                json!({
+                    "type": ctype,
+                    "code": code,
+                    "relative_path": rel,
+                    "file": full.to_string_lossy(),
+                    "dry_run": args.dry_run,
+                    "pushed": false,
+                    "bytes": xml.len()
+                }),
+                &format!("Component {}:{} created ({})", ctype, code, rel),
+            )
         }
 
         "ln_clone_component" => {
@@ -1183,7 +1473,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let act_str = args.activity.trim();
             let act_path = PathBuf::from(act_str);
-            if let Ok((ctx, client)) = mcp_resolve_ctx_and_client(arguments).await {
+            if let Ok((ctx, client, is_pooled)) = mcp_resolve_ctx_and_client(arguments, pool).await {
                 let (act_opt, _, dev_cp) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
                 let dir = act_opt.unwrap_or(act_path);
                 let label_uuid = ActivityDotProject::from_activity_dir(&dir)
@@ -1191,7 +1481,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     .map(|m| m.label)
                     .filter(|s| !s.is_empty());
                 let res = clone_component(&client, st, sn, tn, &dir, true, &dev_cp, label_uuid.as_deref()).await;
-                let _ = client.disconnect_all().await;
+                maybe_disconnect(&client, is_pooled).await;
                 match res {
                     Ok(saved) => mcp_ok(
                         name,
@@ -1245,12 +1535,25 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let mut validator = ln_model::validator::ActivityValidator::new(act_path.to_path_buf(), args.strict, fix);
             if !args.filter.is_empty() || !files.is_empty() {
-                validator.set_scope(args.filter, files);
+                validator.set_scope(args.filter.clone(), files.clone());
             }
             if args.online {
-                if let Ok((_ctx, client)) = mcp_resolve_ctx_and_client(arguments).await {
-                    crate::commands::probe_online_catalog(&client, act_path, &mut validator).await;
-                    let _ = client.disconnect_all().await;
+                if let Ok((ctx, client, is_pooled)) = mcp_resolve_ctx_and_client(arguments, pool).await {
+                    crate::commands::probe_online_catalog_with_options(
+                        &client,
+                        act_path,
+                        &mut validator,
+                        ln_scm::introspection::OnlineValidationOptions {
+                            cache_dir: Some(ctx.workspace_dir.clone()),
+                            no_cache: args.no_cache,
+                            check_tiv: args.check_tiv,
+                            check_permissions: args.check_permissions,
+                            filter_patterns: args.filter,
+                            target_files: files,
+                        },
+                    )
+                    .await;
+                    maybe_disconnect(&client, is_pooled).await;
                 }
             }
             validator.run();
@@ -1304,16 +1607,23 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let act_str = args.activity.trim();
             let comment = trim_opt(&args.comment).unwrap_or("Deploy test via skill-ln MCP");
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = deploy_test(&client, ctype, cname, &dir, &proj_name, comment, mode, args.dry_run, args.no_checkin).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
-                Ok(dep) => mcp_ok(name, json!(dep), "Deployment pipeline completed"),
+                Ok(dep) => {
+                    if dep.success {
+                        mcp_ok(name, json!(dep), "Deployment pipeline completed")
+                    } else {
+                        let msg = dep.message.clone();
+                        format_mcp_response(make_envelope(name, json!(dep), &msg, "error"), true)
+                    }
+                }
                 Err(e) => mcp_err(name, &format!("deploy_test failed: {e}")),
             }
         }
@@ -1331,14 +1641,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = prepare_end_activity(&client, &dir, &proj_name, args.skip_vsc).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(prep) => mcp_ok(name, json!(prep), "Activity ready for end-activity handoff"),
                 Err(e) => mcp_err(name, &format!("prepare_end_activity failed: {e}")),
@@ -1358,14 +1668,14 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 );
             }
             let act_str = args.activity.trim();
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
             let (act_opt, proj_name, _) = resolve_activity_path(&ctx, Some(act_str), trim_opt(&args.project));
             let dir = act_opt.unwrap_or_else(|| PathBuf::from(act_str));
             let res = ln_scm::build::sync_activity(&client, &dir, &proj_name).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(sync_res) => mcp_ok(
                     name,
@@ -1373,6 +1683,91 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     &format!("Synced activity '{}' (refreshed={}, skipped={})", sync_res.activity, sync_res.refreshed_count, sync_res.skipped_count),
                 ),
                 Err(e) => mcp_err(name, &format!("sync_activity failed: {e}")),
+            }
+        }
+
+        "ln_vsc" => {
+            let args = match parse_args::<VscArgs>(name, arguments) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let action = args.action.as_str();
+            if matches!(args.action, VscAction::Accept | VscAction::Decline) && !args.confirm {
+                return mcp_err(
+                    name,
+                    &format!(
+                        "[SAFETY_GATE_TIER3] ln_vsc action '{}' is a Tier 3 server mutation; pass confirm=true to proceed.",
+                        action
+                    ),
+                );
+            }
+            if args.mock {
+                let data = match args.action {
+                    VscAction::Check => json!({ "action": action, "enabled": true }),
+                    VscAction::List => json!({ "action": action, "count": 0, "warnings": [] }),
+                    VscAction::Help => json!({ "action": action, "message_id": trim_opt(&args.message_id).unwrap_or("VSC0001"), "help_text": "Mock VSC message help" }),
+                    VscAction::Accept => json!({ "action": action, "warning_id": trim_opt(&args.warning_id).unwrap_or("W1"), "reason": trim_opt(&args.reason).unwrap_or(""), "success": true }),
+                    VscAction::Decline => json!({ "action": action, "warning_id": trim_opt(&args.warning_id).unwrap_or("W1"), "success": true }),
+                };
+                return mcp_ok(name, data, &format!("VSC action '{}' completed (mock)", action));
+            }
+
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
+                Ok(v) => v,
+                Err(e) => return mcp_err(name, &e),
+            };
+            let (act_opt, proj_name, _) = resolve_activity_path(
+                &ctx,
+                trim_opt(&args.activity),
+                trim_opt(&args.project),
+            );
+            let act_ref = act_opt.as_deref();
+
+            let res: Result<(Value, String), String> = match args.action {
+                VscAction::Check => vsc_is_enabled(&client, &proj_name, act_ref)
+                    .await
+                    .map(|s| (json!({ "action": action, "enabled": s.enabled, "raw_xml": s.raw_xml }), format!("VSC enabled={}", s.enabled)))
+                    .map_err(|e| e.to_string()),
+                VscAction::List => vsc_list(
+                    &client,
+                    trim_opt(&args.comp_type),
+                    trim_opt(&args.name),
+                    &proj_name,
+                    act_ref,
+                )
+                .await
+                .map(|items| {
+                    let count = items.len();
+                    (json!({ "action": action, "count": count, "warnings": items }), format!("Listed {count} VSC warning(s)"))
+                })
+                .map_err(|e| e.to_string()),
+                VscAction::Help => {
+                    let mid = trim_opt(&args.message_id).unwrap_or("");
+                    vsc_get_message_help(&client, mid, &proj_name, act_ref)
+                        .await
+                        .map(|h| (json!({ "action": action, "message_id": h.message_id, "help_text": h.help_text, "raw_xml": h.raw_xml }), format!("Retrieved help for {}", h.message_id)))
+                        .map_err(|e| e.to_string())
+                }
+                VscAction::Accept => {
+                    let wid = trim_opt(&args.warning_id).unwrap_or("");
+                    let rsn = trim_opt(&args.reason).unwrap_or("");
+                    vsc_accept_warning(&client, wid, rsn, args.confirm, &proj_name, act_ref)
+                        .await
+                        .map(|r| (json!(r), format!("Accepted VSC warning {}", r.warning_id)))
+                        .map_err(|e| e.to_string())
+                }
+                VscAction::Decline => {
+                    let wid = trim_opt(&args.warning_id).unwrap_or("");
+                    vsc_decline_warning(&client, wid, trim_opt(&args.reason), args.confirm, &proj_name, act_ref)
+                        .await
+                        .map(|r| (json!(r), format!("Declined VSC warning {}", r.warning_id)))
+                        .map_err(|e| e.to_string())
+                }
+            };
+            maybe_disconnect(&client, is_pooled).await;
+            match res {
+                Ok((data, msg)) => mcp_ok(name, data, &msg),
+                Err(e) => mcp_err(name, &format!("ln_vsc {} failed: {e}", action)),
             }
         }
 
@@ -1401,7 +1796,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     &format!("Project activity action '{}' completed", action),
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1471,7 +1866,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 }
             };
 
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, &format!("Project activity action '{}' completed", action)),
                 Err(e) => mcp_err(name, &e),
@@ -1491,7 +1886,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     &format!("Code intelligence action '{}' completed", action),
                 );
             }
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1571,7 +1966,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                     .map_err(|e| e.to_string())
                 }
             };
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, &format!("Code intelligence action '{}' completed", action)),
                 Err(e) => mcp_err(name, &e),
@@ -1594,7 +1989,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             let ct = args.comp_type.trim();
             let cn = args.comp_name.trim();
             let vid = trim_opt(&args.version_id).unwrap_or("B61O_a_ext");
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1624,7 +2019,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                         .map_err(|e| e.to_string())
                 }
             };
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(data) => mcp_ok(name, data, &format!("Version diff action '{}' completed", action)),
                 Err(e) => mcp_err(name, &e),
@@ -1650,7 +2045,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
             }
             let src = args.source_code.trim();
             let flags = trim_opt(&args.flags).unwrap_or("");
-            let (ctx, client) = match mcp_resolve_ctx_and_client(arguments).await {
+            let (ctx, client, is_pooled) = match mcp_resolve_ctx_and_client(arguments, pool).await {
                 Ok(v) => v,
                 Err(e) => return mcp_err(name, &e),
             };
@@ -1660,7 +2055,7 @@ pub async fn execute_tool(name: &str, arguments: &Value) -> Value {
                 trim_opt(&args.project),
             );
             let res = compile_source_adhoc(&client, pkg, src, flags, &proj_name, act_opt.as_deref()).await;
-            let _ = client.disconnect_all().await;
+            maybe_disconnect(&client, is_pooled).await;
             match res {
                 Ok(c) => {
                     if c.success {

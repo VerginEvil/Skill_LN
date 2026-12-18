@@ -76,3 +76,58 @@ fn test_debug_redacts_secrets() {
     assert!(!debug_repr.contains("SUPER_SECRET_SA_KEY"));
     assert!(debug_repr.contains("[REDACTED]"));
 }
+
+#[test]
+fn test_ionapi_rejects_missing_required_fields_and_empty_saak_sask() {
+    // Missing each required field: ti, ci, iu, pu
+    for (label, json) in [
+        (
+            "missing_ti",
+            r#"{"ci":"c","cs":"s","iu":"https://gw.example.com","pu":"https://sso.example.com"}"#,
+        ),
+        (
+            "empty_ti",
+            r#"{"ti":"  ","ci":"c","cs":"s","iu":"https://gw.example.com","pu":"https://sso.example.com"}"#,
+        ),
+        (
+            "missing_ci",
+            r#"{"ti":"T","cs":"s","iu":"https://gw.example.com","pu":"https://sso.example.com"}"#,
+        ),
+        (
+            "missing_iu",
+            r#"{"ti":"T","ci":"c","cs":"s","pu":"https://sso.example.com"}"#,
+        ),
+        (
+            "missing_pu",
+            r#"{"ti":"T","ci":"c","cs":"s","iu":"https://gw.example.com"}"#,
+        ),
+        (
+            "empty_saak",
+            r#"{"ti":"T","ci":"c","cs":"s","iu":"https://gw.example.com","pu":"https://sso.example.com","saak":"","sask":"secret"}"#,
+        ),
+        (
+            "whitespace_sask",
+            r#"{"ti":"T","ci":"c","cs":"s","iu":"https://gw.example.com","pu":"https://sso.example.com","saak":"key","sask":"   "}"#,
+        ),
+    ] {
+        let err = IonapiConfig::from_str(json)
+            .expect_err(&format!("Expected {label} to be rejected"));
+        let msg = err.to_string();
+        assert!(
+            msg.contains("Invalid .ionapi format"),
+            "Expected InvalidFormat error for {label}, got: {msg}"
+        );
+    }
+
+    // Manually constructed IonapiConfig with empty saak/sask must report has_service_account() == false
+    let mut cfg = IonapiConfig::from_str(
+        r#"{"ti":"T","ci":"c","cs":"s","iu":"https://gw.example.com","pu":"https://sso.example.com"}"#,
+    )
+    .unwrap();
+    cfg.saak = Some("".to_string());
+    cfg.sask = Some("secret".to_string());
+    assert!(!cfg.has_service_account());
+    cfg.saak = Some("key".to_string());
+    cfg.sask = Some("  ".to_string());
+    assert!(!cfg.has_service_account());
+}

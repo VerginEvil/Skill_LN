@@ -316,8 +316,10 @@ pub async fn open_remote_activity(
             modified_components = comps;
             if sync_modified && workspace_path.is_some() {
                 let act_dir = PathBuf::from(act_dir_path.as_ref().unwrap());
+                let admin_path = act_dir.join(".admin");
+                let prev_admin = AdminFile::load_from_path(&admin_path).ok();
                 for c in &modified_components {
-                    let _ = crate::explorer::get_component(
+                    if let Ok(saved_path) = crate::explorer::get_component(
                         client,
                         &c.comp_type,
                         &c.name,
@@ -328,7 +330,63 @@ pub async fn open_remote_activity(
                         Some(&label_uuid),
                         Some(&base_vrc),
                         None,
-                    ).await;
+                    )
+                    .await
+                    {
+                        if !crate::scm_engine::is_extension_component(&c.name)
+                            && !c.comp_type.eq_ignore_ascii_case("extension")
+                            && !crate::scm_engine::is_file_readonly(&saved_path)
+                        {
+                            let rel = saved_path
+                                .strip_prefix(&act_dir)
+                                .unwrap_or(&saved_path)
+                                .to_string_lossy()
+                                .replace('\\', "/");
+                            let norm_rel = ln_eclipse_compat::admin::normalize_admin_path(&rel);
+                            let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
+                            admin.after_checkout(&norm_rel);
+                            if let Some(prev_entry) = prev_admin.as_ref().and_then(|pa| pa.get(&norm_rel)) {
+                                if let Some(entry) = admin.get_mut(&norm_rel) {
+                                    entry.is_created = prev_entry.is_created;
+                                    entry.is_dirty = prev_entry.is_dirty;
+                                    entry.is_ever_checked_in = prev_entry.is_ever_checked_in;
+                                }
+                            }
+                            let _ = admin.save_to_path(&admin_path);
+                        }
+                    }
+                }
+            } else if workspace_path.is_some() {
+                let act_dir = PathBuf::from(act_dir_path.as_ref().unwrap());
+                let admin_path = act_dir.join(".admin");
+                if let Ok(mut admin) = AdminFile::load_from_path(&admin_path) {
+                    let mut changed = false;
+                    for c in &modified_components {
+                        if crate::scm_engine::is_extension_component(&c.name)
+                            || c.comp_type.eq_ignore_ascii_case("extension")
+                        {
+                            continue;
+                        }
+                        if let Some(existing) = find_component_file(&act_dir, &c.name, &c.comp_type) {
+                            if !crate::scm_engine::is_file_readonly(&existing) {
+                                let rel = existing
+                                    .strip_prefix(&act_dir)
+                                    .unwrap_or(&existing)
+                                    .to_string_lossy()
+                                    .replace('\\', "/");
+                                let norm_rel = ln_eclipse_compat::admin::normalize_admin_path(&rel);
+                                if let Some(entry) = admin.get_mut(&norm_rel) {
+                                    if !entry.is_checked_out {
+                                        entry.is_checked_out = true;
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if changed {
+                        let _ = admin.save_to_path(&admin_path);
+                    }
                 }
             }
         }
@@ -441,8 +499,7 @@ pub async fn clean_remote_activity(
     };
 
     let resp_xml = mgr.execute(&params).await?;
-    let lower = resp_xml.to_ascii_lowercase();
-    Ok(lower.contains("success") || lower.contains("ok") || resp_xml.contains("<Success/>"))
+    Ok(crate::xml_tree::extract_xml_fault(&resp_xml).is_none())
 }
 
 /// Initialises a local Eclipse LN Studio activity project folder:
@@ -576,8 +633,18 @@ pub async fn move_activity_components(
     };
 
     let resp_xml = mgr.execute(&params).await?;
+    let success = crate::xml_tree::extract_xml_fault(&resp_xml).is_none();
 
-    // Update local filesystem and .admin files
+    if !success {
+        return Ok(MoveComponentsResult {
+            success: false,
+            moved_components: 0,
+            target_task: target_task_name.to_string(),
+            raw_response: resp_xml,
+        });
+    }
+
+    // Update local filesystem and .admin files only after server accepted the move
     let mut moved_count = 0;
     let mut src_admin = AdminFile::load_from_path(&source_activity_dir.join(".admin")).unwrap_or_default();
     let mut tgt_admin = target_activity_dir.and_then(|d| AdminFile::load_from_path(&d.join(".admin")).ok());
@@ -609,9 +676,6 @@ pub async fn move_activity_components(
     if let (Some(tgt_dir), Some(ta)) = (target_activity_dir, tgt_admin) {
         let _ = ta.save_to_path(&tgt_dir.join(".admin"));
     }
-
-    let lower = resp_xml.to_ascii_lowercase();
-    let success = !lower.contains("error") || lower.contains("ok");
 
     Ok(MoveComponentsResult {
         success,
@@ -657,6 +721,15 @@ pub async fn clean_activity_components(
     };
 
     let resp_xml = mgr.execute(&params).await?;
+    let success = crate::xml_tree::extract_xml_fault(&resp_xml).is_none();
+
+    if !success {
+        return Ok(CleanComponentsResult {
+            success: false,
+            cleaned_components: 0,
+            raw_response: resp_xml,
+        });
+    }
 
     let mut cleaned_count = 0;
     let mut admin_file = AdminFile::load_from_path(&activity_dir.join(".admin")).unwrap_or_default();
@@ -674,9 +747,6 @@ pub async fn clean_activity_components(
 
     let _ = admin_file.save_to_path(&activity_dir.join(".admin"));
 
-    let lower = resp_xml.to_ascii_lowercase();
-    let success = !lower.contains("error") || lower.contains("ok");
-
     Ok(CleanComponentsResult {
         success,
         cleaned_components: cleaned_count,
@@ -684,30 +754,34 @@ pub async fn clean_activity_components(
     })
 }
 
-/// Resolves the Activity `<ActivityID>` XML envelope and effective connection point from `.settings/properties.index`.
+/// Resolves the Activity `<ActivityID>` XML envelope and effective connection point by routing
+/// through `resolve_activity_scm_metadata` (Eclipse binary `PropertyBucket` -> `.settings/properties.index` -> folder name).
 pub fn resolve_activity_context(activity_dir: &Path) -> (Option<String>, String) {
-    let settings_file = activity_dir.join(".settings").join("properties.index");
-    if settings_file.exists() {
-        if let Ok(content) = std::fs::read_to_string(&settings_file) {
-            let mut uuid = String::new();
-            let mut cp = String::new();
-            for line in content.lines() {
-                if let Some(val) = line.strip_prefix("activityUUID=") {
-                    uuid = val.trim().to_string();
-                } else if let Some(val) = line.strip_prefix("connectionPoint=") {
-                    cp = val.trim().to_string();
-                }
-            }
-            let ctx = if !uuid.is_empty() {
-                Some(format!("<ActivityID><activityUUID>{uuid}</activityUUID></ActivityID>"))
-            } else {
-                None
-            };
-            let eff_cp = if !cp.is_empty() { cp } else { "ProjectServer".to_string() };
-            return (ctx, eff_cp);
-        }
-    }
-    (None, "ProjectServer".to_string())
+    let (meta, has_explicit_source) =
+        crate::scm_engine::resolve_activity_scm_metadata_with_source(activity_dir);
+    let eff_cp = if !meta.task_context.is_empty() {
+        meta.task_context.clone()
+    } else if !meta.development_time_repository_address.is_empty() {
+        meta.development_time_repository_address.clone()
+    } else {
+        "ProjectServer".to_string()
+    };
+
+    let ctx = if has_explicit_source && !meta.label_uuid.is_empty() {
+        let doc = (!meta.task_documentation.is_empty()).then_some(meta.task_documentation.as_str());
+        Some(crate::scm_engine::build_activity_context_xml(
+            &meta.task_name,
+            &meta.base_vrc,
+            &eff_cp,
+            Some(&meta.label_uuid),
+            &meta.task_description,
+            doc,
+        ))
+    } else {
+        None
+    };
+
+    (ctx, eff_cp)
 }
 
 /// Helper to locate a component file on disk inside an activity directory.

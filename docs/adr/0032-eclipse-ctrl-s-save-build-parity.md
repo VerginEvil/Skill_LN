@@ -7,7 +7,7 @@
 ## Context
 
 In Eclipse Infor LN Studio (10.8 Build 0640), pressing `Ctrl+S` on a checked-out standard component executes an immediate, isolated save-and-compile feedback loop (`IncrementalProjectBuilderBIC` + `AppsBseRuntime` + `BuildResult` + `TDEProperties`):
-1. Local structural validation runs before upload, and `<editorSaveBatchNr>` is stamped/incremented in the Single-Line TDE XML (`DR_Module.setCMSaveBatchNr` is a no-op and `<cmSaveBatchNr>` is never emitted).
+1. Local structural validation runs before upload, and `<editorSaveBatchNr>` is stamped/incremented in the Single-Line TDE XML (`DR_Module.setCMSaveBatchNr` is a no-op and `<cmSaveBatchNr>` is never emitted — *forward note: see [ADR 0034](0034-autonomous-ln-studio-loop-and-build-0640-parity.md) for the Build 0640 refinement where `DR_Controller` and `DR_Table` sync `<cmSaveBatchNr>` from `<editorSaveBatchNr>` after `Put`*).
 2. `DR_*.Put` uploads the edited TDE XML to the user's Activity workarea (e.g., Activity VRC `0016`) via the `<project>_dev` connection point while preserving `CheckedOut` status so the committed Project VRC (`ext`) and other developers remain untouched until manual `End Activity`.
 3. Compilable types (`library`, `report`, `session`, `menu`, and `table` with non-empty DAL source) invoke `DR_*.Compile` in `SHOW` mode (`1`) over `<project>_dev`; metadata-only types (`domain`, `label`, `message`, `question`, `function`, `additional`, `businessobject`, and DAL-less `table`) validate via `DR_*.Put`.
 4. Compiling a `report` (`.rpt`) extracts `<Source><expression>` into a read-only Report Debug Script (`.rptdsrc`) and clears stale markers on the base `.rpt`; saving a `function` (`.fnc`) recompiles dependent compilable components in the activity.
@@ -28,7 +28,7 @@ Previously, `skill-ln` lacked a unified `save` command, `skill-ln build` compile
    - Never invoke `CheckIn`, `ConvertToRuntime`, `CreateTables`, or `End Activity` inside `save`.
 
 3. **Eclipse Workbench Coexistence (`<editorSaveBatchNr>`, `.admin`, Lock-Safe `.markers`)**:
-   - Maintain `<editorSaveBatchNr>` in Single-Line TDE XML via `increment_editor_save_batch_nr` without emitting `<cmSaveBatchNr>`.
+   - Maintain `<editorSaveBatchNr>` in Single-Line TDE XML via `increment_editor_save_batch_nr` without emitting `<cmSaveBatchNr>` (*refined in [ADR 0034](0034-autonomous-ln-studio-loop-and-build-0640-parity.md): after `Put`, `DR_Controller` and `DR_Table` sync `<cmSaveBatchNr>` from `<editorSaveBatchNr>` per Build 0640 `CMStudio.copyToCMStore`, while the remaining 10 types keep it omitted*).
    - Update `.admin` via `after_put` (`isDirty=false`, `isCheckedOut=true`), and `m_isVSCHappy` when `--vsc` runs.
    - Probe `<workspace>/.metadata/.lock` via `is_workspace_locked` before mutating `.markers`: replace `com.infor.ln.studio.common.core.problem` markers when unlocked, or skip cleanly with `markers_synced: false` when Eclipse holds the lock.
 

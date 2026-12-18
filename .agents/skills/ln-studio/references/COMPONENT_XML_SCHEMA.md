@@ -1,48 +1,55 @@
 # Infor LN Studio Component XML Schema Reference
 
-This reference documents the official XML schema structures required by **Infor LN Studio 10.8** (April 2026 tree) for software components across all managed extensions:
-- Tables (`.tbl`)
-- Domains (`.dmn`)
-- Labels (`.lbl`)
-- Sessions (`.ses` / `<DR_Controller>`)
-- Libraries (`.lib` — DLL, Session Extensions `ess`, Table Extensions `est`)
-- Menus (`.mnu`)
-- Reports (`.rpt`, `.rptdsrc`)
+This reference documents the **Infor LN Studio 10.8 Build 0640** (`tde_schema_0640.json`) Single-Line TDE XML structures across all 12 managed component archetypes (plus `chart` `.cha` -> `<DR_Chart>` BDE registration):
+1. Tables (`.tbl` -> `<DR_Table>`)
+2. Domains (`.dmn` -> `<DR_Domain>`)
+3. Labels (`.lbl` -> `<DR_Label>`)
+4. Sessions (`.ses` -> `<DR_Controller>`)
+5. Libraries & Extensions (`.lib` -> `<DR_Module>`)
+6. Menus (`.mnu` -> `<DR_Menu>`)
+7. Reports (`.rpt`, `.rptdsrc` -> `<DR_Report>`)
+8. Messages (`.msg` -> `<DR_Message>`)
+9. Questions (`.qst`, `.que` -> `<DR_Question>`)
+10. Include Functions (`.fnc`, `.fun` -> `<DR_Module>` `<type>function</type>`)
+11. Additional Files (`.add` -> `<DR_AdditionalFile>`)
+12. Business Objects (`.bus` -> `<DR_BusinessObject>`)
+
+> **Global XML Envelope Rules (`tde_schema_0640.json`):**
+> - Every file begins with `<?xml version="1.0" encoding="UTF-8" standalone="no"?>` followed by a **bare** `<DR_*>` root element (no synthetic `xmlns` attributes).
+> - All 12 generators escape `&`, `<`, `>`, `"`, `'` in text nodes and wrap multi-line scripts in `<expression>` (or CDATA), serialized on disk with zero inter-tag newlines outside `<![CDATA[...]]>`, `<expression>`, `<content>`, and `<documentation>`.
+> - `save-component` / `build` increments `<editorSaveBatchNr>`; `Put` synchronizes `<cmSaveBatchNr>` from `<editorSaveBatchNr>` strictly for `session` (`DR_Controller`) and `table` (`DR_Table`).
 
 ---
 
 ## 1. Table Schema (`.tbl`)
 
-Root element is `<DR_Table>`. Note the Workbench column label convention: `<package><table_code>.<column>` (e.g. `txtxcmg010.user` for package `tx` and table `txcmg010`).
+Root element is bare `<DR_Table>`. Supports `<IndexColumn><column>`, `<TableRelationship>` (with `<companyField>`), `<Column>` (`<additionalInstructions>columnDepth:...</additionalInstructions>`, `<ColumnRelationship>` for `combined` columns, `<isPrimaryKey>`, `<isUnique>`, `<isMandatory>`, `<isNullable>`), and optional `<DR_Module>` (`has_dal: false` omits DAL).
+
+*(Pretty-printed below for readability; serialize on disk as single-line XML.)*
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Table xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_Table>
   <description>Billing Batch Header</description>
   <versionID>B61O_a_ext</versionID>
   <type>table</type>
   <name>txcmg011</name>
   <Version>
     <ObjectID/><classID/><checkInLabel/><documentation/>
-    <isExpired>no</isExpired>
-    <isCheckedOutParallel>no</isCheckedOutParallel>
-    <isCheckedOut>no</isCheckedOut>
-    <modificationDateTime>2026-10-22T05:00:00Z</modificationDateTime>
-    <modifiedBy>agent</modifiedBy>
-    <creationDateTime>2026-10-22T05:00:00Z</creationDateTime>
-    <createdBy>agent</createdBy>
+    <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
+    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy>agent</modifiedBy>
+    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy>agent</createdBy>
   </Version>
   <descriptionReference>txcmg011</descriptionReference>
   <Attachment><type>relnotes</type><name>txcmg011</name></Attachment>
   <Attachment><type>techdoc</type><name>txcmg011</name></Attachment>
 
-  <!-- Indices -->
   <Index>
-    <descriptionReference>txcmg01101</descriptionReference>
-    <description>Batch No</description>
+    <descriptionReference>txcmg011001</descriptionReference>
+    <description>Primary Index</description>
     <IndexColumn>
       <sortingOrder>asc</sortingOrder>
-      <name>btno</name>
+      <column>btno</column>
       <position>1</position>
     </IndexColumn>
     <isActive>true</isActive>
@@ -51,11 +58,24 @@ Root element is `<DR_Table>`. Note the Workbench column label convention: `<pack
     <name>1</name>
   </Index>
 
-  <!-- Columns -->
-  <!-- Long integer Column -->
+  <TableRelationship>
+    <companyField>comp</companyField>
+    <toTable>tccom100</toTable>
+    <TableRelationshipColumn><to>bpid</to><from>bpid</from></TableRelationshipColumn>
+    <deleteRule>not_delete_restricted</deleteRule>
+    <updateRule>restrict</updateRule>
+    <referentialIntegrityCheck>true</referentialIntegrityCheck>
+    <multiplicity>one_to_many</multiplicity>
+    <type>association</type>
+    <name>ref_tccom100</name>
+  </TableRelationship>
+
   <Column>
-    <descriptionReference>txtxcmg011.btno</descriptionReference>
+    <descriptionReference>txcmg011.btno</descriptionReference>
     <description>Batch No</description>
+    <additionalInstructions>columnDepth:0</additionalInstructions>
+    <isPrimaryKey>true</isPrimaryKey>
+    <isUnique>true</isUnique>
     <isNullable>false</isNullable>
     <isActive>true</isActive>
     <isMandatory>true</isMandatory>
@@ -69,75 +89,28 @@ Root element is `<DR_Table>`. Note the Workbench column label convention: `<pack
     <name>btno</name>
   </Column>
 
-  <!-- String Column with min/maxLength -->
-  <Column>
-    <descriptionReference>txtxcmg011.cdec</descriptionReference>
-    <description>Description</description>
-    <isNullable>true</isNullable>
-    <isActive>true</isActive>
-    <isMandatory>false</isMandatory>
-    <position>2</position>
-    <datatype>
-      <Facet><value>30</value><type>maxLength</type></Facet>
-      <Facet><value>1</value><type>minLength</type></Facet>
-      <nativeDatatype>6</nativeDatatype>
-      <name>tcdsca</name>
-    </datatype>
-    <type>simple</type>
-    <name>cdec</name>
-  </Column>
-
-  <!-- Date Column -->
-  <Column>
-    <descriptionReference>txtxcmg011.bild</descriptionReference>
-    <description>Billing Date</description>
-    <isNullable>true</isNullable>
-    <isActive>true</isActive>
-    <isMandatory>false</isMandatory>
-    <position>3</position>
-    <datatype>
-      <Facet><value>Date</value><type>DateFacet</type></Facet>
-      <nativeDatatype>9</nativeDatatype>
-      <name>tfgld.date</name>
-    </datatype>
-    <type>simple</type>
-    <name>bild</name>
-  </Column>
-
-  <!-- Numeric / Amount Column with fractionDigits -->
-  <Column>
-    <descriptionReference>txtxcmg011.tamt</descriptionReference>
-    <description>Total Amount</description>
-    <isNullable>true</isNullable>
-    <isActive>true</isActive>
-    <isMandatory>false</isMandatory>
-    <position>4</position>
-    <datatype>
-      <Facet><value>15</value><type>totalDigits</type></Facet>
-      <Facet><value>2</value><type>fractionDigits</type></Facet>
-      <nativeDatatype>5</nativeDatatype>
-      <name>tcamnt</name>
-    </datatype>
-    <type>simple</type>
-    <name>tamt</name>
-  </Column>
-
-  <!-- Embedded DAL 2 Script -->
+  <documentation/>
+  <!-- Optional Embedded DAL 2 Script (omitted when has_dal: false) -->
   <DR_Module>
     <description>Billing Batch Header</description>
     <versionID>B61O_a_ext</versionID>
     <type>library</type>
     <name>txcmg011</name>
+    <Version>...</Version>
     <Source>
-      <expression>| DAL 2 script content here...</expression>
+      <sourceVersion>...</sourceVersion>
+      <sourceVersionID>B61O_a_ext</sourceVersionID>
+      <sourceObjectID>1</sourceObjectID>
+      <expression>| DAL 2 script content...</expression>
       <expressionLanguageType>Baan4C</expressionLanguageType>
-      <sourceType>12</sourceType>
+      <sourceType>2</sourceType>
       <sourceDescription>Billing Batch Header</sourceDescription>
       <sourceName>txcmg011</sourceName>
     </Source>
+    <documentation/>
+    <Attachment><type>techdoc</type><name>txcmg011</name></Attachment>
     <application>EXTce01107</application>
   </DR_Module>
-
   <application>EXTce01107</application>
 </DR_Table>
 ```
@@ -146,20 +119,13 @@ Root element is `<DR_Table>`. Note the Workbench column label convention: `<pack
 
 ## 2. Domain Schema (`.dmn`)
 
-Root element is bare `<DR_Domain>` (no `xmlns` attribute on server-committed files), with `<documentation/>` immediately after `</Version>`.
-Ecore native datatype codes:
-- `1` = Byte
-- `2` = Double / Float
-- `3` = Long / Integer
-- `5` = Numeric / Amount
-- `6` = String
-- `7` = Enum / Boolean
-- `9` = Date
-- `14` = UTC DateTime
+Root element is bare `<DR_Domain>`, with `<documentation/>` immediately after `</Version>`.
+Ecore native datatype codes: `1`=Byte, `2`=Double, `3`=Long, `5`=Numeric, `6`=String, `7`=Enum, `9`=Date, `12`=UTC Date/Time, `14`=UTC.
 
 > **Important Invariants:**
 > - Enum domains (`nativeDatatype=7`) **MUST** use `<Facet><type>totalDigits</type>` (NOT `maxLength`).
-> - Domain and Enum descriptions are backed by server labels (`txcmg.rmkc005.lbl`). Editing `<description>` offline in `.dmn` without pushing/updating the backing server label via `put-component` or LN Studio UI causes descriptions to vanish upon server sync.
+> - Numeric domains (`3`/`5`) emit `totalDigits` (+ `fractionDigits` for `5`); string/other domains emit `maxLength` and `minLength`.
+> - Domain and Enum descriptions are backed by server labels (`txcmg.rmkc005.lbl`); push via `put-component` / `--push`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
@@ -171,8 +137,8 @@ Ecore native datatype codes:
   <Version>
     <ObjectID/><classID/><checkInLabel/><documentation/>
     <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
-    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy/>
-    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy/>
+    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime>
+    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime>
   </Version>
   <documentation/>
   <Attachment><type>relnotes</type><name>txcmg.rmkc</name></Attachment>
@@ -198,12 +164,10 @@ Ecore native datatype codes:
 
 ## 3. Label Schema (`.lbl`) & Package-Prefix Context Matrix
 
-Root element is bare `<DR_Label>` with one or more `<LabelVariant>` elements (`isActive=1`, `height=1`, `language=2` for English/runtime text).
-- **`<context>` values**: `1` = table field / general, `2` = session / table / index / menu description, `3` = enum constant, `10` = FormCommand.
-- **`<length>`**: character count of `<description>` (`>= description.chars().count()`, NOT domain `displayLength`).
-- **`<keyword>`**: uppercase first **10** characters of `<description>`, trimmed (e.g., `"Remark Cheque"` -> `"REMARK CHE"`).
-
-### Table Column Label (`<context>1</context>`)
+Root element is bare `<DR_Label>` with one or more `<LabelVariant>` elements (`isActive=1`, `height=1`, `language=2` for English):
+- **`<context>`**: `1`=table field/general, `2`=session/table/index/menu description, `3`=enum constant, `10`=FormCommand.
+- **`<length>`**: character count of `<description>` (`>= description.chars().count()`).
+- **`<keyword>`**: uppercase first **10** characters of `<description>`, trimmed.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
@@ -212,12 +176,7 @@ Root element is bare `<DR_Label>` with one or more `<LabelVariant>` elements (`i
   <versionID>B61O_a_ext</versionID>
   <type>label</type>
   <name>txtxcmg011.rmkc</name>
-  <Version>
-    <ObjectID/><classID/><checkInLabel/><documentation/>
-    <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
-    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy/>
-    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy/>
-  </Version>
+  <Version>...</Version>
   <Attachment><type>techdoc</type><name>txtxcmg011.rmkc</name></Attachment>
   <LabelVariant>
     <keyword>REMARK CHE</keyword>
@@ -232,41 +191,10 @@ Root element is bare `<DR_Label>` with one or more `<LabelVariant>` elements (`i
 </DR_Label>
 ```
 
-### Enum Constant Label (`<context>3</context>`)
-
-```xml
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Label>
-  <description>Receive Cheque</description>
-  <versionID>B61O_a_ext</versionID>
-  <type>label</type>
-  <name>txcmg.rmkc005</name>
-  <Version>
-    <ObjectID/><classID/><checkInLabel/><documentation/>
-    <isExpired>no</isExpired><isCheckedOutParallel>no</isCheckedOutParallel><isCheckedOut>no</isCheckedOut>
-    <modificationDateTime>1970-01-01T00:00:00Z</modificationDateTime><modifiedBy/>
-    <creationDateTime>1970-01-01T00:00:00Z</creationDateTime><createdBy/>
-  </Version>
-  <Attachment><type>techdoc</type><name>txcmg.rmkc005</name></Attachment>
-  <LabelVariant>
-    <keyword>RECEIVE CH</keyword>
-    <isActive>1</isActive>
-    <description>Receive Cheque</description>
-    <height>1</height>
-    <length>14</length>
-    <context>3</context>
-    <language>2</language>
-  </LabelVariant>
-  <application>EXTce01107</application>
-</DR_Label>
-```
-
-### Package-Prefix Context Matrix (`tx` Package Trap)
-
 | Context | Stored / Entered Value | Why |
 |---|---|---|
-| `.lbl` file & `<DR_Label><name>` | `txtxcmg011.rmkc` (table column) / `txcmg.rmkc005` (enum) | Table column labels prepend package `tx` before table name `txcmg011`; enum labels keep a single `tx` because domain `txcmg.rmkc` already starts with `tx`. |
-| `.tbl` `<Column><descriptionReference>` vs. LN Studio Table Editor UI | XML: `txtxcmg011.rmkc` <br> **LN Studio UI input: `txcmg011.rmkc`** | LN Studio Table Editor implicitly prepends active package `tx`. Entering `txtxcmg011.*` in the UI causes a `txtxtxcmg011.*` lookup failure. |
+| `.lbl` file & `<DR_Label><name>` | Server UI table column: `txtxcmg011.rmkc` <br> `yaml_compiler` table column: `txcmg011.btno` <br> Enum constant: `txcmg.rmkc005` | LN Studio Table Editor prepends active package `tx`; `yaml_compiler` avoids double `txtx` when `table.code` already starts with `package`. |
+| `.tbl` `<Column><descriptionReference>` vs. Studio UI | XML matches `.lbl` name (`txtxcmg011.rmkc` or `txcmg011.btno`) <br> **LN Studio UI input: `txcmg011.rmkc`** | Studio Table Editor UI implicitly prepends `tx`. |
 | `.ses` `<FormField><fieldLabel>` | `txcmg011.rmkc` | Strips one leading package prefix for package-local/cloned labels (`tc*` inherited labels keep full code). |
 | `.dmn` `<Enumeration><descriptionReference>` | `txcmg.rmkc005` | Single `tx` prefix only. |
 
@@ -274,13 +202,7 @@ Root element is bare `<DR_Label>` with one or more `<LabelVariant>` elements (`i
 
 ## 4. Session Schema (`.ses` / `<DR_Controller>`)
 
-Root element is bare `<DR_Controller>` (no `xmlns` attribute). Supports:
-- Single-occurrence / List / Details (`<windowType>` / `<subType>`)
-- MMT Controllers (`<ControllerSatelliteRelationship>`)
-- Form Commands (`<FormCommand>` with integer `<type>1</type>`, `<activationType>5</activationType>`, `<activationName>`, `<showAsButton>true</showAsButton>`)
-- Form Layout (`<Form><PhysicalFormLayout>` containing sibling `<FormField>` and `<FormGroup>` nodes linked by `<groupID>`, `<sequenceMode>`, `<nextField>`, `<rowScreenPosition>`, `<columnScreenPosition>`)
-
-*(Pretty-printed below for readability; serialize on disk as single-line XML.)*
+Root element is bare `<DR_Controller>`. Per `tde_schema_0640.json`, `<subType>` is emitted directly under `<DR_Controller>` and `<FormCommand>` elements live **inside `<Form>`** (before `<PhysicalFormLayout>`). Supports `<ControllerReportRelationship>`, `<ControllerSynchronizedChildRelationship>`, `<StandardCommand>`, custom `<FormGroup>`s, and full `<FormField>` attributes with RFC-4122 UUIDs.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
@@ -289,140 +211,91 @@ Root element is bare `<DR_Controller>` (no `xmlns` attribute). Supports:
   <versionID>B61O_a_ext</versionID>
   <type>session</type>
   <name>txcmg0110m100</name>
+  <Version>...</Version>
   <descriptionReference>txcmg0110m100</descriptionReference>
+  <windowType>3</windowType>
+  <subType>1</subType>
 
-  <!-- Controller Table Relationship -->
   <ControllerTableRelationship>
-    <showView>false</showView>
-    <dynIndexSwitching>1</dynIndexSwitching>
-    <toTable>txcmg011</toTable>
-    <position>1</position>
-    <descriptionReference>txcmg011</descriptionReference>
-    <description>Billing Batch Header</description>
-    <name>txcmg011</name>
+    <showView>false</showView><dynIndexSwitching>1</dynIndexSwitching>
+    <IndexUsage><nrGroupFields>0</nrGroupFields><sequence>0</sequence><active>false</active><position>1</position></IndexUsage>
+    <toTable>txcmg011</toTable><position>1</position><descriptionReference>txcmg011</descriptionReference>
+    <description>Billing Batch Header</description><name>txcmg011</name>
   </ControllerTableRelationship>
 
-  <!-- Satellite Sessions for MMT -->
   <ControllerSatelliteRelationship>
-    <name>txcmg0510m000</name>
-    <description>Billing Batch Lines</description>
-    <satellite>txcmg0510m000</satellite>
-    <position>1</position>
+    <name>txcmg0510m000</name><description>Billing Batch Lines</description><descriptionReference>txcmg0510m000</descriptionReference>
+    <position>1</position><documentation/><versionID>B61O_a_ext</versionID><Version>...</Version><toSession>txcmg0510m000</toSession><initialHidden>false</initialHidden>
   </ControllerSatelliteRelationship>
 
-  <!-- Form Commands (LN 10.8 integer enums: type=1 user, activationType=5 function) -->
-  <FormCommand>
-    <name>exec.user.0</name>
-    <descriptionReference>txcmg0110m100.cmd1</descriptionReference>
-    <description>Generate Billing</description>
-    <type>1</type>
-    <position>1</position>
-    <sequence>10</sequence>
-    <activationType>5</activationType>
-    <activationName>generate.billing</activationName>
-    <showAsButton>true</showAsButton>
-    <showOnMenu>true</showOnMenu>
-    <category>5</category>
-  </FormCommand>
+  <ControllerReportRelationship>
+    <name>txcmg04010100</name><description>Summary Report</description><descriptionReference>txcmg04010100</descriptionReference>
+    <group>1</group><position>1</position><documentation/><versionID>B61O_a_ext</versionID><Version>...</Version><toReport>txcmg04010100</toReport>
+  </ControllerReportRelationship>
 
-  <!-- Physical Form Layout (FormField & FormGroup are siblings) -->
+  <ControllerSynchronizedChildRelationship>
+    <name>txcmg0512m000</name><description>Child Session</description><descriptionReference>txcmg0512m000</descriptionReference>
+    <documentation/><versionID>B61O_a_ext</versionID><Version>...</Version><toSession>txcmg0512m000</toSession>
+  </ControllerSynchronizedChildRelationship>
+
+  <StandardCommand><active>true</active><defaultcommand>false</defaultcommand><startcommand>false</startcommand><position>14</position><name>add.set</name></StandardCommand>
+  <defaultStartCommand>false</defaultStartCommand>
+
   <Form>
+    <FormCommand>
+      <name>exec.user.0</name><description>Generate Billing</description><descriptionReference>txcmg0110m100.cmd1</descriptionReference>
+      <type>1</type><position>1</position><sequence>10</sequence><defaultcommand>false</defaultcommand>
+      <activationType>5</activationType><activationName>generate.billing</activationName><parent>0</parent>
+      <separator>false</separator><showAsButton>true</showAsButton><showOnMenu>true</showOnMenu><initialHidden>false</initialHidden>
+      <commandAvailability>1</commandAvailability><multipleExecution>false</multipleExecution><saveBeforeExecution>false</saveBeforeExecution><refreshParent>false</refreshParent><category>5</category>
+    </FormCommand>
     <PhysicalFormLayout>
       <FormField>
-        <groupID>2</groupID>
-        <sequenceMode>10</sequenceMode>
-        <nextField>20</nextField>
-        <fieldName>txcmg011.btno</fieldName>
-        <fieldLabel>txcmg011.btno</fieldLabel>
-        <rowScreenPosition>1</rowScreenPosition>
-        <columnScreenPosition>44</columnScreenPosition>
-        <sequenceNumber>1</sequenceNumber>
+        <uuid>...</uuid>
+        <groupID>2</groupID><sequenceMode>10</sequenceMode><nextField>0</nextField>
+        <fieldLabel>txcmg011.btno</fieldLabel><fieldName>txcmg011.btno</fieldName>
+        <rowScreenPosition>1</rowScreenPosition><columnScreenPosition>44</columnScreenPosition><sequenceNumber>1</sequenceNumber>
       </FormField>
-      <FormGroup>
-        <groupID>1</groupID>
-        <parentGroup>0</parentGroup>
-        <firstChildGroup>2</firstChildGroup>
-        <nextGroup>0</nextGroup>
-        <previousGroup>0</previousGroup>
-        <groupHeader/>
-      </FormGroup>
-      <FormGroup>
-        <groupID>2</groupID>
-        <parentGroup>1</parentGroup>
-        <firstChildGroup>0</firstChildGroup>
-        <nextGroup>0</nextGroup>
-        <previousGroup>0</previousGroup>
-        <groupHeader/>
-      </FormGroup>
+      <FormGroup><groupID>1</groupID><parentGroup>0</parentGroup><firstChildGroup>2</firstChildGroup>...</FormGroup>
     </PhysicalFormLayout>
+    <description>Billing Batch MMT Controller</description>
     <name>txcmg0110m100d</name>
+    <horizontal>true</horizontal><custProhibited>false</custProhibited><additionalConstraints>1</additionalConstraints><documentation/><application>EXTce01107</application>
   </Form>
 
-  <!-- Embedded UI Script -->
   <DR_Module>
-    <type>library</type>
-    <name>txcmg0110m100</name>
-    <Source>
-      <expression>| UI 4GL script content here...</expression>
-      <sourceType>1</sourceType>
-    </Source>
+    <description>Billing Batch MMT Controller</description><versionID>B61O_a_ext</versionID><type>library</type><name>txcmg0110m100</name>
+    <Version>...</Version>
+    <Source><sourceVersion>...</sourceVersion><sourceVersionID>B61O_a_ext</sourceVersionID><sourceObjectID>1</sourceObjectID><expression>| UI 4GL script...</expression><expressionLanguageType>Baan4C</expressionLanguageType><sourceType>1</sourceType><sourceDescription>Billing Batch MMT Controller</sourceDescription><sourceName>txcmg0110m100</sourceName></Source>
+    <documentation/><application>EXTce01107</application>
   </DR_Module>
-
-  <windowType>2</windowType>
-  <subType>1</subType>
-  <application>EXTce01107</application>
 </DR_Controller>
 ```
 
 ---
 
-## 5. Library Schema (`.lib`)
+## 5. Library & Extension Schema (`.lib`)
 
-Root element is `<DR_Module>`.
-Source types:
-- General DLL: `sourceType=6` in `<pkg>/library/<mod>/`
-- Session Extension (`ess`): `sourceType=8` in `<pkg>/library/ess/`
-- Table Extension (`est`): `sourceType=6` in `<pkg>/library/est/`
-
-Table Extension seeding official `#context_on` / `#context_off` blocks:
+Root element is bare `<DR_Module>`. Source types: General DLL `sourceType=6` (`<pkg>/library/<mod>/`), Session Extension (`ess`) `sourceType=8` (`<pkg>/library/ess/`), Table Extension (`est`) `sourceType=6` (`<pkg>/library/est/`). Supports `<ModuleRelationship>` entries.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Module xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
-  <description>Table Extension for whinh312</description>
+<DR_Module>
+  <description>Item General DLL</description>
   <versionID>B61O_a_ext</versionID>
   <type>library</type>
-  <name>txestwhinh312</name>
+  <name>txibddllitem01</name>
+  <Version>...</Version>
+  <ModuleRelationship><moduleName>tcmcsdll0001</moduleName><position>1</position><description>tcmcsdll0001</description><documentation/><versionID>B61O_a_ext</versionID><Version>...</Version></ModuleRelationship>
   <Source>
-    <expression><![CDATA[
-| Hook declarations
-#context_on "declarations"
-table twhltc100
-#context_off
-
-table twhinh312
-#include <bic_dal2>
-#include <bic_tableext>
-
-| Hook functions
-#context_on "functions"
-#context_off
-
-| Hook method.is.allowed
-#context_on "method.is.allowed"
-function extern boolean method.is.allowed(long method)
-{
-	on case method
-	case DAL_NEW:
-		break
-	endcase
-	return(true)
-}
-#context_off
-]]></expression>
-    <sourceType>6</sourceType>
-    <sourceName>txestwhinh312</sourceName>
+    <sourceVersion>...</sourceVersion><sourceVersionID>B61O_a_ext</sourceVersionID><sourceObjectID>1</sourceObjectID>
+    <expression>| DLL: txibddllitem01</expression>
+    <expressionLanguageType>Baan4C</expressionLanguageType><sourceType>6</sourceType><sourceDescription>Item General DLL</sourceDescription><sourceName>txibddllitem01</sourceName>
   </Source>
+  <documentation/>
+  <Attachment><type>relnotes</type><name>txibddllitem01</name></Attachment>
+  <Attachment><type>techdoc</type><name>txibddllitem01</name></Attachment>
+  <additionalConstraints>2610</additionalConstraints><additionalInstructions/><keyword>||</keyword>
   <application>EXTce01107</application>
 </DR_Module>
 ```
@@ -431,16 +304,17 @@ function extern boolean method.is.allowed(long method)
 
 ## 6. Menu Schema (`.mnu`)
 
-Root element is `<DR_Menu>`.
-`<MenuChoice>` defines entries (`menuFieldType`: `1` for session, `2` for submenu):
+Root element is bare `<DR_Menu>`. `<MenuChoice>` supports `menuFieldType` (`1`=session, `2`=submenu, `3`=query, `4`=shell, `5`=separator), `<filterFunction>`, `<filterLibrary>`, `<initialHidden>`, `<isActive>`, and `<processInfo>`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Menu xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_Menu>
   <description>Enhancements</description>
   <versionID>B61O_a_ext</versionID>
   <type>menu</type>
   <name>txgld0000m001</name>
+  <Version>...</Version>
+  <descriptionReference>txgld0000m001</descriptionReference>
   <MenuChoice>
     <descriptionReference/>
     <description>Withholding Tax Parameter</description>
@@ -453,6 +327,9 @@ Root element is `<DR_Menu>`.
     <descriptionIsLinked>true</descriptionIsLinked>
     <position>10</position>
   </MenuChoice>
+  <Attachment><type>relnotes</type><name>txgld0000m001</name></Attachment>
+  <Attachment><type>techdoc</type><name>txgld0000m001</name></Attachment>
+  <documentation/>
   <application>EXTce01107</application>
 </DR_Menu>
 ```
@@ -461,80 +338,50 @@ Root element is `<DR_Menu>`.
 
 ## 7. Report Schema (`.rpt`, `.rptdsrc`)
 
-Root element is `<DR_Report>`. Contains `<InputField>`, `<Layout>`, `<PhysicalReportLayout>` (with base64 `<ReportLayoutText>`), `<ReportOutputField>`, `<ReportSpecial>`, `<PageSetup>`, and 4GL report `<Source>`:
+Root element is bare `<DR_Report>`. Supports `80`- and `132`-column grids, `<inputField>` on group layouts (`before.field` / `after.field`), `<SSRSDesignPresent>false</SSRSDesignPresent>`, and optional `<Source>` (omitted on layout-only reports, which are allowed in `save` and `put`).
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Report xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_Report>
   <description>Billing Batch Summary Report</description>
   <versionID>B61O_a_ext</versionID>
   <type>report</type>
   <name>txcmg04010100</name>
-  <Version>
-    <ObjectID/><classID/><checkInLabel/><documentation/>
-    <isExpired>no</isExpired>
-    <isCheckedOutParallel>no</isCheckedOutParallel>
-    <isCheckedOut>no</isCheckedOut>
-    <modificationDateTime>2026-10-27T05:00:00Z</modificationDateTime>
-    <modifiedBy>agent</modifiedBy>
-    <creationDateTime>2026-10-27T05:00:00Z</creationDateTime>
-    <createdBy>agent</createdBy>
-  </Version>
+  <Version>...</Version>
   <descriptionReference>txcmg04010100</descriptionReference>
-  <Attachment><type>relnotes</type><name>txcmg04010100</name></Attachment>
-  <Attachment><type>techdoc</type><name>txcmg04010100</name></Attachment>
-  <language>2</language>
-
+  <SSRSDesignPresent>false</SSRSDesignPresent>
   <InputField>
-    <isTableField>false</isTableField>
-    <sortSequence>1</sortSequence>
-    <sortMode>1</sortMode>
-    <datatype>
-      <Facet><value>9</value><type>totalDigits</type></Facet>
-      <nativeDatatype>3</nativeDatatype>
-      <name>tcmcs.long</name>
-    </datatype>
-    <fieldname>btno</fieldname>
-    <name>btno</name>
+    <label/><nativeDatatype>3</nativeDatatype><isTableField>no</isTableField>
+    <sortSequence>1</sortSequence><sortMode>1</sortMode>
+    <domain>tcmcs.long</domain><depth>0</depth><fieldname>btno</fieldname>
   </InputField>
-
   <Layout>
-    <type>4</type>
-    <sequenceNumber>1</sequenceNumber>
     <PhysicalReportLayout>
-      <ReportLayoutText>AQgBjDoBEwGMWwEZAYwsAR4BjF0BSwGMOgJLAYs6/yAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=</ReportLayoutText>
-      <width>80</width>
-      <height>2</height>
+      <ReportLayoutText><content>/yAg...</content><position>1</position></ReportLayoutText>
       <ReportOutputField>
-        <printCondition/>
-        <suppressEmptyField>false</suppressEmptyField>
-        <printExpression>btno</printExpression>
-        <row>1</row>
-        <column>1</column>
-        <length>9</length>
-        <datatype>
-          <Facet><value>9</value><type>totalDigits</type></Facet>
-          <nativeDatatype>3</nativeDatatype>
-          <name>tcmcs.long</name>
-        </datatype>
+        <barCode>0</barCode><font>0</font><maximumTextLines>0</maximumTextLines><minimumTextLines>0</minimumTextLines>
+        <underlined>false</underlined><reverse>false</reverse><bold>false</bold><color>8</color>
+        <aggregateFunction>0</aggregateFunction><aggregateExpression/><printCondition>1</printCondition>
+        <suppressIdenticalValues>false</suppressIdenticalValues><alignment>0</alignment>
+        <printLength>9</printLength><linkWithDomain>true</linkWithDomain>
+        <domain>tcmcs.long</domain><printExpression>btno</printExpression>
+        <rowPosition>1</rowPosition><columnPosition>1</columnPosition><position>1</position>
       </ReportOutputField>
     </PhysicalReportLayout>
+    <positioningColumns>1</positioningColumns><extraNeed>0</extraNeed><newPage>false</newPage><lineFont>2</lineFont>
+    <rows>2</rows><columns>132</columns><outputExpression>1</outputExpression><sequence>1</sequence><inputField/><layoutType>4</layoutType>
   </Layout>
-
   <PageSetup>
-    <paperWidth>80</paperWidth>
-    <pageLength>66</pageLength>
-    <linesPerPage>60</linesPerPage>
+    <repeatExpression>1</repeatExpression><nrColumns>0</nrColumns>
+    <Font><fixedFont>false</fixedFont><defaultFont>1</defaultFont></Font>
+    <Paper><height>-1</height><width>132</width></Paper>
+    <Margins><footMargin>-1</footMargin><leftMargin>5</leftMargin><bottomMargin>2</bottomMargin><topMargin>2</topMargin></Margins>
   </PageSetup>
-
+  <!-- Optional <Source> (omitted for layout-only reports) -->
   <Source>
-    <expression><![CDATA[
-before.program:
-	| Report initialization
-detail.1:
-	layout.1()
-]]></expression>
-    <sourceType>7</sourceType>
+    <expression><![CDATA[detail.1:
+	layout.1()]]></expression>
+    <sourceType>6</sourceType>
     <sourceName>txcmg04010100</sourceName>
   </Source>
   <application>EXTce01107</application>
@@ -545,19 +392,19 @@ detail.1:
 
 ## 8. Message Schema (`.msg`)
 
-Root element is `<DR_Message>`. Defines runtime dialog and error messages with severity levels (`1`=Info, `2`=Warning, `3`=Error):
+Root element is bare `<DR_Message>` with `<Version>`, `<hasHelp>false</hasHelp>`, and `<MessageTranslation><language>...</language><description>...</description></MessageTranslation>` (`severity`: `1`=Info, `2`=Warning, `3`=Error).
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Message xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_Message>
   <description>Billing Batch Closed</description>
   <versionID>B61O_a_ext</versionID>
   <type>message</type>
   <name>txcmg0001</name>
-  <descriptionReference>txcmg0001</descriptionReference>
-  <messageCode>txcmg0001</messageCode>
+  <Version>...</Version>
   <severity>3</severity>
-  <text>Billing batch %1$s has already been finalized and cannot be modified.</text>
+  <hasHelp>false</hasHelp>
+  <MessageTranslation><language>2</language><description>Billing batch %1$s has already been finalized.</description></MessageTranslation>
   <application>EXTce01107</application>
 </DR_Message>
 ```
@@ -566,21 +413,21 @@ Root element is `<DR_Message>`. Defines runtime dialog and error messages with s
 
 ## 9. Question Schema (`.qst`, `.que`)
 
-Root element is `<DR_Question>`. Defines interactive user prompt dialogs with question text, domain, and default answer:
+Root element is bare `<DR_Question>` with `<Version>`, `<hasHelp>false</hasHelp>`, and `<QuestionTranslation><language>...</language><description>...</description></QuestionTranslation>`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Question xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_Question>
   <description>Confirm Batch Finalization</description>
   <versionID>B61O_a_ext</versionID>
   <type>question</type>
   <name>txcmg0002</name>
-  <descriptionReference>txcmg0002</descriptionReference>
-  <questionCode>txcmg0002</questionCode>
+  <Version>...</Version>
   <severity>2</severity>
   <domain>tcyesno</domain>
   <defaultAnswer>yes</defaultAnswer>
-  <text>Do you want to finalize billing batch %1$s now?</text>
+  <hasHelp>false</hasHelp>
+  <QuestionTranslation><language>2</language><description>Do you want to finalize billing batch %1$s now?</description></QuestionTranslation>
   <application>EXTce01107</application>
 </DR_Question>
 ```
@@ -589,25 +436,31 @@ Root element is `<DR_Question>`. Defines interactive user prompt dialogs with qu
 
 ## 10. Include Function Schema (`.fnc`, `.fun`)
 
-Root element is `<DR_Module>` with `<type>function</type>`. Represents reusable 4GL include function source definitions:
+Root element is bare `<DR_Module>` with `<type>function</type>`, `<Version>`, `<Source>` (`<sourceVersion>`, `<sourceVersionID>`, `<sourceObjectID>1</sourceObjectID>`, `<expression>`, `<expressionLanguageType>Baan4C</expressionLanguageType>`, `<sourceType>6</sourceType>`), `<documentation/>`, and `<Attachment>`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_Module xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_Module>
   <description>Billing Tax Calculation Function</description>
   <versionID>B61O_a_ext</versionID>
   <type>function</type>
   <name>txcmgf001</name>
+  <Version>...</Version>
   <Source>
-    <expression><![CDATA[
-function extern double txcmgf001.calculate_tax(double amount, double rate)
+    <sourceVersion>...</sourceVersion>
+    <sourceVersionID>B61O_a_ext</sourceVersionID>
+    <sourceObjectID>1</sourceObjectID>
+    <expression><![CDATA[function extern double txcmgf001.calculate_tax(double amount, double rate)
 {
 	return(amount * (rate / 100.0))
-}
-]]></expression>
-    <sourceType>8</sourceType>
+}]]></expression>
+    <expressionLanguageType>Baan4C</expressionLanguageType>
+    <sourceType>6</sourceType>
+    <sourceDescription>Billing Tax Calculation Function</sourceDescription>
     <sourceName>txcmgf001</sourceName>
   </Source>
+  <documentation/>
+  <Attachment><type>techdoc</type><name>txcmgf001</name></Attachment>
   <application>EXTce01107</application>
 </DR_Module>
 ```
@@ -616,19 +469,47 @@ function extern double txcmgf001.calculate_tax(double amount, double rate)
 
 ## 11. Additional File Schema (`.add`)
 
-Root element is `<DR_AdditionalFile>`. Represents non-4GL configuration, schema, or asset files packaged in activities:
+Root element is bare `<DR_AdditionalFile>` with `<type>additional</type>`, `<Version>`, `<isEditable>true</isEditable>`, `<includeContent>true</includeContent>`, and `<FileContent><FileString><position>1</position><base64EncodedString>...</base64EncodedString></FileString></FileContent>`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<DR_AdditionalFile xmlns="http://www.infor.com/businessline/application/dr" version="1.0">
+<DR_AdditionalFile>
   <description>Billing Configuration JSON</description>
   <versionID>B61O_a_ext</versionID>
-  <type>additional_file</type>
+  <type>additional</type>
   <name>txcmgcfg</name>
+  <Version>...</Version>
+  <isEditable>true</isEditable>
   <keyword1>billing</keyword1>
   <keyword2>config</keyword2>
   <keyword3>tax</keyword3>
-  <content><![CDATA[{"taxRate": 7.0, "currency": "THB", "autoFinalize": true}]]></content>
+  <includeContent>true</includeContent>
+  <FileContent><FileString><position>1</position><base64EncodedString>eyJ0YXhSYXRlIjogNy4wfQ==</base64EncodedString></FileString></FileContent>
   <application>EXTce01107</application>
 </DR_AdditionalFile>
+```
+
+---
+
+## 12. Business Object Schema (`.bus`)
+
+Root element is bare `<DR_BusinessObject>` with `<type>businessobject</type>`, `<Version>`, `<businessObject>`, `<maintainedInStudio>`, `<typeOfBusinessObject>`, `<lowerCaseBusinessObjectName>`, and `<schemaVersion>`.
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<DR_BusinessObject>
+  <description>Billing Document BO</description>
+  <versionID>B61O_a_ext</versionID>
+  <type>businessobject</type>
+  <name>txcmgbo1</name>
+  <Version>...</Version>
+  <descriptionReference>txcmgbo1</descriptionReference>
+  <documentation/>
+  <application>EXTce01107</application>
+  <businessObject>txcmgbo1</businessObject>
+  <maintainedInStudio>true</maintainedInStudio>
+  <typeOfBusinessObject>document</typeOfBusinessObject>
+  <lowerCaseBusinessObjectName>txcmgbo1</lowerCaseBusinessObjectName>
+  <schemaVersion>1.0</schemaVersion>
+</DR_BusinessObject>
 ```

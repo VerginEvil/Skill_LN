@@ -1,7 +1,8 @@
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 /// Encapsulates selection attributes for `<Selection>` in ControlArea.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BdeSelection {
     pub attributes: Vec<String>,
 }
@@ -42,7 +43,7 @@ impl BdeSelection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ComparisonOperator {
     Eq,
     Ne,
@@ -67,7 +68,7 @@ impl ComparisonOperator {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LogicalOperator {
     And,
     Or,
@@ -82,7 +83,7 @@ impl LogicalOperator {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterExpression {
     Comparison {
         operator: ComparisonOperator,
@@ -131,7 +132,7 @@ impl FilterExpression {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BdeFilter {
     pub expression: Option<FilterExpression>,
 }
