@@ -929,3 +929,105 @@ async fn test_prepare_end_activity_single_cmlabel_admin_cp_validation_results_an
     let vsc_ran = vsc_targets.lock().await.clone();
     assert_eq!(vsc_ran, vec!["txabc002".to_string()]);
 }
+
+#[tokio::test]
+async fn test_prepare_end_activity_falls_back_to_dev_when_admin_returns_bde_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let share_seq = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let val_conids: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let admin_status = Arc::new(std::sync::atomic::AtomicU16::new(500));
+    let share_seq_c = share_seq.clone();
+    let val_conids_c = val_conids.clone();
+    let admin_status_c = admin_status.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+
+            let (status, body) = if req_line.contains("method=connect") {
+                ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
+            } else if req_line.contains("method=share") {
+                let idx = share_seq_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if idx == 0 {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>9</conid></ConnectResponse>".to_string())
+                } else {
+                    ("200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>11</conid></ConnectResponse>".to_string())
+                }
+            } else if req.contains("bdename=CMLabel") && req.contains("bdemethod=GetModifiedComponents") {
+                ("200 OK", "<CMLabelResponse><DataArea><ModifiedComponent><name>txabc002</name><type>table</type></ModifiedComponent></DataArea></CMLabelResponse>".to_string())
+            } else if req.contains("bdename=DR_Solution") && req.contains("bdemethod=ValidateDevelopmentActivity") {
+                let conid = req_line
+                    .split("conid=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+                val_conids_c.lock().await.push(conid.clone());
+                if conid == "11" {
+                    let st = admin_status_c.load(std::sync::atomic::Ordering::SeqCst);
+                    if st == 401 {
+                        ("401 Unauthorized", "Unauthorized".to_string())
+                    } else {
+                        ("500 Internal Server Error", "<error><message>Unknown connection point LN_TST_admin</message></error>".to_string())
+                    }
+                } else {
+                    ("200 OK", "<DR_SolutionShowResponse><DataArea><Ok/></DataArea></DR_SolutionShowResponse>".to_string())
+                }
+            } else {
+                ("200 OK", "<Ok/>".to_string())
+            };
+
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_FB [PROJ_A]");
+    fs::create_dir_all(act_dir.join(".settings")).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_FB [PROJ_A]</name></projectDescription>").unwrap();
+    fs::write(
+        act_dir.join(".settings/properties.index"),
+        "activityUUID=uuid-fb-1\nTaskName=TASK_FB\nDevelopmentEnvironment=LN_TST\nDevelopmentTimeRepositoryAddress=PROJ_A_dev\n",
+    )
+    .unwrap();
+    AdminFile::new().save_to_path(&act_dir.join(".admin")).unwrap();
+
+    // 1. JcaError::Bde on _admin must fall back to PROJ_A_dev (conid=9)
+    let client = HttpClient::new(&base_url, "tok");
+    let prep = prepare_end_activity(&client, &act_dir, "PROJ_A", true)
+        .await
+        .unwrap();
+    assert!(
+        prep.server_valid,
+        "ValidateDevelopmentActivity must succeed via _dev fallback after _admin BDE error"
+    );
+    assert_eq!(
+        val_conids.lock().await.as_slice(),
+        &["11".to_string(), "9".to_string()],
+        "Must attempt _admin (11) then fall back to _dev (9)"
+    );
+
+    // 2. JcaError::Auth (401) on _admin must NOT fall back to _dev
+    val_conids.lock().await.clear();
+    admin_status.store(401, std::sync::atomic::Ordering::SeqCst);
+    let prep_auth = prepare_end_activity(&client, &act_dir, "PROJ_A", true)
+        .await
+        .unwrap();
+    assert!(!prep_auth.server_valid, "Auth error must not fall back to _dev");
+    let auth_conids = val_conids.lock().await.clone();
+    assert!(!auth_conids.is_empty());
+    assert!(
+        auth_conids.iter().all(|c| c == "11"),
+        "401 Auth error must propagate immediately without _dev fallback, got: {auth_conids:?}"
+    );
+}

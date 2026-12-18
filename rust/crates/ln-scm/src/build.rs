@@ -1289,7 +1289,9 @@ pub async fn prepare_end_activity(
     let admin_mgr = JcaBdeManager::new(client, &admin_cp);
     let val_resp = match admin_mgr.execute(&val_params).await {
         Ok(res) => Ok(res),
-        Err(ln_jca::JcaError::Protocol(_)) if admin_cp != dev_cp => dev_mgr.execute(&val_params).await,
+        Err(ln_jca::JcaError::Protocol(_) | ln_jca::JcaError::Bde(_)) if admin_cp != dev_cp => {
+            dev_mgr.execute(&val_params).await
+        }
         Err(e) => Err(e),
     };
 

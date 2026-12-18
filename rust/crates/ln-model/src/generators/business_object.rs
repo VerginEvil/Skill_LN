@@ -12,9 +12,9 @@ pub struct BusinessObjectSpec {
     pub version_id: Option<String>,
     #[serde(default)]
     pub application: Option<String>,
-    #[serde(default = "default_bo_type")]
+    #[serde(alias = "typeOfBusinessObject", default = "default_bo_type")]
     pub type_of_business_object: String, // "document", "master"
-    #[serde(default = "default_schema_ver")]
+    #[serde(alias = "schemaVersion", default = "default_schema_ver")]
     pub schema_version: String,
     #[serde(default)]
     pub documentation: Option<String>,

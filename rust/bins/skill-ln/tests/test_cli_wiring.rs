@@ -1022,3 +1022,87 @@ async fn test_cli_vsc_subcommands_and_confirm_gate() {
     );
     assert!(recorded[3].1.contains("<acceptionReason>Approved</acceptionReason>"));
 }
+
+#[tokio::test]
+async fn test_cli_checkin_component_and_activity_check_vsc_flag() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_c = seen.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = [0u8; 16384];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let req_line = req.lines().next().unwrap_or("");
+            let body = if req_line.contains("method=connect") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=share") {
+                "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string()
+            } else if req_line.contains("method=bdecall") {
+                let bde = req_line.split("bdename=").nth(1).and_then(|s| s.split(['&', ' ']).next()).unwrap_or("");
+                let m = req_line.split("bdemethod=").nth(1).and_then(|s| s.split(['&', ' ']).next()).unwrap_or("");
+                seen_c.lock().await.push(format!("{bde}.{m}"));
+                if bde == "VSC" && m == "executeVSC" {
+                    "<VSCShowResponse><DataArea><vscResult verificationCode=\"SUCCESS\"/></DataArea></VSCShowResponse>".to_string()
+                } else {
+                    "<DR_TableResponse><DataArea><DR_Table><name>txabc401</name><versionID>B61O_a_ext.2</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                }
+            } else {
+                "<Ok/>".to_string()
+            };
+            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    std::fs::create_dir_all(ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings")).unwrap();
+    let act = ws.join("TASK_CKI [PROJ_CK]");
+    let tbl1 = act.join("tx/table/abc/txabc401.tbl");
+    let tbl2 = act.join("tx/table/abc/txabc402.tbl");
+    std::fs::create_dir_all(tbl1.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(act.join(".settings")).unwrap();
+    std::fs::write(act.join(".project"), "<projectDescription><name>TASK_CKI [PROJ_CK]</name></projectDescription>").unwrap();
+    std::fs::write(act.join(".settings/properties.index"), "TaskName=TASK_CKI\nDevelopmentTimeRepositoryAddress=PROJ_CK_dev\n").unwrap();
+    std::fs::write(&tbl1, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc401</name><Version/></DR_Table>").unwrap();
+    std::fs::write(&tbl2, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><DR_Table><name>txabc402</name><Version/></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/abc/txabc401.tbl");
+    admin.after_checkout("tx/table/abc/txabc402.tbl");
+    admin.save_to_path(&act.join(".admin")).unwrap();
+
+    let act_s = act.to_str().unwrap();
+    let _env_guard = cli_env_lock().lock().await;
+    std::env::set_var("LN_WORKSPACE", ws);
+    std::env::set_var("LN_JCA_ENDPOINT", &base_url);
+    std::env::set_var("LN_ACCESS_TOKEN", "cli_cki_tok");
+
+    let cli1 = Cli::parse_from([
+        "skill-ln", "--no-daemon", "checkin-component", "--type", "table", "--name", "txabc401", "--activity", act_s, "--project", "PROJ_CK", "--check-vsc",
+    ]);
+    execute_command_with_options(cli1.command, cli1.workspace, cli1.no_daemon).await.unwrap();
+
+    let cli2 = Cli::parse_from([
+        "skill-ln", "--no-daemon", "checkin-activity", "--activity", act_s, "--project", "PROJ_CK", "--check-vsc",
+    ]);
+    execute_command_with_options(cli2.command, cli2.workspace, cli2.no_daemon).await.unwrap();
+
+    std::env::remove_var("LN_WORKSPACE");
+    std::env::remove_var("LN_JCA_ENDPOINT");
+    std::env::remove_var("LN_ACCESS_TOKEN");
+
+    let log = seen.lock().await.clone();
+    assert_eq!(
+        log,
+        vec![
+            "VSC.executeVSC".to_string(),
+            "DR_Table.CheckIn".to_string(),
+            "VSC.executeVSC".to_string(),
+            "DR_Table.CheckIn".to_string(),
+        ]
+    );
+}

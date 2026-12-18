@@ -533,16 +533,10 @@ impl WorkspaceContext {
         Ok((dir, meta))
     }
 
-    /// Loads (and refreshes if needed) the OAuth2 Bearer token via `ln_auth` and builds an `HttpClient`
-    /// with a reactive 401 token-refresh callback attached whenever `.ionapi` credentials are available.
-    pub async fn build_authenticated_client(&self) -> Result<HttpClient, ContextError> {
-        self.build_authenticated_client_with_token_dir(None).await
-    }
-
-    pub async fn build_authenticated_client_with_token_dir(
+    fn resolve_token_env_and_status(
         &self,
         token_dir: Option<&Path>,
-    ) -> Result<HttpClient, ContextError> {
+    ) -> (String, ln_auth::AuthStatusReport) {
         let ws_folder = self
             .workspace_dir
             .file_name()
@@ -553,7 +547,7 @@ impl WorkspaceContext {
         let mut token_env = self.env_name.clone();
         let mut report = check_auth_status(&token_env, tok_dir_buf.clone(), None);
         if report.access_token.is_none() && token_env != ws_folder {
-            let alt_report = check_auth_status(ws_folder, tok_dir_buf.clone(), None);
+            let alt_report = check_auth_status(ws_folder, tok_dir_buf, None);
             if alt_report.access_token.is_some()
                 || alt_report.status == "needs_refresh"
                 || alt_report.status == "expired"
@@ -562,6 +556,38 @@ impl WorkspaceContext {
                 report = alt_report;
             }
         }
+        (token_env, report)
+    }
+
+    /// Attaches a reactive 401 token-refresh callback to `client` whenever `.ionapi` credentials
+    /// are available for this workspace and `client` does not already have one.
+    pub fn attach_reactive_401_if_configured(&self, client: &HttpClient, token_dir: Option<&Path>) {
+        if client.token_refresh_callback().is_some() {
+            return;
+        }
+        if let Some(ionapi) = self.find_ionapi_config() {
+            let (token_env, _) = self.resolve_token_env_and_status(token_dir);
+            attach_reactive_401_callback(
+                client,
+                ionapi,
+                token_env,
+                token_dir.map(Path::to_path_buf),
+            );
+        }
+    }
+
+    /// Loads (and refreshes if needed) the OAuth2 Bearer token via `ln_auth` and builds an `HttpClient`
+    /// with a reactive 401 token-refresh callback attached whenever `.ionapi` credentials are available.
+    pub async fn build_authenticated_client(&self) -> Result<HttpClient, ContextError> {
+        self.build_authenticated_client_with_token_dir(None).await
+    }
+
+    pub async fn build_authenticated_client_with_token_dir(
+        &self,
+        token_dir: Option<&Path>,
+    ) -> Result<HttpClient, ContextError> {
+        let tok_dir_buf = token_dir.map(Path::to_path_buf);
+        let (token_env, report) = self.resolve_token_env_and_status(token_dir);
 
         let ionapi_opt = self.find_ionapi_config();
 

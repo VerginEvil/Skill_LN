@@ -209,6 +209,8 @@ pub enum Commands {
         project: Option<String>,
         #[arg(long)]
         comment: Option<String>,
+        #[arg(long, help = "Run VSC verification before check-in and abort on failures or unaccepted warnings")]
+        check_vsc: bool,
     },
 
     #[command(name = "checkout-activity", about = "Batch check-out all components in an activity ordered by architectural dependency")]
@@ -227,6 +229,8 @@ pub enum Commands {
         project: Option<String>,
         #[arg(long)]
         comment: Option<String>,
+        #[arg(long, help = "Run VSC verification before checking in each component and abort on failures or unaccepted warnings")]
+        check_vsc: bool,
     },
 
     #[command(name = "end-activity", about = "Hard-blocked pre-commit delivery gate (raises PreCommitBoundaryError)")]
