@@ -337,31 +337,48 @@ pub async fn fetch_component_xml(
         .map(|v| format!("\n  <versionID>{}</versionID>", ln_jca::escape_xml(v)))
         .unwrap_or_default();
 
-    let studio_req = format!(
+    let studio_source_req = format!(
         "<StudioComponent>\n\
         \x20 <type>{}</type>\n\
-        \x20 <name>{}</name>{ver_line}\n\
+        \x20 <name>{escaped_name}</name>{ver_line}\n\
         </StudioComponent>",
-        ln_jca::escape_xml(eff_type),
-        escaped_name
+        ln_jca::escape_xml(eff_type)
     );
-    let studio_params = BdeParams {
+    let studio_source_params = BdeParams {
         bde_name: "StudioComponent".to_string(),
         method_name: source_method.to_string(),
         mode: Some(BdeExecutionMode::Bde),
-        request_xml: Some(studio_req),
+        request_xml: Some(studio_source_req),
         context_xml: context_xml.map(|s| s.to_string()),
         ..Default::default()
     };
 
-    // Build 0640 CmGet.java wire contract: {bde_name}.Get with flat <name>, <type>, <includeCustomerFields>, <optionalContent>
+    // Build 0640 BaanSCMConnector.get -> CmGet.java wire contract:
+    // Primary on 10.8 (supportsStudioComponentGet): StudioComponent.Get; fallback: {bde_name}.Get
     let cm_get_type = if is_extension { "library" } else { ctype_lower.as_str() };
+    let optional_content = if cm_get_type == "additional" { "yes" } else { "no" };
+    let studio_get_req = format!(
+        "<StudioComponent>\n\
+        \x20 <name>{escaped_name}</name>\n\
+        \x20 <type>{}</type>{ver_line}\n\
+        \x20 <optionalContent>{optional_content}</optionalContent>\n\
+        </StudioComponent>",
+        ln_jca::escape_xml(cm_get_type)
+    );
+    let studio_get_params = BdeParams {
+        bde_name: "StudioComponent".to_string(),
+        method_name: "Get".to_string(),
+        mode: Some(BdeExecutionMode::Bde),
+        request_xml: Some(studio_get_req),
+        context_xml: context_xml.map(|s| s.to_string()),
+        ..Default::default()
+    };
+
     let cm_req = format!(
         "<{bde_name}>\n\
         \x20 <name>{escaped_name}</name>\n\
         \x20 <type>{}</type>{ver_line}\n\
-        \x20 <includeCustomerFields>yes</includeCustomerFields>\n\
-        \x20 <optionalContent>yes</optionalContent>\n\
+        \x20 <optionalContent>{optional_content}</optionalContent>\n\
         </{bde_name}>",
         ln_jca::escape_xml(cm_get_type)
     );
@@ -375,12 +392,19 @@ pub async fn fetch_component_xml(
     };
 
     if is_extension {
-        if let Ok(resp) = mgr.execute(&studio_params).await {
+        if let Ok(resp) = mgr.execute(&studio_source_params).await {
             if is_usable_component_response(&resp) {
                 return Ok(resp);
             }
         }
         return mgr.execute(&cm_params).await;
+    }
+
+    let studio_get_res = mgr.execute(&studio_get_params).await;
+    if let Ok(resp) = &studio_get_res {
+        if is_usable_component_response(resp) {
+            return Ok(resp.clone());
+        }
     }
 
     let cm_res = mgr.execute(&cm_params).await;
@@ -390,13 +414,13 @@ pub async fn fetch_component_xml(
         }
     }
 
-    if let Ok(resp) = mgr.execute(&studio_params).await {
+    if let Ok(resp) = mgr.execute(&studio_source_params).await {
         if is_usable_component_response(&resp) {
             return Ok(resp);
         }
     }
 
-    cm_res
+    studio_get_res.or(cm_res)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

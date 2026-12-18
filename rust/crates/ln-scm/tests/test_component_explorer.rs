@@ -361,22 +361,21 @@ async fn test_fetch_component_xml_uses_build0640_cm_get_protocol_for_tde_and_act
                     ("HTTP/1.1 200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string())
                 } else if req_line.contains("method=share") {
                     ("HTTP/1.1 200 OK", "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string())
-                } else if req.contains("bdename=DR_Table") && req.contains("bdemethod=Get") {
-                    assert_eq!(req.matches("<GetRequest>").count(), 1, "CmGet (DR_Table.Get) must not nest an inner <GetRequest> inside <DR_Table>");
-                    assert!(req.contains("<type>table</type>"), "DR_Table.Get must include <type>table</type>");
-                    assert!(req.contains("<includeCustomerFields>yes</includeCustomerFields>"));
-                    assert!(req.contains("<optionalContent>yes</optionalContent>"));
-                    (
-                        "HTTP/1.1 200 OK",
-                        "<DR_TableResponse><DataArea><DR_Table name=\"tcibd001\" package=\"tc\" module=\"ibd\"><description>Items - General</description><Column name=\"item\" isMandatory=\"true\"><datatype><DatatypeReference><name>tcitem</name></DatatypeReference><nativeDatatype>7</nativeDatatype></datatype></Column><Index name=\"1\"><IndexColumn column=\"item\"/></Index></DR_Table></DataArea></DR_TableResponse>".to_string(),
-                    )
-                } else if req.contains("bdename=DR_Controller") && req.contains("bdemethod=Get") {
-                    assert_eq!(req.matches("<GetRequest>").count(), 1);
-                    assert!(req.contains("<type>session</type>"));
-                    (
-                        "HTTP/1.1 200 OK",
-                        "<DR_ControllerResponse><DataArea><DR_Controller><name>txcmg0110m100</name><description>Select Invoices</description><windowType>dialog</windowType><ControllerMainTableRelationship><toTable>txcmg010</toTable></ControllerMainTableRelationship></DR_Controller></DataArea></DR_ControllerResponse>".to_string(),
-                    )
+                } else if req.contains("bdename=StudioComponent") && req.contains("bdemethod=Get") && !req.contains("GetActivitySource") && !req.contains("GetProjectSource") && !req.contains("GetBrowseList") {
+                    assert_eq!(req.matches("<GetRequest>").count(), 1, "StudioComponent.Get must not nest an inner <GetRequest>");
+                    if req.contains("<type>table</type>") {
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<StudioComponentResponse><DataArea><DR_Table name=\"tcibd001\" package=\"tc\" module=\"ibd\"><description>Items - General</description><Column name=\"item\" isMandatory=\"true\"><datatype><DatatypeReference><name>tcitem</name></DatatypeReference><nativeDatatype>7</nativeDatatype></datatype></Column><Index name=\"1\"><IndexColumn column=\"item\"/></Index></DR_Table></DataArea></StudioComponentResponse>".to_string(),
+                        )
+                    } else if req.contains("<type>session</type>") {
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<StudioComponentResponse><DataArea><DR_Controller><name>txcmg0110m100</name><description>Select Invoices</description><windowType>dialog</windowType><ControllerMainTableRelationship><toTable>txcmg010</toTable></ControllerMainTableRelationship></DR_Controller></DataArea></StudioComponentResponse>".to_string(),
+                        )
+                    } else {
+                        ("HTTP/1.1 404 Not Found", "Not Found".to_string())
+                    }
                 } else if req.contains("bdename=StudioComponent")
                     && (req.contains("bdemethod=GetActivitySource") || req.contains("bdemethod=GetProjectSource"))
                 {
@@ -425,7 +424,7 @@ async fn test_fetch_component_xml_uses_build0640_cm_get_protocol_for_tde_and_act
     assert!(ext.script.contains("ext"));
 
     let log = captured_requests.lock().await;
-    assert!(log.iter().any(|r| r.contains("bdename=DR_Table") && r.contains("bdemethod=Get")));
-    assert!(log.iter().any(|r| r.contains("bdename=DR_Controller") && r.contains("bdemethod=Get")));
+    assert!(log.iter().any(|r| r.contains("bdename=StudioComponent") && r.contains("bdemethod=Get") && r.contains("<type>table</type>")));
+    assert!(log.iter().any(|r| r.contains("bdename=StudioComponent") && r.contains("bdemethod=Get") && r.contains("<type>session</type>")));
     assert!(log.iter().any(|r| r.contains("bdename=StudioComponent") && r.contains("txesttcibd001")));
 }
