@@ -301,8 +301,17 @@ pub async fn browse_components(
     Ok(components)
 }
 
-/// Fetches component source XML using authentic `StudioComponent.GetActivitySource` / `StudioComponent.GetProjectSource`
-/// with graceful fallback to `CmGet` or `Get`.
+fn is_usable_component_response(resp: &str) -> bool {
+    let trimmed = resp.trim();
+    if trimmed.is_empty() || crate::xml_tree::extract_xml_fault(trimmed).is_some() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.contains("<dr_") || lower.contains("<procedure")
+}
+
+/// Fetches component source XML using Build 0640 `CmGet` (`{bde_name}.Get`) for TDE components
+/// and `StudioComponent.GetActivitySource` / `GetProjectSource` for Extensions (with fallback).
 pub async fn fetch_component_xml(
     client: &HttpClient,
     comp_type: &str,
@@ -320,85 +329,74 @@ pub async fn fetch_component_xml(
     let cp = if connection_point.is_empty() { "ProjectServer" } else { connection_point };
     let mgr = JcaBdeManager::new(client, cp);
 
-    let method = if context_xml.is_some() { "GetActivitySource" } else { "GetProjectSource" };
-    let eff_type = if ctype_lower == "extension" || comp_name.to_lowercase().starts_with("txes") {
-        "library"
-    } else {
-        &ctype_lower
-    };
-
+    let is_extension = ctype_lower == "extension" || comp_name.to_lowercase().starts_with("txes");
+    let source_method = if context_xml.is_some() { "GetActivitySource" } else { "GetProjectSource" };
+    let eff_type = if is_extension { "library" } else { ctype_lower.as_str() };
+    let escaped_name = ln_jca::escape_xml(comp_name);
     let ver_line = eff_vrc
         .map(|v| format!("\n  <versionID>{}</versionID>", ln_jca::escape_xml(v)))
         .unwrap_or_default();
-    let req_xml = format!(
-        "<StudioComponent>\n\
-        \x20 <type>{eff_type}</type>\n\
-        \x20 <name>{comp_name}</name>{ver_line}\n\
-        </StudioComponent>"
-    );
 
-    let params = BdeParams {
+    let studio_req = format!(
+        "<StudioComponent>\n\
+        \x20 <type>{}</type>\n\
+        \x20 <name>{}</name>{ver_line}\n\
+        </StudioComponent>",
+        ln_jca::escape_xml(eff_type),
+        escaped_name
+    );
+    let studio_params = BdeParams {
         bde_name: "StudioComponent".to_string(),
-        method_name: method.to_string(),
+        method_name: source_method.to_string(),
         mode: Some(BdeExecutionMode::Bde),
-        request_xml: Some(req_xml),
+        request_xml: Some(studio_req),
         context_xml: context_xml.map(|s| s.to_string()),
         ..Default::default()
     };
 
-    if let Ok(resp) = mgr.execute(&params).await {
-        if !resp.is_empty() && (resp.contains('<') || resp.contains("DR_")) {
-            return Ok(resp);
-        }
-    }
-
-    // Fallback 1: CmGet on bde_name
+    // Build 0640 CmGet.java wire contract: {bde_name}.Get with flat <name>, <type>, <includeCustomerFields>, <optionalContent>
+    let cm_get_type = if is_extension { "library" } else { ctype_lower.as_str() };
     let cm_req = format!(
         "<{bde_name}>\n\
-        \x20 <name>{comp_name}</name>\n\
-        \x20 <type>{ctype_lower}</type>\n\
+        \x20 <name>{escaped_name}</name>\n\
+        \x20 <type>{}</type>{ver_line}\n\
         \x20 <includeCustomerFields>yes</includeCustomerFields>\n\
         \x20 <optionalContent>yes</optionalContent>\n\
-        </{bde_name}>"
+        </{bde_name}>",
+        ln_jca::escape_xml(cm_get_type)
     );
-
     let cm_params = BdeParams {
         bde_name: bde_name.to_string(),
-        method_name: "CmGet".to_string(),
+        method_name: "Get".to_string(),
         mode: Some(BdeExecutionMode::Bde),
         request_xml: Some(cm_req),
         context_xml: context_xml.map(|s| s.to_string()),
         ..Default::default()
     };
 
-    if let Ok(resp) = mgr.execute(&cm_params).await {
-        if !resp.is_empty() && (resp.contains('<') || resp.contains("DR_")) {
+    if is_extension {
+        if let Ok(resp) = mgr.execute(&studio_params).await {
+            if is_usable_component_response(&resp) {
+                return Ok(resp);
+            }
+        }
+        return mgr.execute(&cm_params).await;
+    }
+
+    let cm_res = mgr.execute(&cm_params).await;
+    if let Ok(resp) = &cm_res {
+        if is_usable_component_response(resp) {
+            return Ok(resp.clone());
+        }
+    }
+
+    if let Ok(resp) = mgr.execute(&studio_params).await {
+        if is_usable_component_response(&resp) {
             return Ok(resp);
         }
     }
 
-    // Fallback 2: Get on bde_name
-    let (pkg, mod_code, _) = ln_model::path_resolver::split_component_name(comp_name);
-    let legacy_req = format!(
-        "<{bde_name}>\n\
-        \x20 <GetRequest>\n\
-        \x20   <name>{comp_name}</name>\n\
-        \x20   <package>{pkg}</package>\n\
-        \x20   <module>{mod_code}</module>\n\
-        \x20 </GetRequest>\n\
-        </{bde_name}>"
-    );
-
-    let legacy_params = BdeParams {
-        bde_name: bde_name.to_string(),
-        method_name: "Get".to_string(),
-        mode: Some(BdeExecutionMode::Bde),
-        request_xml: Some(legacy_req),
-        context_xml: context_xml.map(|s| s.to_string()),
-        ..Default::default()
-    };
-
-    mgr.execute(&legacy_params).await
+    cm_res
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
