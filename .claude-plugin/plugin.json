@@ -1,7 +1,7 @@
 {
   "name": "skill-ln",
-  "version": "3.0.0",
-  "description": "Infor ERP LN / Baan 4GL programmer's guide, 26-rule static 4GL auditor, and headless Infor LN Studio 10.8 automation & 32-tool MCP server.",
+  "version": "3.1.0",
+  "description": "Infor ERP LN / Baan 4GL programmer's guide, 38-rule static 4GL auditor, and headless Infor LN Studio 10.8 automation & 34-tool MCP server.",
   "author": {
     "name": "Skill_LN Team"
   },

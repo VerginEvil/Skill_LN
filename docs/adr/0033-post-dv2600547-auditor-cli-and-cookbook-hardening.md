@@ -1,6 +1,6 @@
 # ADR 0033: Post-DV2600547 Auditor, CLI, Validator & Cookbook Hardening
 
-- **Status**: Implemented (`v3.0.0`)
+- **Status**: Implemented (`v3.1.0`)
 - **Date**: 2026-12-11
 - **Extends**: ADR 0017 (Runtime Error Prevention & Audit Guardrails), ADR 0020 (Extension Modeler Non-Context Boundary), ADR 0028 (Rust SSOT), ADR 0031 (SQLite KB & Distribution), ADR 0032 (Ctrl+S Save-Build Parity)
 

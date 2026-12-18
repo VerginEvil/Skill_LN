@@ -9,7 +9,7 @@
 .EXAMPLE
     irm https://raw.githubusercontent.com/VerginEvil/Skill_LN/main/install.ps1 | iex
 .EXAMPLE
-    .\install.ps1 -Version v3.0.0 -Agent antigravity
+    .\install.ps1 -Version v3.1.0 -Agent antigravity
 #>
 [CmdletBinding()]
 param(

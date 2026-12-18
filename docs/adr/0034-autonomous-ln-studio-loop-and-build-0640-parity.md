@@ -1,6 +1,6 @@
 # ADR 0034: Autonomous End-to-End `ln-studio` Loop & Infor LN Studio 10.8 Build 0640 Parity
 
-- **Status**: Implemented (`v3.0.0`)
+- **Status**: Implemented (`v3.1.0`)
 - **Date**: 2026-12-18
 - **Extends / Refines**: ADR 0006 (Extension Modeler Boundary), ADR 0007 (Headless JCA & Pre-Commit SCM Boundary), ADR 0008 (Split `deploy-test` & OAuth2 Lifecycle), ADR 0012 (Persistent JCA Daemon), ADR 0021 (Rust SSOT & `tde_schema_0640.json`), ADR 0028 (Schema-Driven MCP Registry), ADR 0030 (Dependency-Ordered Put), ADR 0032 (Eclipse `Ctrl+S` Save-Build Parity — refined `<cmSaveBatchNr>` scope)
 

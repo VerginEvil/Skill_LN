@@ -3,7 +3,7 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/VerginEvil/Skill_LN/main/install.sh | sh
 # Env options:
-#   SKILL_LN_VERSION="latest" (or "v3.0.0")
+#   SKILL_LN_VERSION="latest" (or "v3.1.0")
 #   SKILL_LN_INSTALL_DIR="$HOME/.local/bin"
 #   SKILL_LN_AGENT="" (antigravity|claude|cursor|gemini|standard)
 #   SKILL_LN_SKIP_KB_SYNC="0"

@@ -221,7 +221,7 @@ def write_sha256sums(assets: List[Path], dist_dir: Path) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(description="Package Skill_LN release assets")
-    parser.add_argument("--version", default="v3.0.0", help="Release version tag (e.g. v3.0.0)")
+    parser.add_argument("--version", default="v3.1.0", help="Release version tag (e.g. v3.1.0)")
     parser.add_argument("--output-dir", default="dist", help="Output directory for archives")
     parser.add_argument("--target", default=None, help="Optional target triple override")
     parser.add_argument("--skip-kb", action="store_true", help="Skip building ln-kb.db")

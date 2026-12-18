@@ -1,6 +1,6 @@
 # ADR 0032: Eclipse Ctrl+S Save-Build Parity & Server Validation
 
-- **Status**: Implemented (`v3.0.0`)
+- **Status**: Implemented (`v3.1.0`)
 - **Date**: 2026-12-10
 - **Supersedes / Extends**: ADR 0006 (Extension Modeler Boundary), ADR 0007 (Headless JCA & Pre-Commit SCM Boundary), ADR 0021 (Rust SSOT), ADR 0028 (Schema-Driven MCP Registry)
 

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v3.0.0)"
+        description: "Release tag (e.g. v3.1.0)"
         required: true
-        default: "v3.0.0"
+        default: "v3.1.0"
 
 jobs:
   build-binaries:
@@ -55,7 +55,7 @@ jobs:
           ref = os.environ.get("GITHUB_REF_NAME", "")
           tag = ref if ref.startswith("v") else "${{ github.event.inputs.tag_name }}"
           if not tag:
-              tag = "v3.0.0"
+              tag = "v3.1.0"
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
               fh.write(f"RELEASE_TAG={tag}\n")
 
@@ -122,7 +122,7 @@ jobs:
             $ver = "${{ github.event.inputs.tag_name }}"
           }
           if (-not $ver) {
-            $ver = "v3.0.0"
+            $ver = "v3.1.0"
           }
           Write-Output "RELEASE_TAG=$ver" >> $env:GITHUB_ENV
 

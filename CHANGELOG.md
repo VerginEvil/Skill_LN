@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.1.0] - 2026-12-18
+
+### Added
+- **Autonomous End-to-End `ln-studio` Loop & Build 0640 Parity (ADR 0034)**:
+  - **Persistent JCA Session Pooling & Auto-Managed `ln-daemon`**: Added in-process `JcaSessionPool` in `skill-ln mcp-stdio` keyed by `(workspace_dir, endpoint_url)` with live token hot-swap and graceful `disconnect_all()` on EOF, plus `skill-ln daemon --start [--foreground|--status|--stop|--restart|--token|--idle-timeout]` and automatic `ViaDaemon` CLI routing (`--no-daemon` / `LN_NO_DAEMON=1` opt-out with `Direct` fallback).
+  - **REA-Extracted Build 0640 BDEs & Fast Online Validation (`ln-scm`)**: Integrated `FglStudio.GetComponentDetails` (batched 20 items/call) with 5-minute TTL cache (`.ln_online_cache.json`, `--no-cache` bypass) replacing slow `%` catalog dumps; added `FglStudio.GetCDFFields` (`--with-cdf`), `FglStudio.GetExtFormFields` & `FglStudio.GetExtCustomFormCommands` (`--with-ext`), `getMaxTiv` / `getMaxReportTiv` (`--check-tiv`), `isCheckboxDomain`, `hasPermission` / `hasPermissionForComponent` (`--check-permissions`), `GetObjectList`, and `DR_Module.GetActivitySource` / `GetProjectSource`.
+  - **12-Type Deep Inspection, `pipeline` & `--push`**: Expanded `ComponentInspection` across all 12 component types, added `--push` to component creation CLI/MCP (`push`, `all_created`, `all_dirty`), wired `skill-ln pipeline` end-to-end (`Generate -> SyncAdmin -> Validate [--fix] -> Put --all-created -> Compile`), added `report --from-server` (`DR_Report.Generate`), and upgraded `diff-component` for nested XML structural comparison.
+  - **Full VSC Lifecycle Suite (Tool #34 `ln_vsc` & `skill-ln vsc`)**: Exposed Tier-1 `check` (`VSC.isVSCEnabled`), `list` (`VSC.List`), and `help` (`VSC.getVSCMessageHelp`), plus Tier-3 confirmation-gated (`--confirm` / `confirm=true`) `accept` (`VSC.AcceptWarning`) and `decline` (`VSC.DeclineWarning`).
+  - **3-Channel OAuth2 Auth & Direct JWT Handoff (`ln-auth`, `ln-jca`)**: Added reactive HTTP `401 Unauthorized` refresh-and-retry across `connect`/`share`/`bde_call`, workspace-isolated cryptographic OOB `state`, and direct JWT handoff (`login --access-token` / `--token-stdin` / `LN_ACCESS_TOKEN` / `ln_login`) with daemon/pool hot-swap.
+- **Eclipse `Ctrl+S` Save-Build Parity (ADR 0032)**:
+  - Added unified `skill-ln save-component` (`save`) CLI & Tool #33 `ln_save_component` (`ADR 0006 Check -> Drift Guard -> Inject -> Pre-Validate & <editorSaveBatchNr> -> DR_*.Put -> DR_*.Compile -> .rptdsrc/.fnc dependents -> lock-safe .markers sync -> optional --vsc`).
+- **Post-`DV2600547` 4GL Auditor, CLI & Cookbook Hardening (ADR 0033 — 38 Total Audit Rules)**:
+  - Added `DAL008` (`<bic_dal2>`-poisoned UI globals in DAL2/Extensions), `API001` (unknown calls in `dal.*`/`db.*`/`seq.*`/`utc.*`/`stpapi.*`), `EXT004` `table.super()` expression-context ban, `DMN003` `etol(<enum>) = <int/macro>` checks, and auditable `|#audit-ignore <RULE>: <reason>` (allowlisted for `DAL004`, `DBG001`, `DMN003`, `SQL011`).
+  - Added multi-activity checkout drift checks on `inject`/`save-component` (`--force` override), `--with-domains` & comma-separated `--name` on `sync-reference`, and `extension-hooks --hook <name> [--copy]`.
+
+### Changed
+- **Schema-True 12-Type TDE Authoring & Unified DD Dependency Ordering (`ln-model`, `ln-scm`)**:
+  - Aligned all 12 generators (plus `chart`) with `tde_schema_0640.json` (centralized XML escaping, canonical `<Version>`/`<sourceVersion>`, stripped synthetic `xmlns`, `<FormCommand>` inside `<Form>` with `<subType>`, `<MessageTranslation>`/`<QuestionTranslation>` `<description>`, `<FileContent><FileString>`, single-prefix table labels, 80/132-col report grids) and enforced `inspect_unknown_nodes` in Layer 2 validation.
+  - Keyed `discover_dirty_components` by `(comp_type, stem)` and standardized dependency ordering (`label -> domain -> table -> library -> function -> ... -> session -> menu -> extension`) across SCM/build/push pipelines.
+- **Check-In Write-Back, `deploy-test` & `prepare-end-activity` Parity**:
+  - Synced `<cmSaveBatchNr>` from `<editorSaveBatchNr>` after `Put` on `session` (`DR_Controller`) and `table` (`DR_Table`), wrote server-returned `<DR_*>` XML back to disk Read-Only on `CheckIn`, skipped `Compile` for metadata-only types in `deploy-test`, and updated `prepare-end-activity` to call `DR_Solution.ValidateDevelopmentActivity` (`_admin` with `_dev` fallback) and run VSC only on modified/created/checked-out components.
+- **Cookbooks & Manifests**: Hardened cookbooks `01`, `02`, `06b`, and `06d` (removed `dal.reset.object()`, documented `<cdf>.is.readonly()` and Type 4 error reporting), and bumped workspace/manifest versions to `3.1.0` (`38` audit rules, `34` MCP tools).
+
+### Fixed
+- **Live LN 10.8 Build 0640 Wire Protocol & Context Fixes**:
+  - Fixed `resolve_activity_context` to consult Eclipse binary `PropertyBucket` (`.indexes/properties.index`), routed BDE calls through `<project>_dev`, used `CmGet` (`{bde}.Get`) / `StudioComponent.Get` per `supportsStudioComponentGet`, aligned `DR_Create`/domain/session/VSC/XML fault parsing with live LN 10.8 responses, and repaired `compile-source` (`Bde` mode + XML escaping).
+  - Fixed `ln-auth` to persist `saak`/`sask`/`ru` on `connect`, normalize `AppScope` spaces with HTTP Basic Auth, cache `LN_STUDIO_HOME` into `~/.ln_studio/studio_home.txt` with clearer `.ionapi` errors, enforce `.metadata/.lock` and collision-free slot parsing in `connectivity.prefs`, repair `doc-read` KB path resolution, and exempt standard inherited labels & `sel.use.*` in offline Validator L3.
+
+---
+
 ## [3.0.0] - 2026-12-10
 
 ### Added

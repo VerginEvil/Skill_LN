@@ -12,14 +12,14 @@
 
 ---
 
-### 📦 Pre-Packaged Release Bundles (v3.0.0)
+### 📦 Pre-Packaged Release Bundles (v3.1.0)
 Download standalone binaries, single-file SQLite KB (`ln-kb.db`), SHA256 checksums, or lightweight skill zips without cloning the full repository:  
 [⚡ **skill-ln.exe (Windows x64)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/skill-ln.exe) • 
 [🗄️ **SQLite FTS5 KB (`ln-kb.db`)**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/ln-kb.db) • 
 [🔐 **SHA256SUMS.txt**](https://github.com/VerginEvil/Skill_LN/releases/latest/download/SHA256SUMS.txt) • 
-[📚 **Light Progguide Skill (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.0.0/erp-ln-progguide-v3.0.0.zip) • 
-[🛠 **Light Studio Skill (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.0.0/ln-studio-v3.0.0.zip) • 
-[🎨 **VS Code Grammar (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.0.0/skill-ln-vscode-v3.0.0.zip) • 
+[📚 **Light Progguide Skill (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.1.0/erp-ln-progguide-v3.1.0.zip) • 
+[🛠 **Light Studio Skill (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.1.0/ln-studio-v3.1.0.zip) • 
+[🎨 **VS Code Grammar (ZIP)**](https://github.com/VerginEvil/Skill_LN/releases/download/v3.1.0/skill-ln-vscode-v3.1.0.zip) • 
 [🏷️ **All Release Notes**](CHANGELOG.md)
 
 ---
@@ -161,7 +161,7 @@ flowchart TD
 | **Extension Modeler Boundary** | ❌ Confusing SCM error when checking out extensions | ✅ Authoritative guardrails ([ADR 0006](docs/adr/0006-ln-studio-extension-readonly-and-lnui-workflow.md)) & local hook extractor |
 | **Code Validation** | ❌ Only compiler errors visible at server build time | ✅ 4-layer static/online activity validation & 38-rule 4GL linter |
 | **Post-Commit VRC Sync** | ❌ Manual re-fetch risking overwrite of local edits | ✅ `sync-activity` refreshes committed files keeping `Dirty`/`CheckedOut` edits |
-| **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 33 `schemars` tools (`skill-ln mcp-stdio`) |
+| **AI Agent Integration** | ❌ Not possible (no API or headless automation) | ✅ Native JSON-RPC 2.0 MCP server with 34 `schemars` tools (`skill-ln mcp-stdio`) |
 
 ---
 
@@ -185,7 +185,7 @@ skill-ln login --workspace PRD_ENV --status
 *Validates HTTPS BDE connectivity, refreshes OAuth2 tokens silently when possible, syncs Eclipse `cloudenv`/`connectivity.prefs`, and caches credentials at `~/.ln_studio/tokens/`.*
 
 ### Step 3: Launch Native AI Agent MCP Server
-Connect your AI Coding Agent (Antigravity, Claude Desktop, Cursor, Gemini CLI) to Infor LN via 33 Stdio MCP tools:
+Connect your AI Coding Agent (Antigravity, Claude Desktop, Cursor, Gemini CLI) to Infor LN via 34 Stdio MCP tools:
 ```bash
 skill-ln mcp-setup --client antigravity --apply
 # or
@@ -201,8 +201,9 @@ skill-ln mcp-setup --client gemini --apply
 
 ## What's New in Recent Major Updates
 
-- **Autonomous Build 0640 Loop, JCA Pooling & 3-Channel Auth ([ADR 0034](docs/adr/0034-autonomous-ln-studio-loop-and-build-0640-parity.md))**: Wired in-process `JcaSessionPool` in `mcp-stdio` and auto-managed `ln-daemon` transport (`--no-daemon` opt-out); fixed binary `PropertyBucket` activity resolution, `<project>_dev` routing, `(comp_type, stem)` dirty discovery, and DD dependency ordering; brought all 12 TDE generators & Layer 2 validation into `tde_schema_0640.json` parity with `--push`, `report --from-server`, and real end-to-end `pipeline`; added batched `FglStudio.GetComponentDetails` (20/call + 5m TTL cache), 12-type deep inspection (`--with-cdf`/`--with-ext`), `CheckIn` server `<DR_*>` XML write-back, `<cmSaveBatchNr>` sync on `.ses`/`.tbl`, full `VSC` lifecycle (`vsc` / Tool #34 `ln_vsc`), reactive `401` refresh-and-retry, 3-channel `--access-token` JWT handoff, and lock-safe `connectivity.prefs`.
-- **Post-`DV2600547` Auditor, CLI, Validator & Cookbook Hardening ([ADR 0033](docs/adr/0033-post-dv2600547-auditor-cli-and-cookbook-hardening.md))**: Added `DAL008` (`<bic_dal2>` UI globals), `API001` (unknown calls in `dal.*`/`db.*`/`seq.*`/`utc.*`/`stpapi.*`), `EXT004` `table.super()` expression ban, `DMN003` `etol()` literal/macro checks, and allowlisted `|#audit-ignore <RULE>: <reason>`; repaired `extension-hooks --hook`, `doc-read` external CWD KB resolution, and offline `validate` L3 inherited labels / `sel.use.*`; enforced multi-activity checkout drift checks on `inject`/`save-component` (`--force` override); added comma-separated `--name` & `--with-domains` to `sync-reference`; and hardened cookbooks (`06b`, `06d`, `01_ext`, `02_dal`).
+- **Autonomous Build 0640 Loop, JCA Pooling & 3-Channel Auth (`v3.1.0`, [ADR 0034](docs/adr/0034-autonomous-ln-studio-loop-and-build-0640-parity.md))**: Wired in-process `JcaSessionPool` in `mcp-stdio` and auto-managed `ln-daemon` transport (`--no-daemon` opt-out); fixed binary `PropertyBucket` activity resolution, `<project>_dev` routing, `(comp_type, stem)` dirty discovery, and DD dependency ordering; brought all 12 TDE generators & Layer 2 validation into `tde_schema_0640.json` parity with `--push`, `report --from-server`, and real end-to-end `pipeline`; added batched `FglStudio.GetComponentDetails` (20/call + 5m TTL cache), 12-type deep inspection (`--with-cdf`/`--with-ext`), `CmGet`/`StudioComponent.Get` fetch parity, `CheckIn` server `<DR_*>` XML write-back, `<cmSaveBatchNr>` sync on `.ses`/`.tbl`, full `VSC` lifecycle (`vsc` / Tool #34 `ln_vsc`), reactive `401` refresh-and-retry, 3-channel `--access-token` JWT handoff, and lock-safe `connectivity.prefs`.
+- **Post-`DV2600547` Auditor, CLI, Validator & Cookbook Hardening (`v3.1.0`, [ADR 0033](docs/adr/0033-post-dv2600547-auditor-cli-and-cookbook-hardening.md))**: Added `DAL008` (`<bic_dal2>` UI globals), `API001` (unknown calls in `dal.*`/`db.*`/`seq.*`/`utc.*`/`stpapi.*`), `EXT004` `table.super()` expression ban, `DMN003` `etol()` literal/macro checks, and allowlisted `|#audit-ignore <RULE>: <reason>` (38 rules total); repaired `extension-hooks --hook`, `doc-read` external CWD KB resolution, and offline `validate` L3 inherited labels / `sel.use.*`; enforced multi-activity checkout drift checks on `inject`/`save-component` (`--force` override); added comma-separated `--name` & `--with-domains` to `sync-reference`; and hardened cookbooks (`06b`, `06d`, `01_ext`, `02_dal`).
+- **Eclipse `Ctrl+S` Save-Build Parity & Repaired `compile-source` (`v3.1.0`, [ADR 0032](docs/adr/0032-eclipse-ctrl-s-save-build-parity.md))**: Added unified `save-component` (`save`) CLI & Tool #33 `ln_save_component` (`Put -> Compile -> .rptdsrc/.fnc dependents -> lock-safe .markers sync -> optional VSC`), repaired `build` to `Put` dirty components in DD order first, and fixed `FglStudio.compileSource` (`Bde` mode + XML-escaped payloads + empty-result fault detection).
 - **Zero-Clone Distribution, Single-File SQLite KB & 32 MCP Tools ([ADR 0031](docs/adr/0031-production-grade-skill-distribution-and-sqlite-kb.md))**: Split heavy `knowledge/` corpus from lightweight embedded skills (~205 KB, 32 files), normalized `ln-studio` naming, added `ln-kb.db` SQLite FTS5 bundling (`kb-build`, `kb-sync --from-file`, `doc-read`), offline `skill-install` + `doctor`, Safe JSON Merge `mcp-setup`, `install.ps1`/`install.sh` with SHA256 verification, `skills.sh.json` + `.claude-plugin/plugin.json`, and 4 new MCP KB/auditor tools (`ln_fn_search`, `ln_doc_search`, `ln_doc_read`, `ln_audit_4gl`).
 - **100% Native Rust Single Source of Truth (`skill-ln`) ([ADR 0028](docs/adr/0028-rust-single-source-of-truth-and-python-parity-retirement.md))**: Retired Python runtime parity under `.agents/skills/`, introduced `schemars`-driven MCP schema validation + `export-mcp-schema`, multi-skill `doc-search` (`progguide`/`studio`/`all`), Pure-Rust golden fixtures, and automated multi-OS release packaging.
 - **Label Parity, Cloud SCM & VRC Sync Hardening ([ADR 0023](docs/adr/0023-label-xml-parity-cloud-scm-and-vrc-sync-hardening.md))**: Single-Line TDE XML invariant, parameterized `<LabelVariant><context>` (`1`/`2`/`10`), session `<fieldLabel>` stripping, Activity-Based Cloud SCM detection, seamless `DR_Create -> CheckOut -> Put/CheckIn`, `VSC.executeVSC`, and post-End-Activity `sync-activity`.
@@ -406,8 +407,8 @@ npx skills add VerginEvil/Skill_LN
 
 ### 4. Manual ZIP & Air-Gapped / Firewall Fallback (Enterprise Windows)
 If corporate firewall, proxy, or PowerShell policy blocks bootstrap scripts:
-1. Download `skill-ln-v3.0.0-x86_64-pc-windows-msvc.zip`, `ln-kb.db`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/VerginEvil/Skill_LN/releases/latest).
-2. Verify SHA256 in PowerShell: `Get-FileHash .\skill-ln-v3.0.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256` and `Get-FileHash .\ln-kb.db -Algorithm SHA256`.
+1. Download `skill-ln-v3.1.0-x86_64-pc-windows-msvc.zip`, `ln-kb.db`, and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/VerginEvil/Skill_LN/releases/latest).
+2. Verify SHA256 in PowerShell: `Get-FileHash .\skill-ln-v3.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256` and `Get-FileHash .\ln-kb.db -Algorithm SHA256`.
 3. Extract `skill-ln.exe` to a folder on `PATH` (e.g. `%LOCALAPPDATA%\skill-ln\bin`), then run:
 ```powershell
 skill-ln kb-sync --from-file .\ln-kb.db
@@ -465,7 +466,7 @@ python scripts/run_checks.py --sync-skill
 [PASS] Rust-to-Doc MCP schema parity verified (34 tools exported & documented).
 
 === [3d/5] Checking Ecosystem Manifests & Version Sync Gate ===
-[PASS] Ecosystem manifests & version sync verified (v3.0.0, skills=['erp-ln-progguide', 'ln-studio']).
+[PASS] Ecosystem manifests & version sync verified (v3.1.0, skills=['erp-ln-progguide', 'ln-studio']).
 
 === [4/4] Running Rust Core & Dev/CI Test Suites ===
 [PASS] Full verification suite passed cleanly.
@@ -528,7 +529,7 @@ Skill_LN/
 │
 ├── docs/                             # Architecture Decision Records (ADRs) & Knowledge
 │   ├── glossary/GLOSSARY.md          # Infor LN terminology, domains, and concepts
-│   ├── adr/                          # Architecture Decision Records (ADR 0001 - 0031)
+│   ├── adr/                          # Architecture Decision Records (ADR 0001 - 0034)
 │   ├── skills/                       # Detailed guides for erp-ln-progguide & ln-studio
 │   ├── agents/                       # AI Agent domain & issue tracking guidelines
 │   ├── plans/                        # Architecture & implementation plans
