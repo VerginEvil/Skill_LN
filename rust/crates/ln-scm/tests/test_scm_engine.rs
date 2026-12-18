@@ -691,3 +691,197 @@ async fn test_checkout_uncheckout_checkin_route_dev_and_use_dependency_order() {
         vec!["DR_Label", "DR_Domain", "DR_Table", "DR_Controller", "DR_Menu"]
     );
 }
+
+async fn start_put_fault_mock_server(
+    mode: &'static str,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let ops = Arc::new(Mutex::new(Vec::new()));
+    let ops_bg = ops.clone();
+    let created = Arc::new(AtomicBool::new(false));
+    let checked_out = Arc::new(AtomicBool::new(false));
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let ops_c = ops_bg.clone();
+            let created_c = created.clone();
+            let checked_out_c = checked_out.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 32768];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let bde = req_line
+                    .split("bdename=")
+                    .nth(1)
+                    .and_then(|s| s.split('&').next())
+                    .unwrap_or("");
+                let method = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("");
+
+                let body = if req_line.contains("method=connect") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=share") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=bdecall") {
+                    ops_c.lock().await.push(format!("{bde}.{method}"));
+                    match (mode, method) {
+                        ("http200_xml_fault", "Put") => {
+                            if !created_c.load(Ordering::SeqCst) || !checked_out_c.load(Ordering::SeqCst) {
+                                "<DR_TableResponse><InformationArea><Message type=\"error\"><message>Component txabc100 does not exist on server</message></Message></InformationArea></DR_TableResponse>".to_string()
+                            } else {
+                                "<DR_TableResponse><DataArea><DR_Table><name>txabc100</name><versionID>B61O_a_ext.2</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                            }
+                        }
+                        ("http200_xml_fault", "DR_Create") | ("proactive", "DR_Create") => {
+                            created_c.store(true, Ordering::SeqCst);
+                            "<DR_TableResponse><DataArea><DR_Table><name>txabc100</name><versionID>B61O_a_ext.1</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                        }
+                        ("http200_xml_fault", "CheckOut") | ("proactive", "CheckOut") => {
+                            checked_out_c.store(true, Ordering::SeqCst);
+                            "<DR_TableResponse><DataArea><DR_Table><name>txabc100</name><versionID>B61O_a_ext.1</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                        }
+                        ("proactive", "Put") => {
+                            "<DR_TableResponse><DataArea><DR_Table><name>txabc100</name><versionID>B61O_a_ext.2</versionID></DR_Table></DataArea></DR_TableResponse>".to_string()
+                        }
+                        ("dr_create_fault", "DR_Create") => {
+                            "<DR_TableResponse><DataArea><error><message>DR_Create denied by server</message></error></DataArea></DR_TableResponse>".to_string()
+                        }
+                        ("checkout_fault", "DR_Create") => {
+                            "<DR_TableResponse><DataArea><Ok/></DataArea></DR_TableResponse>".to_string()
+                        }
+                        ("checkout_fault", "CheckOut") => {
+                            "<DR_TableResponse><InformationArea><Message type=\"error\"><message>Lock conflict on CheckOut</message></Message></InformationArea></DR_TableResponse>".to_string()
+                        }
+                        _ => "<DR_TableResponse><DataArea><Ok/></DataArea></DR_TableResponse>".to_string(),
+                    }
+                } else {
+                    "<Ok/>".to_string()
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    (base_url, ops)
+}
+
+#[tokio::test]
+async fn test_put_component_http_200_xml_fault_triggers_dr_create_and_checkout() {
+    let (base_url, ops) = start_put_fault_mock_server("http200_xml_fault").await;
+    let client = HttpClient::new(&base_url, "tok");
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_F [PROJ_F]");
+    let tbl_path = act_dir.join("tx/table/abc/txabc100.tbl");
+    fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_F [PROJ_F]</name></projectDescription>").unwrap();
+    fs::write(&tbl_path, "<DR_Table><name>txabc100</name><DR_Module><Source><expression>code</expression></Source></DR_Module></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_checkout("tx/table/abc/txabc100.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let receipt = put_component(&client, "table", "txabc100", &act_dir, "PROJ_F", Some("B61O_a_ext"), None)
+        .await
+        .expect("HTTP 200 XML missing-on-server fault should trigger DR_Create -> CheckOut -> Put");
+    assert_eq!(receipt.status, "SUCCESS");
+    assert_eq!(receipt.version_id, "B61O_a_ext.2");
+
+    let recorded = ops.lock().await.clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "DR_Table.Put",
+            "DR_Table.DR_Create",
+            "DR_Table.CheckOut",
+            "DR_Table.Put",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn test_put_component_proactive_dr_create_when_admin_is_created() {
+    let (base_url, ops) = start_put_fault_mock_server("proactive").await;
+    let client = HttpClient::new(&base_url, "tok");
+
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_P [PROJ_P]");
+    let tbl_path = act_dir.join("tx/table/abc/txabc100.tbl");
+    fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_P [PROJ_P]</name></projectDescription>").unwrap();
+    fs::write(&tbl_path, "<DR_Table><name>txabc100</name><DR_Module><Source><expression>code</expression></Source></DR_Module></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/table/abc/txabc100.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let receipt = put_component(&client, "table", "txabc100", &act_dir, "PROJ_P", Some("B61O_a_ext"), None)
+        .await
+        .expect("Proactive DR_Create -> CheckOut -> Put should succeed");
+    assert_eq!(receipt.status, "SUCCESS");
+
+    let recorded = ops.lock().await.clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "DR_Table.DR_Create",
+            "DR_Table.CheckOut",
+            "DR_Table.Put",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn test_put_component_surfaces_dr_create_and_checkout_receipt_failures() {
+    // 1. DR_Create HTTP 200 XML fault surfaces explicitly without calling CheckOut or Put
+    let (url_create_fail, ops_create_fail) = start_put_fault_mock_server("dr_create_fault").await;
+    let client1 = HttpClient::new(&url_create_fail, "tok");
+    let td = tempdir().unwrap();
+    let act_dir = td.path().join("TASK_E [PROJ_E]");
+    let tbl_path = act_dir.join("tx/table/abc/txabc100.tbl");
+    fs::create_dir_all(tbl_path.parent().unwrap()).unwrap();
+    fs::write(act_dir.join(".project"), "<projectDescription><name>TASK_E [PROJ_E]</name></projectDescription>").unwrap();
+    fs::write(&tbl_path, "<DR_Table><name>txabc100</name><DR_Module><Source><expression>code</expression></Source></DR_Module></DR_Table>").unwrap();
+    let mut admin = AdminFile::new();
+    admin.after_create("tx/table/abc/txabc100.tbl");
+    admin.save_to_path(&act_dir.join(".admin")).unwrap();
+
+    let err1 = put_component(&client1, "table", "txabc100", &act_dir, "PROJ_E", Some("B61O_a_ext"), None)
+        .await
+        .unwrap_err();
+    assert!(
+        err1.to_string().contains("DR_Create denied by server"),
+        "Expected DR_Create fault message, got: {err1}"
+    );
+    assert_eq!(ops_create_fail.lock().await.as_slice(), &["DR_Table.DR_Create"]);
+
+    // 2. CheckOut HTTP 200 XML fault surfaces explicitly without calling Put
+    let (url_cko_fail, ops_cko_fail) = start_put_fault_mock_server("checkout_fault").await;
+    let client2 = HttpClient::new(&url_cko_fail, "tok");
+    let err2 = put_component(&client2, "table", "txabc100", &act_dir, "PROJ_E", Some("B61O_a_ext"), None)
+        .await
+        .unwrap_err();
+    assert!(
+        err2.to_string().contains("Lock conflict on CheckOut"),
+        "Expected CheckOut fault message, got: {err2}"
+    );
+    assert_eq!(
+        ops_cko_fail.lock().await.as_slice(),
+        &["DR_Table.DR_Create", "DR_Table.CheckOut"]
+    );
+}

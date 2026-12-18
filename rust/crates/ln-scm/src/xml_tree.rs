@@ -258,10 +258,17 @@ fn find_node_fault(node: &SimpleXmlNode) -> Option<String> {
     None
 }
 
+fn find_non_empty_text<'a>(node: &'a SimpleXmlNode, tag: &str) -> Option<&'a str> {
+    node.find_all(tag)
+        .into_iter()
+        .map(|n| n.text.trim())
+        .find(|t| !t.is_empty())
+}
+
 fn extract_fault_text(node: &SimpleXmlNode) -> String {
-    node.find_text("message")
-        .or_else(|| node.find_text("description"))
-        .or_else(|| node.find_text("faultstring"))
+    find_non_empty_text(node, "message")
+        .or_else(|| find_non_empty_text(node, "description"))
+        .or_else(|| find_non_empty_text(node, "faultstring"))
         .or_else(|| {
             let t = node.text.trim();
             (!t.is_empty()).then_some(t)

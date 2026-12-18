@@ -596,6 +596,16 @@ pub fn parse_scm_receipt(
         }
     }
 
+    // 1b. Check structured XML faults (e.g. HTTP 200 <InformationArea><Message type="error"> or nested <error>/<fault>)
+    if let Some(fault) = crate::xml_tree::extract_xml_fault(raw) {
+        return Err(ScmError::ServerExecution {
+            component_name: comp_name.to_string(),
+            operation: operation.to_string(),
+            message: fault,
+            raw_response: raw.to_string(),
+        });
+    }
+
     // 2. Parse XML and check root tag
     let tree = parse_xml_to_tree(raw).map_err(|e| ScmError::ServerExecution {
         component_name: comp_name.to_string(),
@@ -916,13 +926,28 @@ pub async fn uncheckout_component(
     Ok(receipt)
 }
 
+fn is_missing_on_server_message(msg: &str) -> bool {
+    let lower = msg.to_lowercase();
+    lower.contains("not found")
+        || lower.contains("does not exist")
+        || lower.contains("unknownobject")
+        || lower.contains("unknown object")
+        || lower.contains("has not been checked out")
+        || lower.contains("not checked out")
+        || lower.contains("not checked-out")
+}
+
 fn is_missing_on_server_error(err: &ScmError) -> bool {
-    let msg = err.to_string().to_lowercase();
-    msg.contains("not found")
-        || msg.contains("does not exist")
-        || msg.contains("unknownobject")
-        || msg.contains("has not been checked out")
-        || msg.contains("not checked out")
+    is_missing_on_server_message(&err.to_string())
+}
+
+fn is_safe_already_checked_out_message(msg: &str) -> bool {
+    let low = msg.to_lowercase();
+    low.contains("already checked out")
+        && !low.contains("another")
+        && !low.contains("other")
+        && !low.contains("conflict")
+        && !low.contains("locked")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -946,9 +971,33 @@ async fn ensure_dr_create_and_checkout(
         context_xml: Some(context_xml.to_string()),
         ..Default::default()
     };
-    if let Err(e) = mgr.execute(&create_params).await {
-        if !e.to_string().to_lowercase().contains("already exist") {
-            return Err(e.into());
+    match mgr.execute(&create_params).await {
+        Ok(create_resp) => {
+            if let Some(fault) = crate::xml_tree::extract_xml_fault(&create_resp) {
+                if !fault.to_lowercase().contains("already exist") {
+                    return Err(ScmError::ServerExecution {
+                        component_name: comp_name.to_string(),
+                        operation: "DR_Create".to_string(),
+                        message: fault,
+                        raw_response: create_resp,
+                    });
+                }
+            } else {
+                parse_scm_receipt(
+                    &create_resp,
+                    comp_name,
+                    comp_type,
+                    "DR_Create",
+                    task_id,
+                    label_uuid,
+                    eff_base_vrc,
+                )?;
+            }
+        }
+        Err(e) => {
+            if !e.to_string().to_lowercase().contains("already exist") {
+                return Err(e.into());
+            }
         }
     }
 
@@ -968,8 +1017,109 @@ async fn ensure_dr_create_and_checkout(
         context_xml: Some(context_xml.to_string()),
         ..Default::default()
     };
-    let _ = mgr.execute(&cko_params).await?;
+    match mgr.execute(&cko_params).await {
+        Ok(cko_resp) => {
+            if let Some(fault) = crate::xml_tree::extract_xml_fault(&cko_resp) {
+                if !is_safe_already_checked_out_message(&fault) {
+                    return Err(ScmError::ServerExecution {
+                        component_name: comp_name.to_string(),
+                        operation: "CheckOut".to_string(),
+                        message: fault,
+                        raw_response: cko_resp,
+                    });
+                }
+            } else {
+                parse_scm_receipt(
+                    &cko_resp,
+                    comp_name,
+                    comp_type,
+                    "CheckOut",
+                    task_id,
+                    label_uuid,
+                    eff_base_vrc,
+                )?;
+            }
+        }
+        Err(e) => {
+            if !is_safe_already_checked_out_message(&e.to_string()) {
+                return Err(e.into());
+            }
+        }
+    }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_with_create_fallback(
+    mgr: &JcaBdeManager<'_>,
+    params: &BdeParams,
+    bde_name: &str,
+    comp_type: &str,
+    comp_name: &str,
+    content_xml: &str,
+    eff_base_vrc: &str,
+    task_id: &str,
+    label_uuid: &str,
+    context_xml: &str,
+    proactive_create: bool,
+) -> Result<String, ScmError> {
+    if proactive_create {
+        ensure_dr_create_and_checkout(
+            mgr,
+            bde_name,
+            comp_type,
+            comp_name,
+            content_xml,
+            eff_base_vrc,
+            task_id,
+            label_uuid,
+            context_xml,
+        )
+        .await?;
+        return Ok(mgr.execute(params).await?);
+    }
+
+    match mgr.execute(params).await {
+        Ok(resp) => {
+            if let Some(fault) = crate::xml_tree::extract_xml_fault(&resp) {
+                if is_missing_on_server_message(&fault) || is_missing_on_server_message(&resp) {
+                    ensure_dr_create_and_checkout(
+                        mgr,
+                        bde_name,
+                        comp_type,
+                        comp_name,
+                        content_xml,
+                        eff_base_vrc,
+                        task_id,
+                        label_uuid,
+                        context_xml,
+                    )
+                    .await?;
+                    return Ok(mgr.execute(params).await?);
+                }
+            }
+            Ok(resp)
+        }
+        Err(e) => {
+            let scm_e: ScmError = e.into();
+            if !is_missing_on_server_error(&scm_e) {
+                return Err(scm_e);
+            }
+            ensure_dr_create_and_checkout(
+                mgr,
+                bde_name,
+                comp_type,
+                comp_name,
+                content_xml,
+                eff_base_vrc,
+                task_id,
+                label_uuid,
+                context_xml,
+            )
+            .await?;
+            Ok(mgr.execute(params).await?)
+        }
+    }
 }
 
 /// Uploads modified component XML to server Activity workarea via `DR_*.Put`
@@ -1004,6 +1154,13 @@ pub async fn put_component(
     let dev_cp_owned = resolve_dev_cp(dev_connection, &meta.task_context, project_name);
     let dev_cp = dev_cp_owned.as_str();
 
+    let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
+    let admin_path = activity_dir.join(".admin");
+    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
+    let proactive_create = admin
+        .get(&rel_path)
+        .is_some_and(|e| e.is_created && !e.is_ever_checked_in);
+
     // Pre-Put Script Merge & Non-Empty Source Guardrail
     let content = ln_model::compact_tde_xml(&pre_put_merge_and_guard(&target_file, comp_name, comp_type, activity_dir)?);
 
@@ -1026,28 +1183,20 @@ pub async fn put_component(
         ..Default::default()
     };
 
-    let resp_xml = match mgr.execute(&params).await {
-        Ok(r) => r,
-        Err(e) => {
-            let scm_e: ScmError = e.into();
-            if !is_missing_on_server_error(&scm_e) {
-                return Err(scm_e);
-            }
-            ensure_dr_create_and_checkout(
-                &mgr,
-                bde_name,
-                comp_type,
-                comp_name,
-                &content,
-                eff_base_vrc,
-                &task_id,
-                &label_uuid,
-                &context_xml,
-            )
-            .await?;
-            mgr.execute(&params).await?
-        }
-    };
+    let resp_xml = execute_with_create_fallback(
+        &mgr,
+        &params,
+        bde_name,
+        comp_type,
+        comp_name,
+        &content,
+        eff_base_vrc,
+        &task_id,
+        &label_uuid,
+        &context_xml,
+        proactive_create,
+    )
+    .await?;
 
     let receipt = parse_scm_receipt(
         &resp_xml,
@@ -1060,9 +1209,6 @@ pub async fn put_component(
     )?;
 
     // Update .admin after_put
-    let rel_path = target_file.strip_prefix(activity_dir).unwrap_or(&target_file).to_string_lossy().to_string();
-    let admin_path = activity_dir.join(".admin");
-    let mut admin = AdminFile::load_from_path(&admin_path).unwrap_or_default();
     admin.after_put(&rel_path);
     let _ = admin.save_to_path(&admin_path);
 
@@ -1150,28 +1296,20 @@ pub async fn checkin_component(
         ..Default::default()
     };
 
-    let resp_xml = match mgr.execute(&params).await {
-        Ok(r) => r,
-        Err(e) => {
-            let scm_e: ScmError = e.into();
-            if !is_missing_on_server_error(&scm_e) {
-                return Err(scm_e);
-            }
-            ensure_dr_create_and_checkout(
-                &mgr,
-                bde_name,
-                comp_type,
-                comp_name,
-                &content,
-                eff_base_vrc,
-                &task_id,
-                &label_uuid,
-                &context_xml,
-            )
-            .await?;
-            mgr.execute(&params).await?
-        }
-    };
+    let resp_xml = execute_with_create_fallback(
+        &mgr,
+        &params,
+        bde_name,
+        comp_type,
+        comp_name,
+        &content,
+        eff_base_vrc,
+        &task_id,
+        &label_uuid,
+        &context_xml,
+        false,
+    )
+    .await?;
 
     let receipt = parse_scm_receipt(
         &resp_xml,

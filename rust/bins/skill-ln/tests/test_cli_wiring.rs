@@ -457,3 +457,368 @@ async fn test_cli_core5_and_remaining_authoring_flags() {
     assert!(rpt_xml.contains("<Source>"));
     assert!(rpt_xml.contains("lattr.print = true"));
 }
+
+async fn start_cli_subprocess_mock_jca() -> (String, Arc<Mutex<Vec<(String, String)>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let calls_bg = calls.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let calls_c = calls_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let bde = req_line
+                    .split("bdename=")
+                    .nth(1)
+                    .and_then(|s| s.split('&').next())
+                    .unwrap_or("")
+                    .to_string();
+                let method = req_line
+                    .split("bdemethod=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .unwrap_or("")
+                    .to_string();
+
+                let body = if req_line.contains("method=connect") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>0</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=share") {
+                    "<ConnectResponse><SessionID>s</SessionID><conid>1</conid></ConnectResponse>".to_string()
+                } else if req_line.contains("method=disconnect") {
+                    "<DisconnectResponse/>".to_string()
+                } else if req_line.contains("method=bdecall") {
+                    calls_c.lock().await.push((bde.clone(), method.clone()));
+                    match (bde.as_str(), method.as_str()) {
+                        ("DR_Report", "Generate") => {
+                            "<DR_ReportResponse><DataArea><DR_Report><name>txcmg04010100</name><Source><expression><![CDATA[| server rpt]]></expression></Source></DR_Report></DataArea></DR_ReportResponse>".to_string()
+                        }
+                        (_, "Compile") => {
+                            format!("<{bde}ShowResponse><DataArea><compileResult><summary totalErrors=\"0\" totalWarnings=\"0\"/></compileResult></DataArea></{bde}ShowResponse>")
+                        }
+                        _ => {
+                            format!("<{bde}Response><DataArea><{bde}><versionID>B61O_a_ext.1</versionID></{bde}></DataArea></{bde}Response>")
+                        }
+                    }
+                } else {
+                    "<Ok/>".to_string()
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    (base_url, calls)
+}
+
+fn setup_mock_ws_and_act(ws: &std::path::Path, task: &str, proj: &str) -> std::path::PathBuf {
+    let settings_dir = ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&settings_dir).unwrap();
+    std::fs::write(
+        settings_dir.join("com.infor.erpln.jca.connectivity.prefs"),
+        "ActivationType1=http_oauth2\nCloudEnvironment1=MOCK_ENV\nCompany1=0\nConfigurationCount=2\nHostName1=https\\://unused.invalid/LN/webservice\nName1=ProjectServer\n",
+    )
+    .unwrap();
+
+    let act = ws.join(format!("{task} [{proj}]"));
+    std::fs::create_dir_all(act.join(".settings")).unwrap();
+    std::fs::write(
+        act.join(".project"),
+        format!("<projectDescription><name>{task} [{proj}]</name></projectDescription>"),
+    )
+    .unwrap();
+    AdminFile::new().save_to_path(&act.join(".admin")).unwrap();
+
+    let mut bucket = PropertyBucket::new();
+    bucket.set_property("ProjectName", proj, "", "");
+    bucket.set_property("TaskName", task, "", "");
+    bucket.set_property("Label", "uuid-pipe-1", "", "");
+    bucket.set_property("ApplicationRelease", "B61O_a_ext", "", "");
+    bucket.set_property("DevelopmentTimeRepositoryAddress", &format!("{proj}_dev"), "", "");
+    bucket.save_to_path(&act.join(".settings/properties.index")).unwrap();
+    act
+}
+
+#[tokio::test]
+async fn test_cli_component_push_orders_dependencies_and_validates() {
+    let (base_url, calls) = start_cli_subprocess_mock_jca().await;
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    let act = setup_mock_ws_and_act(ws, "task_push", "PROJ_PUSH");
+
+    let spec_path = tmp.path().join("schema.yaml");
+    std::fs::write(
+        &spec_path,
+        r#"
+version_id: B61O_a_ext
+application: PROJ_PUSH
+labels:
+  - name: txcmg.lbl1
+    description: Test Label
+domains:
+  - name: txcmg.dmn1
+    description: Test Domain
+    native_datatype: 6
+    length: 10
+tables:
+  - code: txcmg010
+    description: Test Table
+    has_dal: true
+    fields:
+      - name: txcmg010.idno
+        domain: txcmg.dmn1
+        is_primary_key: true
+    indices:
+      - id: "1"
+        columns: [txcmg010.idno]
+sessions:
+  - code: txcmg0110m000
+    description: Test Session
+    main_table: txcmg010
+"#,
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+    let out = tokio::process::Command::new(bin)
+        .env("LN_WORKSPACE", ws)
+        .env("LN_JCA_ENDPOINT", &base_url)
+        .env("LN_ACCESS_TOKEN", "cli_tok")
+        .args([
+            "component",
+            "--spec",
+            spec_path.to_str().unwrap(),
+            "--output-dir",
+            act.to_str().unwrap(),
+            "--push",
+        ])
+        .output()
+        .await
+        .expect("run skill-ln component --push");
+
+    assert!(
+        out.status.success(),
+        "component --push failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let recorded = calls.lock().await.clone();
+    let put_order: Vec<&str> = recorded
+        .iter()
+        .filter(|(_, m)| m == "Put")
+        .map(|(b, _)| b.as_str())
+        .collect();
+    assert_eq!(
+        put_order,
+        vec!["DR_Label", "DR_Label", "DR_Label", "DR_Label", "DR_Label", "DR_Domain", "DR_Table", "DR_Controller"],
+        "Expected dependency order Put sequence, got: {recorded:?}"
+    );
+    assert!(
+        recorded.iter().any(|(b, m)| b == "DR_Label" && m == "DR_Create"),
+        "Expected DR_Create on newly generated label: {recorded:?}"
+    );
+
+    // Single-component --push on label
+    calls.lock().await.clear();
+    let out_lbl = tokio::process::Command::new(bin)
+        .env("LN_WORKSPACE", ws)
+        .env("LN_JCA_ENDPOINT", &base_url)
+        .env("LN_ACCESS_TOKEN", "cli_tok")
+        .args([
+            "label",
+            "--code",
+            "txcmg.lbl2",
+            "--description",
+            "Single Label",
+            "--activity",
+            act.to_str().unwrap(),
+            "--push",
+        ])
+        .output()
+        .await
+        .expect("run skill-ln label --push");
+    assert!(
+        out_lbl.status.success(),
+        "label --push failed:\n{}",
+        String::from_utf8_lossy(&out_lbl.stderr)
+    );
+    let lbl_calls = calls.lock().await.clone();
+    assert_eq!(
+        lbl_calls,
+        vec![
+            ("DR_Label".to_string(), "DR_Create".to_string()),
+            ("DR_Label".to_string(), "CheckOut".to_string()),
+            ("DR_Label".to_string(), "Put".to_string()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn test_cli_pipeline_executes_gen_sync_validate_put_compile_and_respects_flags() {
+    let (base_url, calls) = start_cli_subprocess_mock_jca().await;
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    let act_skip = setup_mock_ws_and_act(ws, "task_skip", "PROJ_PIPE");
+
+    let spec_path = tmp.path().join("pipe_schema.yaml");
+    std::fs::write(
+        &spec_path,
+        r#"
+version_id: B61O_a_ext
+application: PROJ_PIPE
+domains:
+  - name: txcmg.dmn2
+    description: Pipe Domain
+    native_datatype: 6
+    length: 8
+tables:
+  - code: txcmg020
+    description: Pipe Table
+    has_dal: true
+    fields:
+      - name: txcmg020.code
+        domain: txcmg.dmn2
+        is_primary_key: true
+    indices:
+      - id: "1"
+        columns: [txcmg020.code]
+sessions:
+  - code: txcmg0220m000
+    description: Pipe Session
+    main_table: txcmg020
+"#,
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+
+    // 1. --skip-build: Generate -> SyncAdmin -> Validate only (zero JCA calls)
+    let out_skip = tokio::process::Command::new(bin)
+        .env("LN_WORKSPACE", ws)
+        .env("LN_JCA_ENDPOINT", &base_url)
+        .env("LN_ACCESS_TOKEN", "cli_tok")
+        .args([
+            "pipeline",
+            "--spec",
+            spec_path.to_str().unwrap(),
+            "--output-dir",
+            act_skip.to_str().unwrap(),
+            "--skip-build",
+        ])
+        .output()
+        .await
+        .expect("run skill-ln pipeline --skip-build");
+    assert!(
+        out_skip.status.success(),
+        "pipeline --skip-build failed:\n{}",
+        String::from_utf8_lossy(&out_skip.stderr)
+    );
+    assert!(calls.lock().await.is_empty(), "--skip-build must not call JCA");
+    assert!(act_skip.join("tx/table/cmg/txcmg020.tbl").is_file());
+
+    // 2. Full pipeline with --auto-fix: Generate -> SyncAdmin -> Validate --fix -> Put --all-created -> Compile
+    let act_full = setup_mock_ws_and_act(ws, "task_full", "PROJ_PIPE");
+    let out_full = tokio::process::Command::new(bin)
+        .env("LN_WORKSPACE", ws)
+        .env("LN_JCA_ENDPOINT", &base_url)
+        .env("LN_ACCESS_TOKEN", "cli_tok")
+        .args([
+            "pipeline",
+            "--spec",
+            spec_path.to_str().unwrap(),
+            "--output-dir",
+            act_full.to_str().unwrap(),
+            "--auto-fix",
+        ])
+        .output()
+        .await
+        .expect("run skill-ln pipeline --auto-fix");
+    assert!(
+        out_full.status.success(),
+        "pipeline --auto-fix failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out_full.stdout),
+        String::from_utf8_lossy(&out_full.stderr)
+    );
+
+    let recorded = calls.lock().await.clone();
+    let put_bdes: Vec<&str> = recorded
+        .iter()
+        .filter(|(_, m)| m == "Put")
+        .map(|(b, _)| b.as_str())
+        .collect();
+    assert_eq!(
+        put_bdes,
+        vec!["DR_Label", "DR_Label", "DR_Label", "DR_Label", "DR_Domain", "DR_Table", "DR_Controller"],
+        "Expected all created items Put in dependency order, got: {recorded:?}"
+    );
+    let compile_bdes: Vec<&str> = recorded
+        .iter()
+        .filter(|(_, m)| m == "Compile")
+        .map(|(b, _)| b.as_str())
+        .collect();
+    assert_eq!(
+        compile_bdes,
+        vec!["DR_Table", "DR_Controller"],
+        "Only compilable components (DAL table, session) must be compiled, got: {recorded:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_cli_report_from_server_invokes_dr_report_generate() {
+    let (base_url, calls) = start_cli_subprocess_mock_jca().await;
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path();
+    let act = setup_mock_ws_and_act(ws, "task_rpt", "PROJ_RPT");
+
+    let bin = env!("CARGO_BIN_EXE_skill-ln");
+    let out = tokio::process::Command::new(bin)
+        .env("LN_WORKSPACE", ws)
+        .env("LN_JCA_ENDPOINT", &base_url)
+        .env("LN_ACCESS_TOKEN", "cli_tok")
+        .args([
+            "report",
+            "--code",
+            "txcmg04010100",
+            "--table",
+            "tcibd001",
+            "--paper-width",
+            "132",
+            "--from-server",
+            "--activity",
+            act.to_str().unwrap(),
+        ])
+        .output()
+        .await
+        .expect("run skill-ln report --from-server");
+
+    assert!(
+        out.status.success(),
+        "report --from-server failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let recorded = calls.lock().await.clone();
+    assert!(
+        recorded.contains(&("DR_Report".to_string(), "Generate".to_string())),
+        "Expected DR_Report.Generate call, got: {recorded:?}"
+    );
+    let rpt_file = act.join("tx/report/cmg/txcmg04010100.rpt");
+    assert!(rpt_file.is_file(), "Server-generated .rpt must be written to disk");
+    let admin = AdminFile::load_from_path(&act.join(".admin")).unwrap();
+    assert!(admin.get("tx/report/cmg/txcmg04010100.rpt").is_some());
+}

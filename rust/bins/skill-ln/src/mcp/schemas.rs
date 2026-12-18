@@ -256,17 +256,24 @@ pub struct UncheckoutComponentArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PutComponentArgs {
-    /// Component type
-    #[serde(rename = "type")]
-    pub comp_type: String,
-    /// Component name
-    pub name: String,
+    /// Component type (required unless all_created or all_dirty is true)
+    #[serde(rename = "type", default)]
+    pub comp_type: Option<String>,
+    /// Component name (required unless all_created or all_dirty is true)
+    #[serde(default)]
+    pub name: Option<String>,
     /// Target activity directory
     pub activity: String,
     /// Software Project name
     pub project: Option<String>,
     /// Workspace name
     pub workspace: Option<String>,
+    /// Batch-put all newly created (.admin is_created) components in dependency order
+    #[serde(default)]
+    pub all_created: bool,
+    /// Batch-put all locally dirty components in dependency order
+    #[serde(default)]
+    pub all_dirty: bool,
     /// Use mock transport for testing
     #[serde(default)]
     pub mock: bool,
@@ -401,6 +408,9 @@ pub struct CreateComponentArgs {
     /// Preview without writing to disk
     #[serde(default)]
     pub dry_run: bool,
+    /// Validate and push generated component to server (DR_Create -> CheckOut -> Put)
+    #[serde(default)]
+    pub push: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
