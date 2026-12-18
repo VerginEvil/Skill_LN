@@ -12,9 +12,7 @@ pub struct DaemonInfo {
 }
 
 pub fn get_daemon_dir() -> PathBuf {
-    let dir = dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".ln_studio");
+    let dir = ln_auth::ln_studio_data_dir();
     let _ = std::fs::create_dir_all(&dir);
     dir
 }

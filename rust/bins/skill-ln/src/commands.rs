@@ -487,13 +487,49 @@ pub(crate) fn resolve_ws_override_path(workspace: Option<&str>) -> Option<PathBu
     workspace.map(|w| WorkspaceContext::resolve_workspace_arg(w).unwrap_or_else(|| PathBuf::from(w)))
 }
 
+fn data_dir_for_home(home_override: Option<&Path>) -> PathBuf {
+    match home_override {
+        Some(h) => h.join(".ln_studio"),
+        None => ln_auth::ln_studio_data_dir(),
+    }
+}
+
 fn token_cache_dir_for_home(home_override: Option<&Path>) -> PathBuf {
-    home_override
-        .map(PathBuf::from)
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".ln_studio")
-        .join("tokens")
+    data_dir_for_home(home_override).join("tokens")
+}
+
+pub(crate) fn resolve_login_context_with_home(
+    env_name: Option<&str>,
+    workspace: Option<&str>,
+    ionapi: Option<&str>,
+    home_override: Option<&Path>,
+) -> Result<(String, Option<WorkspaceContext>), DynErr> {
+    let clean_env = env_name.map(str::trim).filter(|s| !s.is_empty());
+    let clean_ws = workspace.map(str::trim).filter(|s| !s.is_empty());
+
+    if let Some(env_k) = clean_env {
+        let discovered_ctx = if let Some(ws_arg) = clean_ws {
+            let ws_override = resolve_ws_override_path(Some(ws_arg));
+            WorkspaceContext::discover(ws_override.as_deref(), None).ok()
+        } else {
+            let ws_override = resolve_ws_override_path(Some(env_k));
+            WorkspaceContext::discover(ws_override.as_deref(), None)
+                .ok()
+                .filter(|c| {
+                    c.env_name.eq_ignore_ascii_case(env_k)
+                        || c.workspace_dir
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|n| n.eq_ignore_ascii_case(env_k))
+                })
+        };
+        return Ok((env_k.to_string(), discovered_ctx));
+    }
+
+    let ws_override = resolve_ws_override_path(clean_ws);
+    let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
+    let key = resolve_login_token_key_with_home(clean_ws, ionapi, home_override)?;
+    Ok((key, discovered_ctx))
 }
 
 pub fn resolve_login_token_key_with_home(
@@ -587,9 +623,17 @@ pub async fn check_and_refresh_env_auth(
     ionapi: Option<&str>,
     home_override: Option<&Path>,
 ) -> Result<(String, Option<WorkspaceContext>, ln_auth::AuthStatusReport), DynErr> {
-    let ws_override = resolve_ws_override_path(workspace);
-    let discovered_ctx = WorkspaceContext::discover(ws_override.as_deref(), None).ok();
-    let ws_owned = resolve_login_token_key_with_home(workspace, ionapi, home_override)?;
+    check_and_refresh_env_auth_with_env(None, workspace, ionapi, home_override).await
+}
+
+pub async fn check_and_refresh_env_auth_with_env(
+    env_name: Option<&str>,
+    workspace: Option<&str>,
+    ionapi: Option<&str>,
+    home_override: Option<&Path>,
+) -> Result<(String, Option<WorkspaceContext>, ln_auth::AuthStatusReport), DynErr> {
+    let (ws_owned, discovered_ctx) =
+        resolve_login_context_with_home(env_name, workspace, ionapi, home_override)?;
     let tok_dir = token_cache_dir_for_home(home_override);
     let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
     let mut rep = ln_auth::check_auth_status(&ws_owned, Some(tok_dir.clone()), None);
@@ -622,14 +666,32 @@ pub(crate) fn persist_ionapi_to_home_cloudenv(
     cfg: &ln_auth::IonapiConfig,
     home_override: Option<&Path>,
 ) {
-    let home = home_override
-        .map(PathBuf::from)
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let prefs_path = home
-        .join(".ln_studio")
-        .join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
+    let data_dir = data_dir_for_home(home_override);
+    let prefs_path = data_dir.join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
     let _ = ln_auth::sync_cloudenv_prefs(&prefs_path, ws, cfg);
+}
+
+pub(crate) fn persist_ionapi_copy(
+    ws: &str,
+    src_path: &Path,
+    home_override: Option<&Path>,
+) -> Result<PathBuf, DynErr> {
+    let raw = std::fs::read_to_string(src_path)?;
+    let _ = ln_auth::IonapiConfig::from_str(&raw)?;
+    let data_dir = data_dir_for_home(home_override);
+    std::fs::create_dir_all(&data_dir)?;
+    let safe_ws: String = ws
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let dest = data_dir.join(format!("{safe_ws}.ionapi"));
+    std::fs::write(&dest, raw)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(dest)
 }
 
 pub(crate) fn resolve_ionapi_for_login(
@@ -1396,10 +1458,13 @@ async fn exec_auth_env(
             code,
             redirect_url,
             no_browser,
+            access_token,
+            refresh_token,
+            expires_in,
+            token_stdin,
             capture_oob,
         } => {
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            let tok_dir = home.join(".ln_studio").join("tokens");
+            let tok_dir = token_cache_dir_for_home(None);
             let tok_mgr = ln_auth::OAuth2TokenManager::new(Some(tok_dir.clone()));
 
             if let Some(uri) = capture_oob {
@@ -1427,15 +1492,27 @@ async fn exec_auth_env(
                 return Ok(());
             }
 
-            let target_key_hint = env_name.as_deref().or(global_workspace);
-            let ws_owned = resolve_login_token_key(target_key_hint, ionapi.as_deref())?;
+            let (ws_owned, discovered_ctx) = resolve_login_context_with_home(
+                env_name.as_deref(),
+                global_workspace,
+                ionapi.as_deref(),
+                None,
+            )?;
             let ws = ws_owned.as_str();
-            let discovered_ctx = WorkspaceContext::discover(ws_global_ref, None).ok();
             let cfg_opt = resolve_ionapi_for_login(ws, ionapi.as_deref(), discovered_ctx.as_ref(), None);
+            let daemon_ws_dir: Option<PathBuf> = discovered_ctx
+                .as_ref()
+                .map(|c| c.workspace_dir.clone())
+                .or_else(|| ws_global_ref.filter(|p| p.is_dir()).map(Path::to_path_buf));
 
             if status || check_only {
-                let (resolved_ws, _ctx, rep) =
-                    check_and_refresh_env_auth(target_key_hint, ionapi.as_deref(), None).await?;
+                let (resolved_ws, _ctx, rep) = check_and_refresh_env_auth_with_env(
+                    env_name.as_deref(),
+                    global_workspace,
+                    ionapi.as_deref(),
+                    None,
+                )
+                .await?;
                 let is_valid = rep.status == "valid";
                 let exp = rep.expires_in.unwrap_or(0.0);
                 let st_name = rep.status.as_str();
@@ -1469,6 +1546,68 @@ async fn exec_auth_env(
                 return Ok(());
             }
 
+            // Channel 3: Direct user token handoff (--access-token, --token-stdin, or LN_ACCESS_TOKEN)
+            let direct_token_input: Option<String> = if let Some(raw) = access_token.as_deref() {
+                Some(raw.to_string())
+            } else if token_stdin {
+                use std::io::Read;
+                let mut buf = String::new();
+                std::io::stdin().read_to_string(&mut buf)?;
+                let trimmed = buf.trim().to_string();
+                if trimmed.is_empty() {
+                    return Err("No access token provided on stdin for --token-stdin".into());
+                }
+                Some(trimmed)
+            } else if code.is_none() && redirect_url.is_none() && !exchange_pending {
+                std::env::var("LN_ACCESS_TOKEN")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            } else {
+                None
+            };
+
+            if let Some(raw_tok) = direct_token_input {
+                let tok = tok_mgr.ingest_direct_token(
+                    ws,
+                    &raw_tok,
+                    refresh_token.as_deref(),
+                    expires_in,
+                    cfg_opt.as_ref(),
+                )?;
+                if let (Some(ip), Some(cfg)) = (ionapi.as_deref(), cfg_opt.as_ref()) {
+                    persist_ionapi_to_home_cloudenv(ws, cfg, None);
+                    let _ = persist_ionapi_copy(ws, Path::new(ip), None);
+                }
+                if let Some(ref cfg) = cfg_opt {
+                    sync_prefs_after_token(discovered_ctx.as_ref(), ws, cfg);
+                }
+                if let Some(ref dws) = daemon_ws_dir {
+                    let _ = ln_daemon::DaemonClient::new(Some(dws))
+                        .update_token(&tok.access_token)
+                        .await;
+                }
+                if is_json {
+                    println!(
+                        "{}",
+                        json!({
+                            "workspace": ws,
+                            "status": "authenticated",
+                            "source": "direct_token",
+                            "expires_in": tok.expires_in,
+                            "expires_at": tok.expires_at,
+                        })
+                    );
+                } else {
+                    println!(
+                        "[SUCCESS] Cached direct access token for '{}' ({:.0}s remaining).",
+                        ws,
+                        tok.expires_in.unwrap_or(0.0)
+                    );
+                }
+                return Ok(());
+            }
+
             if code.is_some() || redirect_url.is_some() || exchange_pending {
                 let raw_input = redirect_url.as_deref().or(code.as_deref());
                 let auth_code = if let Some(raw) = raw_input {
@@ -1484,12 +1623,13 @@ async fn exec_auth_env(
                 let tok = tok_mgr.exchange_authorization_code(&cfg, &auth_code, None).await?;
                 tok_mgr.save_token(ws, tok.clone())?;
                 tok_mgr.clear_pending_auth_files(ws);
-                if ionapi.is_some() {
+                if let Some(ip) = ionapi.as_deref() {
                     persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                    let _ = persist_ionapi_copy(ws, Path::new(ip), None);
                 }
                 sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
-                if let Some(ref dctx) = discovered_ctx {
-                    let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
+                if let Some(ref dws) = daemon_ws_dir {
+                    let _ = ln_daemon::DaemonClient::new(Some(dws))
                         .update_token(&tok.access_token)
                         .await;
                 }
@@ -1501,24 +1641,29 @@ async fn exec_auth_env(
                 return Ok(());
             }
 
-            if let Ok(Some(tok)) = tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
-                if let Some(ref cfg) = cfg_opt {
-                    if ionapi.is_some() {
-                        persist_ionapi_to_home_cloudenv(ws, cfg, None);
+            match tok_mgr.get_valid_token(ws, cfg_opt.as_ref()).await {
+                Ok(Some(tok)) => {
+                    if let Some(ref cfg) = cfg_opt {
+                        if let Some(ip) = ionapi.as_deref() {
+                            persist_ionapi_to_home_cloudenv(ws, cfg, None);
+                            let _ = persist_ionapi_copy(ws, Path::new(ip), None);
+                        }
+                        sync_prefs_after_token(discovered_ctx.as_ref(), ws, cfg);
                     }
-                    sync_prefs_after_token(discovered_ctx.as_ref(), ws, cfg);
+                    if let Some(ref dws) = daemon_ws_dir {
+                        let _ = ln_daemon::DaemonClient::new(Some(dws))
+                            .update_token(&tok.access_token)
+                            .await;
+                    }
+                    if is_json {
+                        println!("{}", json!({ "workspace": ws, "status": "valid", "expires_in": tok.expires_in }));
+                    } else {
+                        println!("[AUTH] Workspace '{}' token valid ({:?}s remaining).", ws, tok.expires_in);
+                    }
+                    return Ok(());
                 }
-                if let Some(ref dctx) = discovered_ctx {
-                    let _ = ln_daemon::DaemonClient::new(Some(&dctx.workspace_dir))
-                        .update_token(&tok.access_token)
-                        .await;
-                }
-                if is_json {
-                    println!("{}", json!({ "workspace": ws, "status": "valid", "expires_in": tok.expires_in }));
-                } else {
-                    println!("[AUTH] Workspace '{}' token valid ({:?}s remaining).", ws, tok.expires_in);
-                }
-                return Ok(());
+                Ok(None) => {}
+                Err(e) => return Err(e.into()),
             }
 
             let cfg = match cfg_opt {
@@ -1542,13 +1687,7 @@ async fn exec_auth_env(
                 }
             };
 
-            let state = format!(
-                "ln_{}",
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0)
-            );
+            let state = ln_auth::generate_oauth_state();
             let auth_url = tok_mgr.build_authorization_url(&cfg, None, Some(&state));
             let _ = tok_mgr.save_pending_auth_session(ws, &state, ionapi.as_deref());
             if !no_browser {
@@ -1563,10 +1702,16 @@ async fn exec_auth_env(
                         let tok = tok_mgr.exchange_authorization_code(&cfg, &captured, None).await?;
                         tok_mgr.save_token(ws, tok.clone())?;
                         tok_mgr.clear_pending_auth_files(ws);
-                        if ionapi.is_some() {
+                        if let Some(ip) = ionapi.as_deref() {
                             persist_ionapi_to_home_cloudenv(ws, &cfg, None);
+                            let _ = persist_ionapi_copy(ws, Path::new(ip), None);
                         }
                         sync_prefs_after_token(discovered_ctx.as_ref(), ws, &cfg);
+                        if let Some(ref dws) = daemon_ws_dir {
+                            let _ = ln_daemon::DaemonClient::new(Some(dws))
+                                .update_token(&tok.access_token)
+                                .await;
+                        }
                         if is_json {
                             println!("{}", json!({ "workspace": ws, "status": "authenticated", "expires_in": tok.expires_in }));
                         } else {
@@ -1603,8 +1748,20 @@ async fn exec_auth_env(
         }
 
         Commands::Connect { ionapi, manual_auth: _ } => {
-            let ws = if let Some(w) = global_workspace {
-                w.to_string()
+            let discovered_ctx = WorkspaceContext::discover(ws_global_ref, None).ok();
+            let ws = if let Some(ref ctx) = discovered_ctx {
+                ctx.env_name.clone()
+            } else if let Some(w) = global_workspace {
+                let p = Path::new(w);
+                if p.exists() || w.contains('\\') || w.contains('/') {
+                    p.file_name()
+                        .and_then(|s| s.to_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(w)
+                        .to_string()
+                } else {
+                    w.to_string()
+                }
             } else {
                 WorkspaceContext::discover(None, None)?.env_name
             };
@@ -1613,24 +1770,35 @@ async fn exec_auth_env(
                 return Err(format!(".ionapi file not found at: {}", ionapi).into());
             }
             let cfg = ln_auth::IonapiConfig::load_from_path(&path)?;
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-            let prefs_path = home.join(".ln_studio").join("com.infor.erpln.jca.connectivity.cloudenv.prefs");
-            ln_auth::sync_cloudenv_prefs(&prefs_path, &ws, &cfg)?;
+            persist_ionapi_to_home_cloudenv(&ws, &cfg, None);
+            let _ = persist_ionapi_copy(&ws, &path, None)?;
 
-            if let Ok(ctx) = WorkspaceContext::discover(ws_global_ref, None) {
+            if let Some(ref ctx) = discovered_ctx {
                 let conn_prefs = ctx
                     .workspace_dir
                     .join(".metadata/.plugins/org.eclipse.core.runtime/.settings/com.infor.erpln.jca.connectivity.prefs");
                 if conn_prefs.exists() {
-                    let _ = ln_auth::sync_connectivity_prefs(&conn_prefs, &ws, &cfg, None);
+                    ln_auth::sync_connectivity_prefs(&conn_prefs, &ws, &cfg, None)?;
                 }
-                if std::env::var("LN_JCA_ENDPOINT").is_ok() {
+                let refreshed_ctx = WorkspaceContext::discover(Some(&ctx.workspace_dir), None)
+                    .unwrap_or_else(|_| ctx.clone());
+                let tok_dir = token_cache_dir_for_home(None);
+                let has_env_tok = std::env::var("LN_ACCESS_TOKEN")
+                    .ok()
+                    .is_some_and(|s| !s.trim().is_empty());
+                let auth_rep = ln_auth::check_auth_status(&ws, Some(tok_dir), None);
+                let has_valid_or_sa = has_env_tok
+                    || auth_rep.access_token.is_some()
+                    || cfg.has_service_account();
+                if has_valid_or_sa {
                     let started = std::time::Instant::now();
-                    let client = ctx.build_authenticated_client().await?;
-                    let resp = client.connect(&ln_jca::client::ConnectOptions {
-                        company: Some(ctx.company.clone()),
-                        ..Default::default()
-                    }).await?;
+                    let client = refreshed_ctx.build_authenticated_client().await?;
+                    let resp = client
+                        .connect(&ln_jca::client::ConnectOptions {
+                            company: Some(refreshed_ctx.company.clone()),
+                            ..Default::default()
+                        })
+                        .await?;
                     let ping_res = client.ping().await;
                     let latency_ms = started.elapsed().as_millis();
                     let _ = client.disconnect_all().await;

@@ -186,20 +186,31 @@ impl<'a> JcaBdeManager<'a> {
         assert_not_prohibited_operation(&params.bde_name, &params.method_name, req_xml)?;
 
         if let Some(transport) = self.client.daemon_transport() {
-            let daemon_req = DaemonBdeRequest {
-                backend: self.client.get_base_url().to_string(),
-                token: self.client.get_access_token(),
-                company: self.client.default_company(),
-                connection_point: self.conid.clone(),
-                bde_params: params.clone(),
-            };
-            match transport.execute_bde(daemon_req).await {
-                Ok(xml) => return Ok(xml),
-                Err(JcaError::Io(_)) => {
-                    // Daemon became unreachable; fall back cleanly to Direct HTTP mode
-                    self.client.clear_daemon_transport();
+            for attempt in 0..2 {
+                let sent_token = self.client.get_access_token();
+                let daemon_req = DaemonBdeRequest {
+                    backend: self.client.get_base_url().to_string(),
+                    token: sent_token.clone(),
+                    company: self.client.default_company(),
+                    connection_point: self.conid.clone(),
+                    bde_params: params.clone(),
+                };
+                match transport.execute_bde(daemon_req).await {
+                    Ok(xml) => return Ok(xml),
+                    Err(JcaError::Io(_)) => {
+                        // Daemon became unreachable; fall back cleanly to Direct HTTP mode
+                        self.client.clear_daemon_transport();
+                        break;
+                    }
+                    Err(JcaError::Auth(_))
+                        if attempt == 0 && self.client.token_refresh_callback().is_some() =>
+                    {
+                        let new_tok = self.client.refresh_token_on_unauthorized(&sent_token).await?;
+                        let _ = transport.update_token(&new_tok).await;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
                 }
-                Err(e) => return Err(e),
             }
         }
 

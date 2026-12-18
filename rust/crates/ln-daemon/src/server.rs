@@ -396,17 +396,7 @@ async fn handle_execute_bde(
         .await
         {
             Ok(c) => c,
-            Err(msg) => {
-                return json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": {
-                        "code": -32000,
-                        "message": msg,
-                        "data": { "kind": "protocol", "message": msg }
-                    }
-                });
-            }
+            Err(e) => return jca_error_to_jsonrpc(id, e),
         };
 
         let target_conid = match resolve_daemon_conid(
@@ -419,17 +409,7 @@ async fn handle_execute_bde(
         .await
         {
             Ok(cid) => cid,
-            Err(msg) => {
-                return json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": {
-                        "code": -32000,
-                        "message": msg,
-                        "data": { "kind": "protocol", "message": msg }
-                    }
-                });
-            }
+            Err(e) => return jca_error_to_jsonrpc(id, e),
         };
 
         let bde_mgr = JcaBdeManager::new(client, &target_conid);
@@ -441,7 +421,7 @@ async fn handle_execute_bde(
                     "result": { "xml": xml_res }
                 });
             }
-            Err(e) if attempt == 0 && is_session_expired_error(&e) => {
+            Err(e) if attempt == 0 && is_session_expired_error(&e) && !matches!(e, JcaError::Auth(_)) => {
                 *active_client = None;
                 *primary_conid = None;
                 shared_conids.clear();
@@ -461,7 +441,7 @@ async fn ensure_daemon_client<'a>(
     backend: &str,
     token: &str,
     company: Option<&str>,
-) -> Result<&'a HttpClient, String> {
+) -> Result<&'a HttpClient, JcaError> {
     let normalized_backend = backend.trim_end_matches('/');
     let needs_new = match active_client {
         Some(c) => c.get_base_url() != normalized_backend,
@@ -478,8 +458,7 @@ async fn ensure_daemon_client<'a>(
                 company: company.map(str::to_string),
                 ..Default::default()
             })
-            .await
-            .map_err(|e| format!("Connect failed: {e}"))?;
+            .await?;
         *primary_conid = Some(conn_res.conid);
         *active_client = Some(new_c);
         shared_conids.clear();
@@ -501,7 +480,7 @@ async fn resolve_daemon_conid(
     shared_conids: &mut HashMap<String, String>,
     conn_point: &str,
     company: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, JcaError> {
     let key = conn_point.trim();
     if !key.is_empty() && key.chars().all(|c| c.is_ascii_digit()) {
         return Ok(key.to_string());
@@ -512,10 +491,7 @@ async fn resolve_daemon_conid(
     if let Some(existing) = shared_conids.get(key) {
         return Ok(existing.clone());
     }
-    let share_resp = client
-        .share(company)
-        .await
-        .map_err(|e| format!("Failed to multiplex connection '{key}': {e}"))?;
+    let share_resp = client.share(company).await?;
     shared_conids.insert(key.to_string(), share_resp.conid.clone());
     Ok(share_resp.conid)
 }

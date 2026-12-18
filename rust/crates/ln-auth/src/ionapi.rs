@@ -108,8 +108,43 @@ impl IonapiConfig {
     pub fn parse_json(json_str: &str) -> Result<Self, IonapiError> {
         let raw: RawIonapi = serde_json::from_str(json_str)?;
 
+        let ti = raw.ti.trim().to_string();
+        if ti.is_empty() {
+            return Err(IonapiError::InvalidFormat("Missing required .ionapi field 'ti' (tenant ID)".into()));
+        }
+        let ci = raw.ci.trim().to_string();
+        if ci.is_empty() {
+            return Err(IonapiError::InvalidFormat("Missing required .ionapi field 'ci' (client ID)".into()));
+        }
         let iu = raw.iu.trim().trim_end_matches('/').to_string();
+        if iu.is_empty() {
+            return Err(IonapiError::InvalidFormat("Missing required .ionapi field 'iu' (gateway URL)".into()));
+        }
         let pu = raw.pu.trim().trim_end_matches('/').to_string();
+        if pu.is_empty() {
+            return Err(IonapiError::InvalidFormat("Missing required .ionapi field 'pu' (Passport URL)".into()));
+        }
+
+        let saak = match raw.saak {
+            Some(s) => {
+                let t = s.trim().to_string();
+                if t.is_empty() {
+                    return Err(IonapiError::InvalidFormat("Empty 'saak' in .ionapi".into()));
+                }
+                Some(t)
+            }
+            None => None,
+        };
+        let sask = match raw.sask {
+            Some(s) => {
+                let t = s.trim().to_string();
+                if t.is_empty() {
+                    return Err(IonapiError::InvalidFormat("Empty 'sask' in .ionapi".into()));
+                }
+                Some(t)
+            }
+            None => None,
+        };
 
         let oa = raw.oa.trim().trim_start_matches('/');
         let ot = raw.ot.trim().trim_start_matches('/');
@@ -139,28 +174,33 @@ impl IonapiConfig {
             _ => "11".to_string(),
         };
 
-        let redirect_uri = raw.ru.unwrap_or_else(|| DEFAULT_REDIRECT_URI.to_string());
-        let backend_webservice_url = format!("{iu}/{}/LN/webservice", raw.ti);
+        let redirect_uri = raw
+            .ru
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| DEFAULT_REDIRECT_URI.to_string());
+        let backend_webservice_url = format!("{iu}/{ti}/LN/webservice");
 
         Ok(Self {
-            tenant_id: raw.ti,
+            tenant_id: ti,
             client_name: raw.cn,
             device_type: dt_str,
-            client_id: raw.ci,
+            client_id: ci,
             client_secret: raw.cs,
             gateway_url: iu,
             auth_url,
             token_url,
             revoke_url,
             scope: raw.sc,
-            saak: raw.saak,
-            sask: raw.sask,
+            saak,
+            sask,
             redirect_uri,
             backend_webservice_url,
         })
     }
 
     pub fn has_service_account(&self) -> bool {
-        self.saak.is_some() && self.sask.is_some()
+        self.saak.as_deref().is_some_and(|s| !s.trim().is_empty())
+            && self.sask.as_deref().is_some_and(|s| !s.trim().is_empty())
     }
 }

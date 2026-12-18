@@ -164,3 +164,167 @@ fn test_load_ionapi_persists_and_reuses_studio_home_cache() {
     .expect("Subsequent lookup without studio_override must reuse studio_home.txt");
     assert_eq!(cfg2.client_id, "CI_CACHE");
 }
+
+#[test]
+fn test_workspace_discover_explicit_missing_workspace_does_not_fallback() {
+    let tmp = tempdir().unwrap();
+    let ws_root = tmp.path().join("ws_root");
+    let sdir = ws_root
+        .join("EXISTING_WS")
+        .join(".metadata")
+        .join(".plugins")
+        .join("org.eclipse.core.runtime")
+        .join(".settings");
+    std::fs::create_dir_all(&sdir).unwrap();
+    std::fs::write(
+        sdir.join("com.infor.erpln.jca.connectivity.prefs"),
+        "ActivationType1=http_oauth2\nCloudEnvironment1=EXISTING_ENV\nCompany1=0\nConfigurationCount=2\nHostName1=https\\://gw.example.com/T/LN/webservice\nName1=ProjectServer\n",
+    )
+    .unwrap();
+
+    // Even when a single valid workspace exists under ws_root, an explicit missing override must fail
+    let missing = tmp.path().join("DOES_NOT_EXIST");
+    let err = WorkspaceContext::discover_with_root(Some(&missing), None, Some(&ws_root))
+        .expect_err("Explicit missing workspace must return WorkspaceNotFound instead of falling back");
+    assert!(
+        err.to_string().contains("Workspace could not be discovered"),
+        "Unexpected error: {err}"
+    );
+}
+
+#[tokio::test]
+async fn test_build_authenticated_client_reactive_401_refresh_via_refresh_token_and_sa() {
+    use ln_auth::{OAuth2TokenManager, TokenData};
+    use ln_jca::bde_manager::{BdeExecutionMode, BdeParams, JcaBdeManager};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let oauth_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let oauth_addr = oauth_listener.local_addr().unwrap();
+    let oauth_url = format!("http://127.0.0.1:{}", oauth_addr.port());
+
+    let jca_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let jca_addr = jca_listener.local_addr().unwrap();
+    let jca_url = format!("http://{jca_addr}/TENANT/LN/webservice");
+
+    let oauth_grants = Arc::new(Mutex::new(Vec::<String>::new()));
+    let og_bg = oauth_grants.clone();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = oauth_listener.accept().await {
+            let og = og_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = if req.contains("grant_type=refresh_token") {
+                    og.lock().unwrap().push("refresh_token".into());
+                    r#"{"access_token":"refreshed_tok_401","refresh_token":"rt_2","expires_in":3600,"token_type":"Bearer"}"#
+                } else {
+                    og.lock().unwrap().push("password".into());
+                    r#"{"access_token":"sa_tok_401","expires_in":3600,"token_type":"Bearer"}"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let active_valid_token = Arc::new(Mutex::new("refreshed_tok_401".to_string()));
+    let avt_bg = active_valid_token.clone();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = jca_listener.accept().await {
+            let avt = avt_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let auth = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("");
+                let expected = format!("Bearer {}", *avt.lock().unwrap());
+                let (status, body) = if !auth.contains(&expected) {
+                    ("HTTP/1.1 401 Unauthorized", "Invalid token")
+                } else if req.contains("method=connect") {
+                    ("HTTP/1.1 200 OK", "<ConnectResponse><company>0</company><conid>1</conid><version>1</version></ConnectResponse>")
+                } else if req.contains("method=bdecall") {
+                    ("HTTP/1.1 200 OK", "<ApplicationListResponse><DataArea><Ok/></DataArea></ApplicationListResponse>")
+                } else {
+                    ("HTTP/1.1 200 OK", "<DisconnectResponse/>")
+                };
+                let resp = format!(
+                    "{status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let tmp = tempdir().unwrap();
+    let ws = tmp.path().join("WS_401");
+    let tok_dir = tmp.path().join("tokens");
+    let settings_dir = ws.join(".metadata/.plugins/org.eclipse.core.runtime/.settings");
+    std::fs::create_dir_all(&settings_dir).unwrap();
+    std::fs::write(
+        settings_dir.join("com.infor.erpln.jca.connectivity.prefs"),
+        format!(
+            "ConfigurationCount=2\nName1=ProjectServer\nActivationType1=http_oauth2\nCloudEnvironment1=ENV_401\nCompany1=0\nHostName1={}\n",
+            jca_url.replace(':', "\\:")
+        ),
+    )
+    .unwrap();
+
+    std::fs::write(
+        ws.join("tenant.ionapi"),
+        format!(
+            r#"{{"ti":"T","ci":"c","cs":"s","iu":"{oauth_url}","pu":"{oauth_url}","ot":"/token","saak":"sa_k","sask":"sa_s"}}"#
+        ),
+    )
+    .unwrap();
+
+    // Seed a cached token that looks valid locally (not expired by clock) with refresh_token,
+    // but server rejects it with 401 -> must refresh via refresh_token and retry once.
+    let mgr = OAuth2TokenManager::new(Some(tok_dir.clone()));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    mgr.save_token(
+        "ENV_401",
+        TokenData {
+            access_token: "revoked_tok".into(),
+            refresh_token: Some("rt_1".into()),
+            token_type: "Bearer".into(),
+            expires_in: Some(3600.0),
+            expires_at: Some(now + 3600.0),
+            updated_at: None,
+            obtained_at: None,
+            scope: None,
+            tenant: None,
+            gateway_url: None,
+        },
+    )
+    .unwrap();
+
+    let ctx = WorkspaceContext::discover(Some(&ws), None).unwrap();
+    let client = ctx.build_authenticated_client_with_token_dir(Some(&tok_dir)).await.unwrap();
+    let bde_mgr = JcaBdeManager::new(&client, "ProjectServer");
+    let res = bde_mgr
+        .execute(&BdeParams {
+            bde_name: "Application".into(),
+            method_name: "List".into(),
+            mode: Some(BdeExecutionMode::List),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(res.contains("<Ok/>"));
+    assert_eq!(client.get_access_token(), "refreshed_tok_401");
+    assert_eq!(mgr.load_token("ENV_401").unwrap().access_token, "refreshed_tok_401");
+    assert!(oauth_grants.lock().unwrap().contains(&"refresh_token".to_string()));
+}

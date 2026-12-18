@@ -427,3 +427,119 @@ async fn test_bde_manager_auto_reconnect_on_expired_session() {
     assert!(r2.contains("call=\"3\""));
     assert_eq!(connect_calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn test_http_client_reactive_401_refresh_and_retry_once_on_connect_share_bde_call() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use ln_jca::client::TokenRefreshCallback;
+    use ln_jca::error::JcaError;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://127.0.0.1:{}/TENANT/LN/webservice", addr.port());
+
+    let accepted_token = Arc::new(Mutex::new("fresh_1".to_string()));
+    let accepted_bg = accepted_token.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let acc = accepted_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req_line = req.lines().next().unwrap_or("");
+                let auth_hdr = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("");
+                let expected = format!("Bearer {}", *acc.lock().unwrap());
+
+                let (status, headers, body) = if !auth_hdr.contains(&expected) {
+                    (
+                        "HTTP/1.1 401 Unauthorized",
+                        "Content-Type: text/plain\r\n",
+                        "Token expired or invalid",
+                    )
+                } else if req_line.contains("method=connect") {
+                    (
+                        "HTTP/1.1 200 OK",
+                        "Set-Cookie: JSESSIONID=s_401; Path=/\r\nContent-Type: application/xml\r\n",
+                        "<ConnectResponse><company>0</company><conid>10</conid><version>1</version></ConnectResponse>",
+                    )
+                } else if req_line.contains("method=share") {
+                    (
+                        "HTTP/1.1 200 OK",
+                        "Content-Type: application/xml\r\n",
+                        "<ConnectResponse><company>0</company><conid>11</conid><version>1</version></ConnectResponse>",
+                    )
+                } else if req_line.contains("method=bdecall") {
+                    (
+                        "HTTP/1.1 200 OK",
+                        "Content-Type: application/xml\r\n",
+                        "<ShowResponse><DataArea><Ok/></DataArea></ShowResponse>",
+                    )
+                } else {
+                    ("HTTP/1.1 200 OK", "Content-Type: text/plain\r\n", "ok")
+                };
+
+                let resp = format!(
+                    "{status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let refresh_count = Arc::new(AtomicUsize::new(0));
+    let rc_bg = refresh_count.clone();
+    let tokens = Arc::new(Mutex::new(vec!["fresh_3".to_string(), "fresh_2".to_string(), "fresh_1".to_string()]));
+    let toks_bg = tokens.clone();
+
+    let cb: TokenRefreshCallback = Arc::new(move |_failed_tok| {
+        let rc = rc_bg.clone();
+        let t = toks_bg.clone();
+        Box::pin(async move {
+            rc.fetch_add(1, Ordering::SeqCst);
+            let next = t.lock().unwrap().pop().unwrap_or_else(|| "never_valid".to_string());
+            Ok(next)
+        })
+    });
+
+    let client = HttpClient::new(&base_url, "stale_0");
+    client.set_token_refresh_callback(cb);
+
+    // 1. connect gets 401 with stale_0 -> refreshes to fresh_1 -> retries once -> succeeds
+    let conn = client.connect(&ConnectOptions::default()).await.unwrap();
+    assert_eq!(conn.conid, "10");
+    assert_eq!(client.get_access_token(), "fresh_1");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 1);
+
+    // 2. share gets 401 when server rotates expected token to fresh_2 -> refreshes -> retries once -> succeeds
+    *accepted_token.lock().unwrap() = "fresh_2".to_string();
+    let sh = client.share(Some("0")).await.unwrap();
+    assert_eq!(sh.conid, "11");
+    assert_eq!(client.get_access_token(), "fresh_2");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 2);
+
+    // 3. bde_call gets 401 when server rotates expected token to fresh_3 -> refreshes -> retries once -> succeeds
+    *accepted_token.lock().unwrap() = "fresh_3".to_string();
+    let bde_res = client
+        .bde_call("DR_Table", "Get", "11", "<GetRequest/>")
+        .await
+        .unwrap();
+    assert!(bde_res.contains("<Ok/>"));
+    assert_eq!(client.get_access_token(), "fresh_3");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 3);
+
+    // 4. Infinite-loop prevention: if refreshed token ALSO gets 401, retry only once and return JcaError::Auth
+    *accepted_token.lock().unwrap() = "server_only_secret".to_string();
+    let err = client
+        .bde_call("DR_Table", "Get", "11", "<GetRequest/>")
+        .await
+        .expect_err("Repeated 401 after single retry must return JcaError::Auth");
+    assert!(matches!(err, JcaError::Auth(_)), "Expected JcaError::Auth, got: {err:?}");
+    assert_eq!(refresh_count.load(Ordering::SeqCst), 4, "Must refresh only once per failing call");
+}

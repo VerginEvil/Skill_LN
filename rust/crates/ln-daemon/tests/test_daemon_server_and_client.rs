@@ -348,3 +348,93 @@ async fn test_daemon_idle_timeout_auto_shutdown() {
     assert!(res.is_ok(), "Daemon should exit cleanly on idle timeout: {:?}", res);
     assert!(client.get_info().is_err(), "Registration file must be removed on idle shutdown");
 }
+
+#[tokio::test]
+async fn test_via_daemon_reactive_401_refresh_updates_daemon_and_retries_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use ln_daemon::LnDaemonTransport;
+    use ln_jca::bde_manager::{BdeExecutionMode, BdeParams, JcaBdeManager};
+    use ln_jca::client::{HttpClient, TokenRefreshCallback};
+
+    let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let http_port = http_listener.local_addr().unwrap().port();
+    let backend_url = format!("http://127.0.0.1:{http_port}/TENANT/LN/webservice");
+
+    let seen_auth = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let sa_bg = seen_auth.clone();
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = http_listener.accept().await {
+            let sa = sa_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let auth = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                sa.lock().unwrap().push(auth.clone());
+
+                let (status, body) = if !auth.contains("Bearer tok_fresh") {
+                    ("HTTP/1.1 401 Unauthorized", "Expired")
+                } else if req.contains("method=connect") {
+                    ("HTTP/1.1 200 OK", "<ConnectResponse><company>0</company><conid>1</conid><version>1</version></ConnectResponse>")
+                } else if req.contains("method=bdecall") {
+                    ("HTTP/1.1 200 OK", "<ShowResponse><DataArea><Ok>RefreshedViaDaemon</Ok></DataArea></ShowResponse>")
+                } else {
+                    ("HTTP/1.1 200 OK", "<DisconnectResponse/>")
+                };
+
+                let resp = format!(
+                    "{status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let ws_dir = tempdir().unwrap();
+    let ws_path = ws_dir.path().to_path_buf();
+    let server = DaemonServer::with_timeouts(Some(&ws_path), 0, 1800, 60);
+    let server_task = tokio::spawn(async move {
+        let _ = server.run().await;
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let daemon_client = DaemonClient::new(Some(&ws_path));
+    let transport = Arc::new(LnDaemonTransport::new(daemon_client));
+    let http_client = HttpClient::new(&backend_url, "tok_stale");
+    let refresh_calls = Arc::new(AtomicUsize::new(0));
+    let rc_bg = refresh_calls.clone();
+    let cb: TokenRefreshCallback = Arc::new(move |_| {
+        let rc = rc_bg.clone();
+        Box::pin(async move {
+            rc.fetch_add(1, Ordering::SeqCst);
+            Ok("tok_fresh".to_string())
+        })
+    });
+    http_client.set_token_refresh_callback(cb);
+    http_client.set_daemon_transport(transport);
+
+    let mgr = JcaBdeManager::new(&http_client, "ProjectServer");
+    let res = mgr
+        .execute(&BdeParams {
+            bde_name: "Application".into(),
+            method_name: "List".into(),
+            mode: Some(BdeExecutionMode::Show),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(res.contains("RefreshedViaDaemon"));
+    assert_eq!(refresh_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(http_client.get_access_token(), "tok_fresh");
+
+    DaemonClient::new(Some(&ws_path)).shutdown().await.unwrap();
+    let _ = server_task.await;
+}

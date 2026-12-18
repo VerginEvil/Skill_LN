@@ -238,22 +238,39 @@ impl DaemonTransport for LnDaemonTransport {
                         .to_string();
                     Ok(xml)
                 }
-                Err(RpcSendError::Client(e)) => Err(match e {
-                    DaemonClientError::Io(io_e) => JcaError::Io(io_e),
-                    DaemonClientError::NotRunning(msg) => {
-                        JcaError::Io(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, msg))
-                    }
-                    DaemonClientError::Timeout(msg) => {
-                        JcaError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, msg))
-                    }
-                    DaemonClientError::Json(je) => JcaError::Protocol(je.to_string()),
-                    DaemonClientError::Rpc { message, .. } => JcaError::Protocol(message),
-                }),
+                Err(RpcSendError::Client(e)) => Err(map_daemon_client_error(e)),
                 Err(RpcSendError::Rpc { code, message, data }) => {
                     Err(reconstruct_jca_error(code, message, data))
                 }
             }
         })
+    }
+
+    fn update_token<'a>(
+        &'a self,
+        new_token: &'a str,
+    ) -> TransportFuture<'a, Result<(), JcaError>> {
+        Box::pin(async move {
+            self.client
+                .update_token(new_token)
+                .await
+                .map(|_| ())
+                .map_err(map_daemon_client_error)
+        })
+    }
+}
+
+fn map_daemon_client_error(e: DaemonClientError) -> JcaError {
+    match e {
+        DaemonClientError::Io(io_e) => JcaError::Io(io_e),
+        DaemonClientError::NotRunning(msg) => {
+            JcaError::Io(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, msg))
+        }
+        DaemonClientError::Timeout(msg) => {
+            JcaError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, msg))
+        }
+        DaemonClientError::Json(je) => JcaError::Protocol(je.to_string()),
+        DaemonClientError::Rpc { message, .. } => JcaError::Protocol(message),
     }
 }
 
